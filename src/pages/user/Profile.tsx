@@ -251,12 +251,12 @@ export default function Profile() {
       <Reveal>
         <div
           data-tier={myTier.key}
-          className={`glass-strong glow-border rounded-[2rem] p-5 sm:p-6 md:p-8 mb-8 relative overflow-hidden ${myTier.cardAccentClassName}`}
+          className={`glass-strong glow-border rounded-[2rem] p-4 sm:p-6 md:p-8 mb-8 relative overflow-hidden ${myTier.cardAccentClassName}`}
         >
           <TierAccentBar tier={myTier} />
           <div className="absolute -top-24 -right-24 h-64 w-64 rounded-full bg-rosegold/15 blur-[90px]" />
-          <div className="relative flex flex-wrap items-center gap-5 sm:gap-6">
-            <div className="relative">
+          <div className="relative grid grid-cols-[auto_1fr] sm:grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-4 sm:gap-x-6 sm:gap-y-0">
+            <div className="relative shrink-0 justify-self-start">
               <Avatar
                 name={firstName || user.firstName}
                 photo={user.photos[0]}
@@ -268,31 +268,12 @@ export default function Profile() {
                 ✦
               </span>
             </div>
-            <div className="flex-1 min-w-0 sm:min-w-[200px]">
-              <p className="text-[0.7rem] uppercase tracking-[0.3em] text-rosegold mb-1">
-                Your constellation
-              </p>
-              <h1 className="font-display text-3xl text-gradient-dream break-words">
-                {firstName || user.firstName}, {age}
-              </h1>
-              <p className="text-sm text-mist mt-1">
-                This is how you'll appear in discovery. Be genuine — it works.
-              </p>
-              <div className="mt-3 flex items-center gap-2 flex-wrap">
-                <PlanBadge plan={user.plan} planExpiresAt={user.planExpiresAt} />
-                {user.verified && <Badge tone="green">✓ Verified</Badge>}
-                {liveCompleteness < 100 && (
-                  <Link
-                    to="/onboarding?resume=1"
-                    className="text-xs text-champagne/90 hover:text-rosegold transition-colors ml-1"
-                  >
-                    Resume guided setup →
-                  </Link>
-                )}
-              </div>
-            </div>
-            <div className="flex flex-col items-center gap-1">
-              <svg width="100" height="100" viewBox="0 0 100 100" aria-label={`${liveCompleteness}% complete`}>
+            <div className="flex flex-col items-center gap-1 shrink-0 justify-self-end sm:col-start-3 sm:row-start-1">
+              <svg
+                className="w-[84px] h-[84px] sm:w-[100px] sm:h-[100px]"
+                viewBox="0 0 100 100"
+                aria-label={`${liveCompleteness}% complete`}
+              >
                 <circle cx="50" cy="50" r={radius} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="7" />
                 <circle
                   cx="50"
@@ -317,6 +298,29 @@ export default function Profile() {
                 </text>
               </svg>
               <span className="text-[0.65rem] uppercase tracking-[0.25em] text-mist">Complete</span>
+            </div>
+            <div className="col-span-2 min-w-0 sm:col-span-1 sm:col-start-2 sm:row-start-1">
+              <p className="text-[0.7rem] uppercase tracking-[0.3em] text-rosegold mb-1">
+                Your constellation
+              </p>
+              <h1 className="font-display text-2xl sm:text-3xl leading-tight text-gradient-dream break-words">
+                {firstName || user.firstName}, {age}
+              </h1>
+              <p className="text-sm text-mist mt-1.5 leading-relaxed">
+                This is how you'll appear in discovery. Be genuine — it works.
+              </p>
+              <div className="mt-3 flex items-center gap-2 flex-wrap">
+                <PlanBadge plan={user.plan} planExpiresAt={user.planExpiresAt} />
+                {user.verified && <Badge tone="green">✓ Verified</Badge>}
+                {liveCompleteness < 100 && (
+                  <Link
+                    to="/onboarding?resume=1"
+                    className="text-xs text-champagne/90 hover:text-rosegold transition-colors"
+                  >
+                    Resume guided setup →
+                  </Link>
+                )}
+              </div>
             </div>
           </div>
         </div>
