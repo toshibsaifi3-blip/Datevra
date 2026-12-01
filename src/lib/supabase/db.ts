@@ -27,6 +27,7 @@ import type {
   DateInvitation,
   DateInvitationRecipient,
   DateOfferEvent,
+  DateOfferSource,
   InvestorRecord,
   Like,
   ManualDateOffer,
@@ -1889,6 +1890,28 @@ async function acknowledgeMembershipCelebration(
   return unwrapCelebrationAckRpcResult(res);
 }
 
+async function acknowledgeDateOfferCelebration(
+  source: DateOfferSource,
+  offerId: string,
+  _userId: string,
+): Promise<string> {
+  const id = offerId.trim();
+  if (!id) {
+    throw new Error("INVALID_OFFER_ID: Offer ID is required.");
+  }
+  const res = await sb().rpc("acknowledge_date_offer_celebration", {
+    p_offer_source: source,
+    p_offer_id: id,
+  });
+  if (res.error) {
+    throw new Error(res.error.message);
+  }
+  if (typeof res.data !== "string" || res.data.trim().length === 0) {
+    throw new Error("INVALID_RPC_RESPONSE: Expected acknowledgement timestamp from server.");
+  }
+  return res.data;
+}
+
 /* ---------------- outside-Delhi vouchers & OTP (Req 8) ---------------- */
 
 async function getVoucherSettings(): Promise<VoucherSettings> {
@@ -2235,6 +2258,7 @@ export const supabaseBackend = {
   cancelDateInvitation,
   respondToDateInvitation,
   acknowledgeMembershipCelebration,
+  acknowledgeDateOfferCelebration,
   getVoucherSettings,
   updateVoucherSettings,
   listAllVouchers,
