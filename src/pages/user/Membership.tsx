@@ -15,6 +15,7 @@ import MembershipCelebrationOverlay, {
   type MembershipCelebrationPayload,
 } from "../../components/MembershipCelebrationOverlay";
 import { createCelebrationSessionController } from "../../lib/membershipCelebration";
+import { applyMembershipPassPaste, sanitizeMembershipPassInput, validateMembershipPassCode } from "../../lib/membershipPassCode";
 import { fmtDate, fmtExpiry, inr, timeAgo, useDbRefresh } from "./shared";
 import type { Payment, PlanId, Subscription } from "../../lib/types";
 
@@ -49,12 +50,34 @@ export default function Membership() {
   const [verifying, setVerifying] = useState(false);
   const [passCode, setPassCode] = useState("");
   const [redeeming, setRedeeming] = useState(false);
+  const passInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingPassCursorRef = useRef<number | null>(null);
   const [celebrationState, setCelebrationState] = useState<{
     ownerUserId: string;
     payload: MembershipCelebrationPayload;
   } | null>(null);
   const celebrationControllerRef = useRef(createCelebrationSessionController());
   const mountedRef = useRef(true);
+
+  const restorePassCursor = useCallback((nextCursor: number) => {
+    pendingPassCursorRef.current = nextCursor;
+    requestAnimationFrame(() => {
+      const inputEl = passInputRef.current;
+      if (inputEl && document.activeElement === inputEl) {
+        inputEl.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
+  }, [passCode]);
+
+  useEffect(() => {
+    const nextCursor = pendingPassCursorRef.current;
+    if (nextCursor === null) return;
+    pendingPassCursorRef.current = null;
+    const inputEl = passInputRef.current;
+    if (inputEl && document.activeElement === inputEl) {
+      inputEl.setSelectionRange(nextCursor, nextCursor);
+    }
+  }, [passCode]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -206,31 +229,45 @@ export default function Membership() {
     }
   };
 
+  const handlePassCodeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const next = sanitizeMembershipPassInput(e.target.value, e.target.selectionStart);
+    if (next.value === passCode) {
+      restorePassCursor(next.cursor);
+    } else {
+      pendingPassCursorRef.current = next.cursor;
+      setPassCode(next.value);
+    }
+  };
+
+  const handlePassCodePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pastedText = e.clipboardData?.getData("text");
+    if (typeof pastedText !== "string") return;
+    e.preventDefault();
+    const input = e.currentTarget;
+    const next = applyMembershipPassPaste(
+      passCode,
+      pastedText,
+      input.selectionStart,
+      input.selectionEnd,
+    );
+    if (next.value === passCode) {
+      restorePassCursor(next.cursor);
+    } else {
+      pendingPassCursorRef.current = next.cursor;
+      setPassCode(next.value);
+    }
+  };
+
   const handleRedeemPass = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (redeeming) return;
 
-    const trimmed = passCode.trim().toUpperCase();
-    if (!trimmed) {
-      toast("Please enter a membership pass code.", "rose");
+    const validation = validateMembershipPassCode(passCode);
+    if (!validation.valid) {
+      toast(validation.error, "rose");
       return;
     }
-
-    // Auto-normalize if user enters 12 or 15 alphanumeric characters without hyphens
-    let normalized = trimmed;
-    const alphanumericOnly = trimmed.replace(/[^A-Z0-9]/g, "");
-    if (alphanumericOnly.length === 12 && !alphanumericOnly.startsWith("MEM")) {
-      normalized = `MEM-${alphanumericOnly.slice(0, 4)}-${alphanumericOnly.slice(4, 8)}-${alphanumericOnly.slice(8, 12)}`;
-    } else if (alphanumericOnly.length === 15 && alphanumericOnly.startsWith("MEM")) {
-      const core = alphanumericOnly.slice(3);
-      normalized = `MEM-${core.slice(0, 4)}-${core.slice(4, 8)}-${core.slice(8, 12)}`;
-    }
-
-    const PASS_REGEX = /^MEM-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
-    if (!PASS_REGEX.test(normalized)) {
-      toast("Pass codes must follow the MEM-XXXX-XXXX-XXXX format.", "rose");
-      return;
-    }
+    const normalized = validation.code;
 
     setRedeeming(true);
     try {
@@ -356,15 +393,16 @@ export default function Membership() {
                 >
                   <div className="relative">
                     <input
+                      ref={passInputRef}
                       type="text"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="characters"
+                      spellCheck={false}
                       value={passCode}
-                      onChange={(e) => {
-                        const val = e.target.value.toUpperCase();
-                        const sanitized = val.replace(/[^A-Z0-9-]/g, "").slice(0, 19);
-                        setPassCode(sanitized);
-                      }}
+                      onChange={handlePassCodeChange}
+                      onPaste={handlePassCodePaste}
                       placeholder="MEM-XXXX-XXXX-XXXX"
-                      maxLength={19}
                       disabled={redeeming}
                       className="bg-black/40 border border-white/15 focus:border-champagne/60 rounded-full px-5 py-2.5 text-base font-mono tracking-wider text-ivory placeholder:text-mist/40 outline-none w-full sm:w-60 transition-all uppercase"
                       aria-label="Membership pass code"
