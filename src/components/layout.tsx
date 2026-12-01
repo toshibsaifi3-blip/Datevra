@@ -39,6 +39,7 @@ import { hasStoredAuthHint, useAuth } from "../context/AuthContext";
 import { Logo, GlowOrbs, PetalField, Badge } from "./ui";
 import { useBackend, useAsync } from "../lib/data";
 import { partnerOf } from "../pages/user/shared";
+import DateOfferCelebrationHost from "./DateOfferCelebrationHost";
 
 /* ============================== ScrollToTop ============================== */
 
@@ -657,6 +658,7 @@ export function UserShell() {
         </main>
       </div>
       <BottomNav badges={badges} />
+      <DateOfferCelebrationHost />
       <AnimatePresence>
         {mobileOpen && (
           <>
