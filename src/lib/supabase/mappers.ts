@@ -560,6 +560,8 @@ export function mapAutomaticDateOffer(r: Row): AutomaticDateOffer {
     userBResponse: (r.user_b_response as boolean | null) ?? null,
     userARespondedAt: isoNull(r.user_a_responded_at),
     userBRespondedAt: isoNull(r.user_b_responded_at),
+    userACelebrationShownAt: isoNull(r.user_a_celebration_shown_at),
+    userBCelebrationShownAt: isoNull(r.user_b_celebration_shown_at),
     expiresAt: iso(r.expires_at),
     bookingId: (r.booking_id as string | null) ?? null,
     createdAt: iso(r.created_at),
