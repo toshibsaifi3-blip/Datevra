@@ -178,6 +178,11 @@ export default function Verification() {
 
   // Core decision handler with in-flight guard
   const handleDecision = async (user: UserProfile, ok: boolean, note?: string) => {
+    // Defense in depth: never allow an administrator to verify or decline their own profile.
+    if (user.id === actor) {
+      toast("Administrators cannot verify or modify their own profile.", "rose");
+      return;
+    }
     if (submittingIds.has(user.id)) return;
 
     setSubmittingIds((prev) => new Set(prev).add(user.id));
