@@ -22,6 +22,7 @@ import type {
   DateInvitation,
   DateInvitationRecipient,
   DateOfferEvent,
+  DateOfferSource,
   InvestorRecord,
   Like,
   ManualDateOffer,
@@ -220,6 +221,8 @@ export interface Backend {
   respondToDateInvitation(invitationId: string, userId: string, accept: boolean): Promise<DateInvitationRecipient>;
   /* ---------------- verified membership celebration (Req 7) ---------------- */
   acknowledgeMembershipCelebration(paymentId: string, userId: string): Promise<string>;
+  /* ---------------- date offer received celebration ---------------- */
+  acknowledgeDateOfferCelebration(source: DateOfferSource, offerId: string, userId: string): Promise<string>;
   /* ---------------- outside-Delhi vouchers & OTP (Req 8) ---------------- */
   getVoucherSettings(): Promise<VoucherSettings>;
   updateVoucherSettings(settings: Partial<VoucherSettings>, adminId: string): Promise<VoucherSettings>;
@@ -379,6 +382,7 @@ export const demoBackend: Backend = {
   cancelDateInvitation: (id, a) => Promise.resolve(mock.cancelDateInvitation(id, a)),
   respondToDateInvitation: (id, u, ac) => Promise.resolve(mock.respondToDateInvitation(id, u, ac)),
   acknowledgeMembershipCelebration: (pid, uid) => Promise.resolve(mock.acknowledgeMembershipCelebration(pid, uid)),
+  acknowledgeDateOfferCelebration: (src, oid, uid) => Promise.resolve(mock.acknowledgeDateOfferCelebration(src, oid, uid)),
   getVoucherSettings: () => Promise.resolve(mock.getVoucherSettings()),
   updateVoucherSettings: (s, a) => Promise.resolve(mock.updateVoucherSettings(s, a)),
   listAllVouchers: () => Promise.resolve(mock.listAllVouchers()),
