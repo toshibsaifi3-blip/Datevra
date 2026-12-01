@@ -7,6 +7,8 @@ import { Avatar, Badge, EmptyState, Modal, Reveal, Skeleton, useToast } from "..
 import MatchOverlay, { type MatchCelebration } from "../../components/MatchOverlay";
 import { LimitReachedModal } from "../../components/LimitModal";
 import { CompatibilityBlockedModal } from "../../components/CompatibilityBlockedModal";
+import { MembershipTierBadge, TierAccentBar } from "../../components/MembershipTierBadge";
+import { resolveMembershipTier } from "../../lib/membershipTier";
 import { partnerOf, timeAgo, useDbRefresh } from "./shared";
 import {
   computeCompatibility,
@@ -146,6 +148,8 @@ export default function Likes() {
             name: other?.firstName ?? "your match",
             matchPhoto: other?.photos[0],
             mePhoto: me.photos?.[0],
+            matchPlan: other?.plan ?? null,
+            matchPlanExpiresAt: other?.planExpiresAt ?? null,
             convId: conv ? conv.id : null,
           });
         } else {
@@ -194,6 +198,7 @@ export default function Likes() {
     ? computeCompatibility(me, viewing.profile, data.prefs)
     : null;
   const viewingMatched = viewing ? matchedSet.has(viewing.profile.id) : false;
+  const viewingTier = viewing ? resolveMembershipTier(viewing.profile) : null;
 
   return (
     <div className="max-w-5xl mx-auto px-0 sm:px-4 py-2 sm:py-6 overflow-x-clip">
@@ -258,12 +263,15 @@ export default function Likes() {
               const isBusy = busyId === profile.id;
               const isMatched = matchedSet.has(profile.id);
               const compat = computeCompatibility(me, profile, data.prefs);
+              const tier = resolveMembershipTier(profile);
               return (
                 <Reveal key={like.id}>
                   <motion.div
                     whileHover={reducedMotion ? undefined : { y: -4 }}
-                    className="glass glow-border rounded-[1.5rem] p-4 sm:p-5 w-full min-w-0 card-hover relative overflow-hidden"
+                    data-tier={tier.key}
+                    className={`glass glow-border rounded-[1.5rem] p-4 sm:p-5 w-full min-w-0 card-hover relative overflow-hidden ${tier.cardAccentClassName}`}
                   >
+                    <TierAccentBar tier={tier} />
                     <div className="absolute -top-12 -right-12 h-36 w-36 rounded-full bg-rosegold/25 blur-[70px] pointer-events-none" />
                     <div className="flex items-start justify-between gap-2 relative">
                       <button
@@ -271,7 +279,13 @@ export default function Likes() {
                         onClick={() => setViewing({ profile, source: "received" })}
                         className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0 text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne"
                       >
-                        <Avatar name={profile.firstName} photo={profile.photos[0]} size={64} ring />
+                        <Avatar
+                          name={profile.firstName}
+                          photo={profile.photos[0]}
+                          size={64}
+                          ring
+                          ringClassName={tier.avatarRingClassName}
+                        />
                         <div className="min-w-0 flex-1">
                           <p className="text-ivory font-medium text-lg truncate">
                             {profile.firstName}, {profile.age}
@@ -310,6 +324,7 @@ export default function Likes() {
                       </p>
                     )}
                     <div className="mt-2.5 flex flex-wrap items-center gap-2 relative">
+                      <MembershipTierBadge profile={profile} size="xs" />
                       {profile.verified && <Badge tone="green">✓ Verified</Badge>}
                       {profile.relationshipIntent && (
                         <Badge tone="gold">{profile.relationshipIntent}</Badge>
@@ -372,12 +387,15 @@ export default function Likes() {
           {sent.map(({ like, profile }) => {
             const compat = computeCompatibility(me, profile, data.prefs);
             const isMatched = matchedSet.has(profile.id);
+            const tier = resolveMembershipTier(profile);
             return (
               <Reveal key={like.id}>
                 <motion.div
                   whileHover={reducedMotion ? undefined : { y: -4 }}
-                  className="glass glow-border rounded-[1.5rem] p-4 sm:p-5 w-full min-w-0 card-hover relative overflow-hidden"
+                  data-tier={tier.key}
+                  className={`glass glow-border rounded-[1.5rem] p-4 sm:p-5 w-full min-w-0 card-hover relative overflow-hidden ${tier.cardAccentClassName}`}
                 >
+                  <TierAccentBar tier={tier} />
                   <div className="absolute -top-12 -right-12 h-36 w-36 rounded-full bg-burgundy/40 blur-[70px] pointer-events-none" />
                   <div className="flex items-start justify-between gap-2 relative">
                     <button
@@ -385,7 +403,12 @@ export default function Likes() {
                       onClick={() => setViewing({ profile, source: "sent" })}
                       className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0 text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne"
                     >
-                      <Avatar name={profile.firstName} photo={profile.photos[0]} size={64} />
+                      <Avatar
+                        name={profile.firstName}
+                        photo={profile.photos[0]}
+                        size={64}
+                        ringClassName={tier.isPaid ? tier.avatarRingClassName : undefined}
+                      />
                       <div className="min-w-0 flex-1">
                         <p className="text-ivory font-medium text-lg truncate">
                           {profile.firstName}, {profile.age}
@@ -415,7 +438,11 @@ export default function Likes() {
                       </span>
                     </div>
                   </div>
-                  <p className="text-xs text-mist mt-4 break-words [overflow-wrap:anywhere] relative">
+                  <div className="mt-3 flex flex-wrap items-center gap-2 relative">
+                    <MembershipTierBadge profile={profile} size="xs" />
+                    {profile.verified && <Badge tone="green">✓ Verified</Badge>}
+                  </div>
+                  <p className="text-xs text-mist mt-3 break-words [overflow-wrap:anywhere] relative">
                     {isMatched
                       ? "It's mutual! Open Matches or Chat to message."
                       : "Waiting for them to like you back — a match appears only when it's mutual."}
@@ -451,9 +478,10 @@ export default function Likes() {
         title={viewing ? `${viewing.profile.firstName}, ${viewing.profile.age}` : ""}
         wide
       >
-        {viewing && (
-          <div className="space-y-5">
+        {viewing && viewingTier && (
+          <div className="space-y-5" data-tier={viewingTier.key}>
             <div className="relative -mx-5 -mt-5 sm:-mx-6 sm:-mt-6 md:-mx-8 md:-mt-8 h-52 overflow-hidden rounded-t-[1.4rem]">
+              <TierAccentBar tier={viewingTier} />
               {viewing.profile.photos[0] ? (
                 <img
                   src={viewing.profile.photos[0]}
@@ -472,6 +500,7 @@ export default function Likes() {
                   photo={viewing.profile.photos[0]}
                   size={64}
                   ring
+                  ringClassName={viewingTier.avatarRingClassName}
                 />
                 <div className="min-w-0 flex-1">
                   <p className="text-ivory font-display text-xl truncate">
@@ -482,7 +511,8 @@ export default function Likes() {
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <MembershipTierBadge profile={viewing.profile} size="sm" />
               {viewing.profile.verified && <Badge tone="green">✓ Verified</Badge>}
               {viewing.profile.relationshipIntent && (
                 <Badge tone="gold">{viewing.profile.relationshipIntent}</Badge>

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useAuth } from "../../context/AuthContext";
 import { useAsync, useBackend } from "../../lib/data";
@@ -11,10 +12,19 @@ import {
   Skeleton,
   useToast,
 } from "../../components/ui";
-import MembershipCelebrationOverlay, {
-  type MembershipCelebrationPayload,
-} from "../../components/MembershipCelebrationOverlay";
+import PassCelebrationOverlay from "../../components/PassCelebrationOverlay";
 import { createCelebrationSessionController } from "../../lib/membershipCelebration";
+import {
+  isConfirmedMembershipPassRedemption,
+  isVerifiedMembershipPassRedemptionPayment,
+  isVerifiedPassPurchasePayment,
+  type PassCelebrationPayload,
+} from "../../lib/passCelebration";
+import {
+  applyMembershipPassPaste,
+  sanitizeMembershipPassInput,
+  validateMembershipPassCode,
+} from "../../lib/membershipPassCode";
 import { fmtDate, fmtExpiry, inr, timeAgo, useDbRefresh } from "./shared";
 import type { Payment, PlanId, Subscription } from "../../lib/types";
 
@@ -41,6 +51,7 @@ export default function Membership() {
   const { user, refresh } = useAuth();
   const { toast } = useToast();
   const db = useBackend();
+  const navigate = useNavigate();
   const tick = useDbRefresh("payments", "profiles");
 
   const [termsFor, setTermsFor] = useState<PlanId | null>(null);
@@ -49,12 +60,26 @@ export default function Membership() {
   const [verifying, setVerifying] = useState(false);
   const [passCode, setPassCode] = useState("");
   const [redeeming, setRedeeming] = useState(false);
+  const passInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingPassCursorRef = useRef<number | null>(null);
   const [celebrationState, setCelebrationState] = useState<{
     ownerUserId: string;
-    payload: MembershipCelebrationPayload;
+    payload: PassCelebrationPayload;
   } | null>(null);
-  const celebrationControllerRef = useRef(createCelebrationSessionController());
+  // Strictly separate session controllers for Pass Purchase vs Pass Redemption
+  const purchaseCelebrationControllerRef = useRef(createCelebrationSessionController());
+  const redemptionCelebrationControllerRef = useRef(createCelebrationSessionController());
   const mountedRef = useRef(true);
+
+  useLayoutEffect(() => {
+    const nextCursor = pendingPassCursorRef.current;
+    if (nextCursor === null) return;
+    pendingPassCursorRef.current = null;
+    const inputEl = passInputRef.current;
+    if (inputEl && document.activeElement === inputEl) {
+      inputEl.setSelectionRange(nextCursor, nextCursor);
+    }
+  }, [passCode]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -64,7 +89,8 @@ export default function Membership() {
   }, []);
 
   useEffect(() => {
-    celebrationControllerRef.current.reset();
+    purchaseCelebrationControllerRef.current.reset();
+    redemptionCelebrationControllerRef.current.reset();
   }, [user?.id]);
 
   const {
@@ -90,40 +116,96 @@ export default function Membership() {
     null as MembershipData | null,
   );
 
-  // Requirement 7: Trigger celebration ONLY when backend confirms a verified membership
-  // payment owned by the signed-in member AND an active subscription exists, using
-  // server-side celebration_shown_at as the durable idempotency marker. Failed
-  // acknowledgements are never permanently suppressed and remain retryable.
+  // Event 1 — Pass Purchase Celebration (server-synced verification / Razorpay webhook / admin verify):
+  // Triggers ONLY for genuinely verified paid purchase payments owned by the signed-in member
+  // with an active subscription, using server-side `payments.celebration_shown_at` as durable idempotency.
   useEffect(() => {
     if (!user || !data?.sub || data.sub.status !== "active") return;
-    const verifiedMembershipPayments = data.payments.filter(
-      (p) => p.userId === user.id && p.status === "verified" && p.kind === "membership",
+    const verifiedPurchasePayments = data.payments.filter(
+      (p) =>
+        p.userId === user.id &&
+        p.status === "verified" &&
+        p.kind === "membership" &&
+        isVerifiedPassPurchasePayment(p),
     );
-    if (verifiedMembershipPayments.length === 0) return;
+    if (verifiedPurchasePayments.length === 0) return;
 
-    void celebrationControllerRef.current.evaluateAndAcknowledge({
+    void purchaseCelebrationControllerRef.current.evaluateAndAcknowledge({
       userId: user.id,
       sub: data.sub,
-      payments: verifiedMembershipPayments,
+      payments: verifiedPurchasePayments,
+      filter: isVerifiedPassPurchasePayment,
       acknowledge: (paymentId, uid) => db.acknowledgeMembershipCelebration(paymentId, uid),
       onShow: (unshownVerified) => {
         if (!mountedRef.current) return;
         const matchedPlan = PLANS.find((x) => x.id === (unshownVerified.planId ?? data.sub?.planId));
-        setCelebrationState({
-          ownerUserId: user.id,
-          payload: {
-            paymentId: unshownVerified.id,
-            planName: matchedPlan?.name ?? "Datevra Membership",
-            planTagline: matchedPlan?.tagline,
-          },
-        });
+        setCelebrationState((prev) =>
+          prev && prev.ownerUserId === user.id
+            ? prev
+            : {
+                ownerUserId: user.id,
+                payload: {
+                  eventType: "purchase",
+                  eventId: unshownVerified.id,
+                  detailLabel: matchedPlan?.name ?? "Datevra Membership",
+                  detailSubtext: matchedPlan?.tagline,
+                  destinationPath: "/membership",
+                },
+              },
+        );
       },
       onAcknowledged: () => {
         if (mountedRef.current) refreshData();
       },
       onError: (_paymentId, err) => {
         console.warn(
-          "Membership celebration acknowledgement failed; will retry on next eligible trigger:",
+          "Pass purchase celebration acknowledgement failed; will retry on next eligible trigger:",
+          err instanceof Error ? err.message : "unknown error",
+        );
+      },
+    });
+  }, [user, data, db, refreshData]);
+
+  // Event 2 — Pass Redemption Celebration (server-synced safety net for MEM-XXXX-XXXX-XXXX redemptions):
+  // Strictly independent of Pass Purchase; handles confirmed membership_pass ledger records if
+  // acknowledged after reload/re-sync, while deduplicating against direct redemption triggers.
+  useEffect(() => {
+    if (!user || !data?.sub || data.sub.status !== "active") return;
+    const verifiedRedemptionPayments = data.payments.filter(
+      (p) => p.userId === user.id && isVerifiedMembershipPassRedemptionPayment(p),
+    );
+    if (verifiedRedemptionPayments.length === 0) return;
+
+    void redemptionCelebrationControllerRef.current.evaluateAndAcknowledge({
+      userId: user.id,
+      sub: data.sub,
+      payments: verifiedRedemptionPayments,
+      filter: isVerifiedMembershipPassRedemptionPayment,
+      acknowledge: (paymentId, uid) => db.acknowledgeMembershipCelebration(paymentId, uid),
+      onShow: (unshownRedemption) => {
+        if (!mountedRef.current) return;
+        const matchedPlan = PLANS.find((x) => x.id === (unshownRedemption.planId ?? data.sub?.planId));
+        setCelebrationState((prev) =>
+          prev && prev.ownerUserId === user.id
+            ? prev
+            : {
+                ownerUserId: user.id,
+                payload: {
+                  eventType: "redemption",
+                  eventId: unshownRedemption.id,
+                  detailLabel: matchedPlan?.name ?? "Datevra Pass",
+                  detailSubtext: matchedPlan?.tagline,
+                  destinationPath: "/membership",
+                },
+              },
+        );
+      },
+      onAcknowledged: () => {
+        if (mountedRef.current) refreshData();
+      },
+      onError: (_paymentId, err) => {
+        console.warn(
+          "Pass redemption celebration acknowledgement failed; will retry on next eligible trigger:",
           err instanceof Error ? err.message : "unknown error",
         );
       },
@@ -133,26 +215,34 @@ export default function Membership() {
   const celebration =
     user && celebrationState?.ownerUserId === user.id ? celebrationState.payload : null;
 
-  const dismissCelebration = useCallback(() => {
-    const dismissedPaymentId = celebration?.paymentId;
-    setCelebrationState(null);
-    if (dismissedPaymentId && user) {
-      void celebrationControllerRef.current.retryAcknowledgeIfPending({
-        paymentId: dismissedPaymentId,
-        userId: user.id,
-        acknowledge: (paymentId, uid) => db.acknowledgeMembershipCelebration(paymentId, uid),
-        onAcknowledged: () => {
-          if (mountedRef.current) refreshData();
-        },
-        onError: (_paymentId, err) => {
-          console.warn(
-            "Membership celebration acknowledgement retry failed:",
-            err instanceof Error ? err.message : "unknown error",
-          );
-        },
-      });
-    }
-  }, [celebration?.paymentId, user, db, refreshData]);
+  const dismissCelebration = useCallback(
+    (payload: PassCelebrationPayload) => {
+      setCelebrationState(null);
+      if (payload.eventId && user) {
+        const controller =
+          payload.eventType === "purchase"
+            ? purchaseCelebrationControllerRef.current
+            : redemptionCelebrationControllerRef.current;
+        void controller.retryAcknowledgeIfPending({
+          paymentId: payload.eventId,
+          userId: user.id,
+          acknowledge: (paymentId, uid) => db.acknowledgeMembershipCelebration(paymentId, uid),
+          onAcknowledged: () => {
+            if (mountedRef.current) refreshData();
+          },
+          onError: (_paymentId, err) => {
+            console.warn(
+              "Pass celebration acknowledgement retry failed:",
+              err instanceof Error ? err.message : "unknown error",
+            );
+          },
+        });
+      }
+      navigate(payload.destinationPath);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    [user, db, refreshData, navigate],
+  );
 
   if (!user) return null;
   const me = user;
@@ -193,6 +283,37 @@ export default function Membership() {
         refresh();
         refreshData();
         toast(`Payment verified — welcome to ${p?.name ?? "your plan"}.`, "gold");
+
+        // Trigger Pass Purchase celebration immediately upon trusted backend confirmation
+        if (isVerifiedPassPurchasePayment(result) && !result.celebrationShownAt) {
+          void purchaseCelebrationControllerRef.current.triggerDirectAndAcknowledge({
+            paymentId: result.id,
+            userId: me.id,
+            acknowledge: (paymentId, uid) => db.acknowledgeMembershipCelebration(paymentId, uid),
+            onShow: () => {
+              if (!mountedRef.current) return;
+              setCelebrationState({
+                ownerUserId: me.id,
+                payload: {
+                  eventType: "purchase",
+                  eventId: result.id,
+                  detailLabel: p?.name ?? "Datevra Membership",
+                  detailSubtext: p?.tagline,
+                  destinationPath: "/membership",
+                },
+              });
+            },
+            onAcknowledged: () => {
+              if (mountedRef.current) refreshData();
+            },
+            onError: (_paymentId, err) => {
+              console.warn(
+                "Pass purchase celebration acknowledgement failed; will retry on dismiss:",
+                err instanceof Error ? err.message : "unknown error",
+              );
+            },
+          });
+        }
       } else {
         toast("Payment could not be verified. Please try again.", "rose");
       }
@@ -206,31 +327,54 @@ export default function Membership() {
     }
   };
 
+  const restorePassCursor = (cursor: number) => {
+    requestAnimationFrame(() => {
+      if (passInputRef.current && document.activeElement === passInputRef.current) {
+        passInputRef.current.setSelectionRange(cursor, cursor);
+      }
+    });
+  };
+
+  const handlePassCodeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const next = sanitizeMembershipPassInput(e.target.value, e.target.selectionStart);
+    if (next.value === passCode) {
+      restorePassCursor(next.cursor);
+    } else {
+      pendingPassCursorRef.current = next.cursor;
+      setPassCode(next.value);
+    }
+  };
+
+  const handlePassCodePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pastedText = e.clipboardData?.getData("text");
+    if (typeof pastedText !== "string") return;
+    e.preventDefault();
+    const input = e.currentTarget;
+    const next = applyMembershipPassPaste(
+      passCode,
+      pastedText,
+      input.selectionStart,
+      input.selectionEnd,
+    );
+    if (next.value === passCode) {
+      restorePassCursor(next.cursor);
+    } else {
+      pendingPassCursorRef.current = next.cursor;
+      setPassCode(next.value);
+    }
+  };
+
   const handleRedeemPass = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (redeeming) return;
 
-    const trimmed = passCode.trim().toUpperCase();
-    if (!trimmed) {
-      toast("Please enter a membership pass code.", "rose");
+    const validation = validateMembershipPassCode(passCode);
+    if (!validation.valid) {
+      toast(validation.error, "rose");
       return;
     }
 
-    // Auto-normalize if user enters 12 or 15 alphanumeric characters without hyphens
-    let normalized = trimmed;
-    const alphanumericOnly = trimmed.replace(/[^A-Z0-9]/g, "");
-    if (alphanumericOnly.length === 12 && !alphanumericOnly.startsWith("MEM")) {
-      normalized = `MEM-${alphanumericOnly.slice(0, 4)}-${alphanumericOnly.slice(4, 8)}-${alphanumericOnly.slice(8, 12)}`;
-    } else if (alphanumericOnly.length === 15 && alphanumericOnly.startsWith("MEM")) {
-      const core = alphanumericOnly.slice(3);
-      normalized = `MEM-${core.slice(0, 4)}-${core.slice(4, 8)}-${core.slice(8, 12)}`;
-    }
-
-    const PASS_REGEX = /^MEM-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
-    if (!PASS_REGEX.test(normalized)) {
-      toast("Pass codes must follow the MEM-XXXX-XXXX-XXXX format.", "rose");
-      return;
-    }
+    const normalized = validation.code;
 
     setRedeeming(true);
     try {
@@ -242,6 +386,37 @@ export default function Membership() {
           (res.planId === "elite" ? "Privé" : res.planId === "plus" ? "Signature" : "Select");
         toast(`Membership pass activated — welcome to ${planName}.`, "gold");
         setPassCode("");
+
+        // Trigger Pass Redemption celebration immediately upon confirmed backend redemption
+        if (isConfirmedMembershipPassRedemption(res)) {
+          void redemptionCelebrationControllerRef.current.triggerDirectAndAcknowledge({
+            paymentId: res.paymentId,
+            userId: me.id,
+            acknowledge: (paymentId, uid) => db.acknowledgeMembershipCelebration(paymentId, uid),
+            onShow: () => {
+              if (!mountedRef.current) return;
+              setCelebrationState({
+                ownerUserId: me.id,
+                payload: {
+                  eventType: "redemption",
+                  eventId: res.paymentId,
+                  detailLabel: planName,
+                  detailSubtext: planObj?.tagline,
+                  destinationPath: "/membership",
+                },
+              });
+            },
+            onAcknowledged: () => {
+              if (mountedRef.current) refreshData();
+            },
+            onError: (_paymentId, err) => {
+              console.warn(
+                "Pass redemption celebration acknowledgement failed; will retry on dismiss:",
+                err instanceof Error ? err.message : "unknown error",
+              );
+            },
+          });
+        }
 
         // 1. Refresh local subscription/payment queries (synchronous state update)
         try {
@@ -339,8 +514,8 @@ export default function Membership() {
           <Reveal delay={0.06}>
             <div className="glass rounded-[2rem] p-5 md:p-6 mb-10 border border-white/10 relative overflow-hidden">
               <div className="absolute -top-16 -right-16 h-40 w-40 rounded-full bg-champagne/10 blur-[70px] pointer-events-none" />
-              <div className="relative flex flex-col md:flex-row md:items-center justify-between gap-5">
-                <div className="flex-1 min-w-0 sm:min-w-[240px]">
+              <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+                <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="text-rosegold text-xs">✦</span>
                     <p className="text-[0.72rem] uppercase tracking-[0.24em] text-rosegold">Privilege Pass</p>
@@ -352,28 +527,30 @@ export default function Membership() {
                 </div>
                 <form
                   onSubmit={handleRedeemPass}
-                  className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0"
+                  className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full lg:w-auto lg:shrink-0"
                 >
-                  <div className="relative">
+                  <div className="relative flex-1 min-w-0 lg:flex-none">
                     <input
+                      ref={passInputRef}
                       type="text"
+                      inputMode="text"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="characters"
+                      spellCheck={false}
                       value={passCode}
-                      onChange={(e) => {
-                        const val = e.target.value.toUpperCase();
-                        const sanitized = val.replace(/[^A-Z0-9-]/g, "").slice(0, 19);
-                        setPassCode(sanitized);
-                      }}
+                      onChange={handlePassCodeChange}
+                      onPaste={handlePassCodePaste}
                       placeholder="MEM-XXXX-XXXX-XXXX"
-                      maxLength={19}
                       disabled={redeeming}
-                      className="bg-black/40 border border-white/15 focus:border-champagne/60 rounded-full px-5 py-2.5 text-base font-mono tracking-wider text-ivory placeholder:text-mist/40 outline-none w-full sm:w-60 transition-all uppercase"
+                      className="bg-black/40 border border-white/15 focus:border-champagne/60 rounded-full px-4 py-2.5 min-h-[44px] text-base font-mono tracking-[0.04em] text-ivory placeholder:text-mist/40 outline-none w-full sm:min-w-[18.5rem] lg:w-[19rem] xl:w-[20rem] transition-all uppercase"
                       aria-label="Membership pass code"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={redeeming || !passCode.trim()}
-                    className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm font-medium whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+                    className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm font-medium whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
                   >
                     {redeeming ? "Activating…" : "Redeem Pass"}
                   </button>
@@ -593,10 +770,10 @@ export default function Membership() {
         </div>
       </Modal>
 
-      <MembershipCelebrationOverlay
+      <PassCelebrationOverlay
         celebration={celebration}
-        durationMs={5500}
-        onDismiss={dismissCelebration}
+        onContinue={dismissCelebration}
+        onSkip={dismissCelebration}
       />
     </div>
   );

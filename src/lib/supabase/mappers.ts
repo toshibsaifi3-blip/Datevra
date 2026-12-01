@@ -34,6 +34,7 @@ import type {
   VoucherSettings,
 } from "../types";
 import { sanitizeRealLocation } from "../../data/worldLocations";
+import { resolveActivePlanId } from "../membershipTier";
 
 /* Row → domain mappers (snake_case Supabase rows → camelCase app types).
  * All mappers are defensive: missing/nullable columns fall back to sane
@@ -57,6 +58,15 @@ const isoNull = (v: unknown): string | null =>
 
 export function mapProfile(r: Row): UserProfile {
   const city = sanitizeRealLocation(str(r.city, "")) || "Mumbai";
+  const planExpiresAt = isoNull(r.plan_expires_at);
+  const rawExpiry =
+    r.plan_expires_at === undefined || r.plan_expires_at === null
+      ? null
+      : (r.plan_expires_at as string);
+  const activePlan = resolveActivePlanId({
+    plan: r.plan_id,
+    planExpiresAt: rawExpiry,
+  });
 
   return {
     id: str(r.id),
@@ -81,14 +91,14 @@ export function mapProfile(r: Row): UserProfile {
     online: bool(r.online),
     lastActive: str(r.last_active, iso(r.created_at)),
     profileComplete: num(r.profile_complete),
-    plan: (r.plan_id as PlanId | null) ?? null,
-    planExpiresAt: (r.plan_expires_at as string | null) ?? null,
+    plan: activePlan,
+    planExpiresAt,
     isAdmin: bool(r.is_admin),
     createdAt: iso(r.created_at),
   };
 }
 
-/** App → DB for profile updates (only writable columns). */
+/** App → DB for profile updates (only member-writable columns; membership tier is server-managed). */
 export function unmapProfilePatch(patch: Partial<UserProfile>): Row {
   const out: Row = {};
   if (patch.firstName !== undefined) out.first_name = patch.firstName;
@@ -111,9 +121,6 @@ export function unmapProfilePatch(patch: Partial<UserProfile>): Row {
   if (patch.lastActive !== undefined) out.last_active = patch.lastActive;
   if (patch.profileComplete !== undefined)
     out.profile_complete = patch.profileComplete;
-  if (patch.plan !== undefined) out.plan_id = patch.plan;
-  if (patch.planExpiresAt !== undefined)
-    out.plan_expires_at = patch.planExpiresAt;
   return out;
 }
 
@@ -560,6 +567,8 @@ export function mapAutomaticDateOffer(r: Row): AutomaticDateOffer {
     userBResponse: (r.user_b_response as boolean | null) ?? null,
     userARespondedAt: isoNull(r.user_a_responded_at),
     userBRespondedAt: isoNull(r.user_b_responded_at),
+    userACelebrationShownAt: isoNull(r.user_a_celebration_shown_at),
+    userBCelebrationShownAt: isoNull(r.user_b_celebration_shown_at),
     expiresAt: iso(r.expires_at),
     bookingId: (r.booking_id as string | null) ?? null,
     createdAt: iso(r.created_at),
@@ -587,6 +596,8 @@ export function mapManualDateOffer(r: Row): ManualDateOffer {
     userBResponse: (r.user_b_response as boolean | null) ?? null,
     userARespondedAt: isoNull(r.user_a_responded_at),
     userBRespondedAt: isoNull(r.user_b_responded_at),
+    userACelebrationShownAt: isoNull(r.user_a_celebration_shown_at),
+    userBCelebrationShownAt: isoNull(r.user_b_celebration_shown_at),
     expiresAt: iso(r.expires_at),
     bookingId: (r.booking_id as string | null) ?? null,
     createdByAdminId: str(r.created_by_admin_id),
@@ -711,4 +722,3 @@ export function mapVoucherOtpStatus(r: Row): VoucherOtpStatusRecord {
     createdAt: iso(r.created_at),
   };
 }
-

@@ -41,6 +41,7 @@ import type {
 } from "./types";
 import { DEMO_PROFILES, SEED_CAFES, SEED_EXPERIENCES } from "../data/seed";
 import { sanitizeRealLocation } from "../data/worldLocations";
+import { isExpiryActive, isValidPlanId, resolveActivePlanId } from "./membershipTier";
 import {
   computeCompatibility,
   evaluateMatchEligibility,
@@ -733,12 +734,41 @@ export function resetDemo() {
 
 /* ---------------- profiles ---------------- */
 
+function withEffectiveTier(
+  u: UserProfile,
+  db: { subscriptions: Subscription[] },
+): UserProfile {
+  const userSubs = db.subscriptions.filter((s) => s.userId === u.id);
+  let effectivePlan: PlanId | null;
+  if (userSubs.length > 0) {
+    const active = userSubs.find(
+      (s) =>
+        s.status === "active" &&
+        isValidPlanId(s.planId) &&
+        isExpiryActive(s.expiresAt),
+    );
+    effectivePlan = active ? active.planId : null;
+  } else {
+    effectivePlan = resolveActivePlanId({
+      plan: u.plan,
+      planExpiresAt: u.planExpiresAt,
+    });
+  }
+  if (effectivePlan === u.plan) return u;
+  return { ...u, plan: effectivePlan };
+}
+
 export function getUser(id: string): UserProfile | undefined {
-  return load().users.find((u) => u.id === id);
+  const db = load();
+  const u = db.users.find((x) => x.id === id);
+  return u ? withEffectiveTier(u, db) : undefined;
 }
 
 export function listProfiles(): UserProfile[] {
-  return load().users.filter((u) => u.id !== "admin-1");
+  const db = load();
+  return db.users
+    .filter((u) => u.id !== "admin-1")
+    .map((u) => withEffectiveTier(u, db));
 }
 
 export function updateUser(id: string, patch: Partial<UserProfile>): UserProfile | undefined {
@@ -747,9 +777,29 @@ export function updateUser(id: string, patch: Partial<UserProfile>): UserProfile
   if (!u) return undefined;
   const originalRegisteredCity = u.registeredCity ?? u.city;
   const previousCity = u.city;
-  Object.assign(u, patch);
-  if (patch.city !== undefined) {
-    const cleanCity = sanitizeRealLocation(patch.city);
+  // Membership tier and verification fields are strictly server/admin-managed and cannot be self-edited via profile updates
+  const {
+    plan: _ignoredPlan,
+    planExpiresAt: _ignoredExpiry,
+    verified: _ignoredVerified,
+    verificationStatus: _ignoredVerStatus,
+    verificationReviewedAt: _ignoredVerAt,
+    verificationReviewedBy: _ignoredVerBy,
+    verificationNote: _ignoredVerNote,
+    isAdmin: _ignoredIsAdmin,
+    ...safePatch
+  } = patch;
+  void _ignoredPlan;
+  void _ignoredExpiry;
+  void _ignoredVerified;
+  void _ignoredVerStatus;
+  void _ignoredVerAt;
+  void _ignoredVerBy;
+  void _ignoredVerNote;
+  void _ignoredIsAdmin;
+  Object.assign(u, safePatch);
+  if (safePatch.city !== undefined) {
+    const cleanCity = sanitizeRealLocation(safePatch.city);
     u.city = cleanCity || previousCity;
   }
   u.registeredCity = originalRegisteredCity;
@@ -762,7 +812,7 @@ export function updateUser(id: string, patch: Partial<UserProfile>): UserProfile
   );
   save(db);
   emit("profile", u);
-  return u;
+  return withEffectiveTier(u, db);
 }
 
 /**
@@ -2483,53 +2533,68 @@ export function saveSettings(s: PlatformSettings, actorId: string) {
 /* ---------------- admin: users ---------------- */
 
 export function allUsers(): UserProfile[] {
-  return load().users;
-}
-export function setUserVerified(id: string, verified: boolean, actorId: string, note?: string): void {
-  const cleanActor = actorId ? actorId.trim() : "";
-  if (!cleanActor) {
-    throw new Error("NOT_AUTHENTICATED: Authentication required.");
-  }
-
   const db = load();
-  const u = db.users.find((x) => x.id === id);
-  if (!u) {
-    throw new Error(`User not found: ${id}`);
+  return db.users.map((u) => withEffectiveTier(u, db));
+}
+export function setUserVerified(
+  id: string,
+  verified: boolean,
+  actorId: string,
+  note?: string,
+): void {
+  const cleanActor = actorId?.trim();
+  if (!cleanActor) {
+    throw new Error("NOT_AUTHENTICATED: Administrator authentication is required.");
   }
-
-  // Backend Self-Verification Guard (Defense-in-Depth)
-  if (id === cleanActor) {
+  if (cleanActor === id) {
     throw new Error("CANNOT_VERIFY_SELF: Administrators cannot verify or decline their own profile.");
   }
 
+  const db = load();
+  const actorUser = db.users.find((x) => x.id === cleanActor);
+  if (actorUser && actorUser.id !== "admin-1" && !actorUser.isAdmin) {
+    throw new Error("PERMISSION_DENIED: Administrator privileges required.");
+  }
+
+  const u = db.users.find((x) => x.id === id);
+  if (!u) {
+    throw new Error(`USER_NOT_FOUND: Member profile ${id} not found.`);
+  }
+
+  const nowIso = new Date().toISOString();
+  const trimmedNote = note?.trim() ? note.trim() : null;
   u.verified = verified;
   u.verificationStatus = verified ? "verified" : "declined";
-  u.verificationReviewedAt = new Date().toISOString();
+  u.verificationReviewedAt = nowIso;
   u.verificationReviewedBy = cleanActor;
-  u.verificationNote = note ? note.trim() : null;
+  u.verificationNote = trimmedNote;
 
-  const statusLabel = verified ? "verified" : "declined";
-  const cleanNote = note ? note.trim() : "";
-  const detail = `${u.firstName} (${id}) verification → ${statusLabel}${cleanNote ? `: ${cleanNote}` : ""}`;
-  logActivity(cleanActor, "user.verify", detail);
-
-  // In-app notification to the affected member
-  const notif: AppNotification = {
+  db.notifications.unshift({
     id: uid("n"),
-    userId: id,
+    userId: u.id,
     kind: "safety",
     title: verified ? "Profile Verified" : "Verification Update",
     body: verified
-      ? "Your Datevra profile has been officially verified. Your trust badge is now visible to other members."
-      : (cleanNote || "Your profile verification could not be approved at this time. Please update your profile photos with clear face portraits."),
+      ? "Your Datevra profile has been verified by our trust & safety team."
+      : trimmedNote
+        ? `Your profile verification was not approved: ${trimmedNote}`
+        : "Your profile verification status has been updated by our trust & safety team.",
     link: "/profile",
     read: false,
-    createdAt: new Date().toISOString(),
-  };
-  db.notifications.unshift(notif);
+    createdAt: nowIso,
+  });
+
+  db.activity.unshift({
+    id: uid("al"),
+    actorId: cleanActor,
+    actorRole: "admin",
+    action: "user.verify",
+    detail: `${u.firstName} (${u.id}) marked ${verified ? "verified" : "declined"}${trimmedNote ? ` — ${trimmedNote}` : ""}`,
+    createdAt: nowIso,
+  });
 
   save(db);
-  emit("profiles");
+  emit("profile");
   emit("notifications");
 }
 
@@ -3536,6 +3601,34 @@ export function acknowledgeMembershipCelebration(paymentId: string, userId: stri
   return p.celebrationShownAt;
 }
 
+export function acknowledgeDateOfferCelebration(
+  source: "automatic" | "manual",
+  offerId: string,
+  userId: string,
+): string {
+  const db = load();
+  const list = source === "automatic" ? db.automaticDateOffers : db.manualDateOffers;
+  const offer = list.find((o) => o.id === offerId && (o.userA === userId || o.userB === userId));
+  if (!offer) {
+    throw new Error("OFFER_NOT_FOUND_OR_UNAUTHORIZED: Date offer not found for caller.");
+  }
+  const nowIso = new Date().toISOString();
+  if (offer.userA === userId) {
+    if (!offer.userACelebrationShownAt) {
+      offer.userACelebrationShownAt = nowIso;
+      save(db);
+      emit("date_offers");
+    }
+    return offer.userACelebrationShownAt;
+  }
+  if (!offer.userBCelebrationShownAt) {
+    offer.userBCelebrationShownAt = nowIso;
+    save(db);
+    emit("date_offers");
+  }
+  return offer.userBCelebrationShownAt;
+}
+
 /* =====================================================================
  * Outside-Delhi Limited-Value Money Vouchers with OTP (Req 8)
  * ===================================================================== */
@@ -3829,4 +3922,3 @@ export function listVoucherOtpStatus(): VoucherOtpStatusRecord[] {
   // Never expose otpCode in admin status listing
   return load().voucherOtpChallenges.map(({ otpCode: _redacted, ...safe }) => safe);
 }
-

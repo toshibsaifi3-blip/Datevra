@@ -19,6 +19,7 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  ShieldOff,
   X,
 } from "lucide-react";
 
@@ -28,12 +29,11 @@ type CompletenessFilter = "all" | "high" | "medium" | "low";
 
 const PAGE_SIZE = 10;
 
-const DECLINE_REASONS = [
-  "Face is not clearly visible in uploaded photos.",
-  "Incomplete profile information or insufficient portrait photos.",
-  "Suspected impersonation, fake account, or celebrity imagery.",
-  "Photos or bio violate Datevra trust & safety guidelines.",
-];
+interface DecisionDraft {
+  user: UserProfile;
+  nextVerified: boolean;
+  actionLabel: "approve" | "decline" | "revoke";
+}
 
 export default function Verification() {
   const { session } = useAuth();
@@ -58,16 +58,14 @@ export default function Verification() {
   const [sortOrder, setSortOrder] = useState<SortOption>("oldest");
   const [currentPage, setCurrentPage] = useState(1);
 
-  // In-flight submission tracking
-  const [submittingIds, setSubmittingIds] = useState<Set<string>>(new Set());
-
-  // Modal inspection & decline note states
+  // Modal inspection & confirmation state
   const [inspectUser, setInspectUser] = useState<UserProfile | null>(null);
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
-  const [declineTarget, setDeclineTarget] = useState<UserProfile | null>(null);
-  const [declineReason, setDeclineReason] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [migrationError, setMigrationError] = useState<string | null>(null);
+  const [decisionDraft, setDecisionDraft] = useState<DecisionDraft | null>(null);
+  const [decisionNote, setDecisionNote] = useState("");
+  const [decisionBusy, setDecisionBusy] = useState(false);
+  const [migrationMissing, setMigrationMissing] = useState(false);
 
   const selectTab = (t: VerificationTab) => {
     setActiveTab(t);
@@ -106,7 +104,7 @@ export default function Verification() {
     let declined = 0;
 
     for (const u of allUsersRaw) {
-      // Exclude reviewing admin from verification queue
+      // Exclude reviewing admin from verification queue (prevents self-verification)
       if (u.id === session?.userId) continue;
 
       const status = u.verificationStatus ?? (u.verified ? "verified" : "pending");
@@ -176,48 +174,61 @@ export default function Verification() {
     return filteredUsers.slice(start, start + PAGE_SIZE);
   }, [filteredUsers, currentPage]);
 
-  // Core decision handler with in-flight guard
-  const handleDecision = async (user: UserProfile, ok: boolean, note?: string) => {
-    if (submittingIds.has(user.id)) return;
-
-    setSubmittingIds((prev) => new Set(prev).add(user.id));
-    try {
-      await db.setUserVerified(user.id, ok, actor, note);
-      refresh();
-      toast(
-        ok
-          ? `${user.firstName} verified successfully`
-          : `Verification for ${user.firstName} declined`,
-        ok ? "gold" : "rose",
-      );
-
-      // Close modal if acting on currently inspected user
-      if (inspectUser?.id === user.id) {
-        setInspectUser(null);
-      }
-      if (declineTarget?.id === user.id) {
-        setDeclineTarget(null);
-        setDeclineReason("");
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Could not update verification status";
-      if (msg.includes("MIGRATION_REQUIRED")) {
-        setMigrationError(msg);
-      }
-      toast(msg, "rose");
-    } finally {
-      setSubmittingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(user.id);
-        return next;
-      });
-    }
-  };
-
   // Open inspection modal
   const openInspectModal = (user: UserProfile) => {
     setInspectUser(user);
     setActivePhotoIdx(0);
+  };
+
+  // Open decision confirmation modal
+  const openDecisionModal = (user: UserProfile, nextVerified: boolean, actionLabel: DecisionDraft["actionLabel"]) => {
+    if (user.id === actor) {
+      toast("Administrators cannot verify or decline their own profile.", "rose");
+      return;
+    }
+    setDecisionNote("");
+    setDecisionDraft({ user, nextVerified, actionLabel });
+  };
+
+  // Submit verification decision via audited RPC / backend method
+  const submitDecision = async () => {
+    if (!decisionDraft || decisionBusy) return;
+    if (decisionDraft.user.id === actor) {
+      toast("Administrators cannot verify or decline their own profile.", "rose");
+      return;
+    }
+    setDecisionBusy(true);
+    try {
+      await db.setUserVerified(
+        decisionDraft.user.id,
+        decisionDraft.nextVerified,
+        actor,
+        decisionNote.trim() || undefined,
+      );
+      setMigrationMissing(false);
+      toast(
+        decisionDraft.nextVerified
+          ? `${decisionDraft.user.firstName} has been verified.`
+          : decisionDraft.actionLabel === "revoke"
+            ? `Verification revoked for ${decisionDraft.user.firstName}.`
+            : `Verification declined for ${decisionDraft.user.firstName}.`,
+        decisionDraft.nextVerified ? "gold" : "rose",
+      );
+      if (inspectUser && inspectUser.id === decisionDraft.user.id) {
+        setInspectUser(null);
+      }
+      setDecisionDraft(null);
+      setDecisionNote("");
+      refresh();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Could not update verification status.";
+      if (msg.includes("MIGRATION_REQUIRED")) {
+        setMigrationMissing(true);
+      }
+      toast(msg, "rose");
+    } finally {
+      setDecisionBusy(false);
+    }
   };
 
   // Copy ID helper
@@ -227,6 +238,9 @@ export default function Verification() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
+  const showMigrationBanner =
+    migrationMissing || Boolean(error && error.includes("MIGRATION_REQUIRED"));
+
   return (
     <div className="px-0 sm:px-5 pb-16 sm:pb-24 pt-4 sm:pt-10 md:pt-14">
       <div className="max-w-6xl mx-auto space-y-6">
@@ -234,21 +248,24 @@ export default function Verification() {
         <SectionHead
           kicker="Trust & safety"
           title="Profile Verification Queue"
-          sub="Review member identity signals, portrait authenticity, and trust standing before approving verification badges."
+          sub="Review member profiles, photos, and registration details before granting or revoking the Datevra verified badge."
           align="left"
         />
 
-        {migrationError && (
+        {showMigrationBanner && (
           <MigrationAlertBanner
             migrationId="019"
             migrationFile="db/migrations/019_verification_defense_in_depth.sql"
-            featureName="Profile Verification RPC"
-            description="The database function public.set_user_verified is not installed in your Supabase backend. Please execute Migration 019 in your Supabase Dashboard SQL Editor to activate administrative verification actions."
-            onRefresh={() => setMigrationError(null)}
+            featureName="Profile Verification (set_user_verified RPC)"
+            description="The audited set_user_verified() database function and verification defense-in-depth rules must be applied in Supabase before approving or declining member profiles."
+            onRefresh={() => {
+              setMigrationMissing(false);
+              refresh();
+            }}
           />
         )}
 
-        {error && (
+        {error && !error.includes("MIGRATION_REQUIRED") && (
           <div className="glass rounded-2xl p-4 border border-rose-500/20 text-rose-300 text-xs flex items-center gap-3">
             <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
             <span>Could not load verification queue: {error}</span>
@@ -442,7 +459,7 @@ export default function Verification() {
             <EmptyState
               title={
                 activeTab === "pending"
-                  ? "Pending verification queue is clear"
+                  ? "No profiles pending verification"
                   : activeTab === "verified"
                   ? "No verified members match the criteria"
                   : "No declined verification records found"
@@ -451,10 +468,10 @@ export default function Verification() {
                 searchQuery || cityFilter !== "all" || completenessFilter !== "all"
                   ? "Try loosening your search query or filter selections."
                   : activeTab === "pending"
-                  ? "All registered members have been reviewed. New accounts will appear here automatically."
+                  ? "All current member profiles have been reviewed."
                   : activeTab === "verified"
-                  ? "Verified members will appear here once approved by an administrator."
-                  : "Declined profiles will be archived here with their review notes."
+                  ? "Approved member profiles will appear here."
+                  : "Profiles that were declined or had verification revoked appear here."
               }
             />
           </div>
@@ -472,7 +489,6 @@ export default function Verification() {
             {/* Member Cards Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {paginatedUsers.map((u, idx) => {
-                const isSubmitting = submittingIds.has(u.id);
                 const hasPhotos = Array.isArray(u.photos) && u.photos.length > 0;
                 const primaryPhoto = hasPhotos ? u.photos[0] : null;
                 const status = u.verificationStatus ?? (u.verified ? "verified" : "pending");
@@ -488,7 +504,6 @@ export default function Verification() {
                     <div>
                       {/* Top Row: Portrait Photo & Header Info */}
                       <div className="flex items-start gap-3 sm:gap-4">
-                        {/* Portrait Photo with fallback */}
                         <div className="relative shrink-0 w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden bg-white/5 border border-white/10 group">
                           {primaryPhoto ? (
                             <img
@@ -498,7 +513,6 @@ export default function Verification() {
                               loading="lazy"
                               decoding="async"
                               onError={(e) => {
-                                // Fallback on broken image link
                                 (e.target as HTMLElement).style.display = "none";
                               }}
                             />
@@ -515,7 +529,6 @@ export default function Verification() {
                           )}
                         </div>
 
-                        {/* Member Identity & Details */}
                         <div className="flex-1 min-w-0 space-y-1">
                           <div className="flex items-center justify-between gap-2">
                             <h3 className="font-display text-xl text-ivory truncate">
@@ -598,7 +611,7 @@ export default function Verification() {
                         </div>
                       </div>
 
-                      {/* Review Decision Metadata for Verified or Declined Tabs */}
+                      {/* Review Decision Metadata */}
                       {status === "declined" && u.verificationNote && (
                         <div className="mt-3 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-300">
                           <p className="font-medium text-[0.7rem] uppercase tracking-wider text-rose-400">Decline Reason</p>
@@ -617,68 +630,60 @@ export default function Verification() {
                       )}
                     </div>
 
-                    {/* Action Buttons Toolbar */}
-                    <div className="pt-2 border-t border-white/5 flex flex-wrap items-center gap-2">
+                    {/* Manual Verification Action Toolbar */}
+                    <div className="pt-2 border-t border-white/5 flex flex-wrap items-center justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => openInspectModal(u)}
-                        className="btn-ghost rounded-xl px-3 py-2 min-h-[44px] text-xs flex items-center gap-1.5 shrink-0"
+                        className="btn-ghost rounded-xl px-3.5 py-2 min-h-[44px] text-xs flex items-center gap-1.5 shrink-0"
                       >
                         <Eye className="w-3.5 h-3.5 text-champagne" />
                         <span>Inspect</span>
                       </button>
 
-                      {status === "pending" && (
-                        <>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {status === "pending" && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openDecisionModal(u, false, "decline")}
+                              className="btn-ghost rounded-xl px-3.5 py-2 min-h-[44px] text-xs text-rose-300 border-rose-500/30 hover:bg-rose-500/15"
+                            >
+                              Decline
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openDecisionModal(u, true, "approve")}
+                              className="btn-gold rounded-xl px-4 py-2 min-h-[44px] text-xs font-semibold flex items-center gap-1.5"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              <span>Approve</span>
+                            </button>
+                          </>
+                        )}
+
+                        {status === "verified" && (
                           <button
                             type="button"
-                            disabled={isSubmitting}
-                            onClick={() => handleDecision(u, true)}
-                            className="btn-gold rounded-xl px-3 py-2 min-h-[44px] text-xs font-medium flex-1 flex items-center justify-center gap-1 disabled:opacity-50"
+                            onClick={() => openDecisionModal(u, false, "revoke")}
+                            className="btn-ghost rounded-xl px-3.5 py-2 min-h-[44px] text-xs text-rose-300 border-rose-500/30 hover:bg-rose-500/15 flex items-center gap-1.5"
                           >
-                            <Check className="w-3.5 h-3.5" />
-                            <span>{isSubmitting ? "Approving…" : "Approve"}</span>
+                            <ShieldOff className="w-3.5 h-3.5" />
+                            <span>Revoke</span>
                           </button>
+                        )}
 
+                        {status === "declined" && (
                           <button
                             type="button"
-                            disabled={isSubmitting}
-                            onClick={() => {
-                              setDeclineTarget(u);
-                              setDeclineReason("");
-                            }}
-                            className="btn-ghost rounded-xl px-3 py-2 min-h-[44px] text-xs text-rose-300 hover:text-rose-200 border-rose-500/30 hover:bg-rose-500/15 disabled:opacity-50"
+                            onClick={() => openDecisionModal(u, true, "approve")}
+                            className="btn-gold rounded-xl px-4 py-2 min-h-[44px] text-xs font-semibold flex items-center gap-1.5"
                           >
-                            <span>Decline</span>
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            <span>Approve</span>
                           </button>
-                        </>
-                      )}
-
-                      {status === "verified" && (
-                        <button
-                          type="button"
-                          disabled={isSubmitting}
-                          onClick={() => {
-                            setDeclineTarget(u);
-                            setDeclineReason("");
-                          }}
-                          className="btn-ghost rounded-xl px-3 py-2 min-h-[44px] text-xs text-rose-300 hover:text-rose-200 border-rose-500/30 hover:bg-rose-500/15 flex-1 disabled:opacity-50"
-                        >
-                          <span>{isSubmitting ? "Revoking…" : "Revoke Verification"}</span>
-                        </button>
-                      )}
-
-                      {status === "declined" && (
-                        <button
-                          type="button"
-                          disabled={isSubmitting}
-                          onClick={() => handleDecision(u, true)}
-                          className="btn-gold rounded-xl px-3 py-2 min-h-[44px] text-xs font-medium flex-1 flex items-center justify-center gap-1 disabled:opacity-50"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          <span>{isSubmitting ? "Approving…" : "Re-evaluate & Approve"}</span>
-                        </button>
-                      )}
+                        )}
+                      </div>
                     </div>
                   </motion.div>
                 );
@@ -743,7 +748,7 @@ export default function Verification() {
         )}
       </div>
 
-      {/* Profile Inspection Modal (High Fidelity) */}
+      {/* Profile Inspection Modal */}
       {inspectUser && (
         <Modal
           open={Boolean(inspectUser)}
@@ -798,7 +803,6 @@ export default function Verification() {
                     )}
                   </div>
 
-                  {/* Thumbnails row */}
                   {inspectUser.photos.length > 1 && (
                     <div className="flex gap-2 overflow-x-auto pb-1">
                       {inspectUser.photos.map((url, i) => (
@@ -926,8 +930,8 @@ export default function Verification() {
               )}
             </div>
 
-            {/* Modal Action Buttons */}
-            <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-end gap-3">
+            {/* Modal Footer with Verification Controls */}
+            <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={() => setInspectUser(null)}
@@ -936,98 +940,116 @@ export default function Verification() {
                 Close
               </button>
 
-              <button
-                type="button"
-                disabled={submittingIds.has(inspectUser.id)}
-                onClick={() => {
-                  setDeclineTarget(inspectUser);
-                  setDeclineReason("");
-                }}
-                className="btn-ghost rounded-xl px-4 py-2.5 min-h-[44px] text-xs text-rose-300 hover:text-rose-200 border-rose-500/30 hover:bg-rose-500/15 disabled:opacity-50"
-              >
-                Decline Verification
-              </button>
-
-              <button
-                type="button"
-                disabled={submittingIds.has(inspectUser.id)}
-                onClick={() => handleDecision(inspectUser, true)}
-                className="btn-gold rounded-xl px-5 py-2.5 min-h-[44px] text-xs font-medium flex items-center gap-1.5 disabled:opacity-50"
-              >
-                <Check className="w-3.5 h-3.5" />
-                <span>{submittingIds.has(inspectUser.id) ? "Approving…" : "Approve Verification"}</span>
-              </button>
+              {inspectUser.id !== actor && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {inspectUser.verified ? (
+                    <button
+                      type="button"
+                      onClick={() => openDecisionModal(inspectUser, false, "revoke")}
+                      className="btn-ghost rounded-xl px-4 py-2.5 min-h-[44px] text-xs text-rose-300 border-rose-500/30 hover:bg-rose-500/15 flex items-center gap-1.5"
+                    >
+                      <ShieldOff className="w-3.5 h-3.5" />
+                      <span>Revoke Verification</span>
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openDecisionModal(inspectUser, false, "decline")}
+                        className="btn-ghost rounded-xl px-4 py-2.5 min-h-[44px] text-xs text-rose-300 border-rose-500/30 hover:bg-rose-500/15"
+                      >
+                        Decline
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openDecisionModal(inspectUser, true, "approve")}
+                        className="btn-gold rounded-xl px-5 py-2.5 min-h-[44px] text-xs font-semibold flex items-center gap-1.5"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>Approve & Verify</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </Modal>
       )}
 
-      {/* Decline Reason Confirmation Modal */}
-      {declineTarget && (
+      {/* Decision Confirmation Modal */}
+      {decisionDraft && (
         <Modal
-          open={Boolean(declineTarget)}
+          open={Boolean(decisionDraft)}
           onClose={() => {
-            setDeclineTarget(null);
-            setDeclineReason("");
+            if (!decisionBusy) {
+              setDecisionDraft(null);
+              setDecisionNote("");
+            }
           }}
-          title="Decline Profile Verification"
-          wide={false}
+          title={
+            decisionDraft.nextVerified
+              ? `Approve Verification — ${decisionDraft.user.firstName}`
+              : decisionDraft.actionLabel === "revoke"
+                ? `Revoke Verification — ${decisionDraft.user.firstName}`
+                : `Decline Verification — ${decisionDraft.user.firstName}`
+          }
         >
           <div className="space-y-4">
-            <p className="text-xs text-mist">
-              Provide feedback or a reason for declining <span className="text-ivory font-medium">{declineTarget.firstName}</span>. This will be recorded in the audit log and sent to the member so they can correct their profile.
+            <p className="text-xs text-ivory-dim leading-relaxed">
+              {decisionDraft.nextVerified
+                ? `Confirm that ${decisionDraft.user.firstName}'s profile meets Datevra trust & safety standards. The verified badge will become visible to members immediately.`
+                : decisionDraft.actionLabel === "revoke"
+                  ? `Confirm revoking the verified badge from ${decisionDraft.user.firstName}. The member will be notified and moved to Declined.`
+                  : `Confirm declining verification for ${decisionDraft.user.firstName}. You may include a clear reason below.`}
             </p>
 
-            {/* Quick-Pick Preset Reasons */}
             <div className="space-y-1.5">
-              <p className="text-[0.68rem] uppercase tracking-wider text-mist">Quick Reason Presets</p>
-              <div className="flex flex-col gap-1.5">
-                {DECLINE_REASONS.map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setDeclineReason(r)}
-                    className="text-left text-xs p-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/5 hover:border-champagne/30 text-ivory-dim transition-colors"
-                  >
-                    {r}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Custom Note Textarea */}
-            <div className="space-y-1">
-              <label className="text-[0.68rem] uppercase tracking-wider text-mist block">
-                Verification Note / Guidance
+              <label className="block text-[0.7rem] uppercase tracking-wider text-mist font-semibold">
+                {decisionDraft.nextVerified ? "Audit note (optional)" : "Reason / audit note (optional)"}
               </label>
               <textarea
-                value={declineReason}
-                onChange={(e) => setDeclineReason(e.target.value)}
-                placeholder="Explain what the member needs to update to qualify for verification..."
                 rows={3}
-                className="w-full bg-white/5 border border-white/10 rounded-xl p-3 text-xs text-ivory placeholder-mist/60 focus:outline-none focus:border-champagne/40 leading-relaxed"
+                value={decisionNote}
+                onChange={(e) => setDecisionNote(e.target.value)}
+                placeholder={
+                  decisionDraft.nextVerified
+                    ? "e.g. Photos and profile details reviewed."
+                    : "e.g. Please upload clear, recent photos showing your face."
+                }
+                className={`${inputCls} text-xs resize-none`}
               />
             </div>
 
-            {/* Modal Actions */}
-            <div className="pt-2 flex flex-wrap items-center justify-end gap-3">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
               <button
                 type="button"
+                disabled={decisionBusy}
                 onClick={() => {
-                  setDeclineTarget(null);
-                  setDeclineReason("");
+                  setDecisionDraft(null);
+                  setDecisionNote("");
                 }}
-                className="btn-ghost rounded-xl px-4 py-2.5 min-h-[44px] text-xs"
+                className="btn-ghost rounded-xl px-4 py-2 text-xs disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                disabled={submittingIds.has(declineTarget.id)}
-                onClick={() => handleDecision(declineTarget, false, declineReason)}
-                className="btn-ghost rounded-xl px-4 py-2.5 min-h-[44px] text-xs text-rose-300 border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-50"
+                disabled={decisionBusy}
+                onClick={() => void submitDecision()}
+                className={`rounded-xl px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                  decisionDraft.nextVerified
+                    ? "btn-gold"
+                    : "bg-rose-500/20 border border-rose-500/40 text-rose-200 hover:bg-rose-500/30"
+                }`}
               >
-                {submittingIds.has(declineTarget.id) ? "Declining…" : "Confirm Decline"}
+                {decisionBusy
+                  ? "Saving…"
+                  : decisionDraft.nextVerified
+                    ? "Confirm Approval"
+                    : decisionDraft.actionLabel === "revoke"
+                      ? "Confirm Revocation"
+                      : "Confirm Decline"}
               </button>
             </div>
           </div>

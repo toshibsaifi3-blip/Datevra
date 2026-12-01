@@ -15,6 +15,8 @@ import {
   Copy,
   AlertTriangle,
   RefreshCw,
+  ShieldCheck,
+  ShieldOff,
   X,
 } from "lucide-react";
 import type { UserProfile, Payment, Match, Subscription } from "../../lib/types";
@@ -40,7 +42,6 @@ export default function Users() {
   const { session } = useAuth();
   const { toast } = useToast();
   const db = useBackend();
-  const actor = session?.userId ?? "admin-1";
 
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState("");
@@ -52,13 +53,9 @@ export default function Users() {
 
   // Detail Modal / Drawer state
   const [detailUser, setDetailUser] = useState<UserProfile | null>(null);
-
-  // Confirmation modal state for consequential action
-  const [confirmAction, setConfirmAction] = useState<{
-    user: UserProfile;
-    targetVerified: boolean;
-  } | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [verifyTarget, setVerifyTarget] = useState<{ user: UserProfile; nextVerified: boolean } | null>(null);
+  const [verifyNote, setVerifyNote] = useState("");
+  const [verifyBusy, setVerifyBusy] = useState(false);
 
   // Load all user profiles
   const {
@@ -174,46 +171,61 @@ export default function Users() {
     }
   };
 
-  // Execute verification update
-  const handleExecuteVerification = async () => {
-    if (!confirmAction) return;
-    const { user, targetVerified } = confirmAction;
-
-    // Safety check: Prevent modifying the logged-in admin's status
-    if (user.id === session?.userId) {
-      toast("You cannot modify your own administrative verification status.", "rose");
-      setConfirmAction(null);
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      await db.setUserVerified(user.id, targetVerified, actor);
-      refreshUsers();
-
-      // Update current detail state if open
-      if (detailUser && detailUser.id === user.id) {
-        setDetailUser({ ...detailUser, verified: targetVerified });
-      }
-
-      toast(
-        targetVerified
-          ? `${user.firstName} verified successfully.`
-          : `Verification revoked for ${user.firstName}.`,
-        targetVerified ? "gold" : "rose",
-      );
-    } catch (err) {
-      toast(err instanceof Error ? err.message : "Failed to update user verification", "rose");
-    } finally {
-      setSubmitting(false);
-      setConfirmAction(null);
-    }
-  };
-
   // Copy text helper
   const copyToClipboard = (text: string, label: string) => {
     navigator.clipboard?.writeText(text);
     toast(`${label} copied to clipboard`, "gold");
+  };
+
+  const openVerifyModal = (u: UserProfile, nextVerified: boolean) => {
+    if (u.id === session?.userId) {
+      toast("Administrators cannot verify or modify their own profile.", "rose");
+      return;
+    }
+    setVerifyNote("");
+    setVerifyTarget({ user: u, nextVerified });
+  };
+
+  const confirmVerificationChange = async () => {
+    if (!verifyTarget || verifyBusy) return;
+    const actor = session?.userId ?? "admin-1";
+    if (verifyTarget.user.id === actor) {
+      toast("Administrators cannot verify or modify their own profile.", "rose");
+      return;
+    }
+    setVerifyBusy(true);
+    try {
+      await db.setUserVerified(
+        verifyTarget.user.id,
+        verifyTarget.nextVerified,
+        actor,
+        verifyNote.trim() || undefined,
+      );
+      toast(
+        verifyTarget.nextVerified
+          ? `${verifyTarget.user.firstName} marked as verified.`
+          : `Verification revoked for ${verifyTarget.user.firstName}.`,
+        verifyTarget.nextVerified ? "gold" : "rose",
+      );
+      if (detailUser && detailUser.id === verifyTarget.user.id) {
+        setDetailUser({
+          ...detailUser,
+          verified: verifyTarget.nextVerified,
+          verificationStatus: verifyTarget.nextVerified ? "verified" : "declined",
+          verificationNote: verifyNote.trim() || null,
+        });
+      }
+      setVerifyTarget(null);
+      setVerifyNote("");
+      refreshUsers();
+    } catch (e) {
+      toast(
+        e instanceof Error ? e.message : "Could not update member verification status.",
+        "rose",
+      );
+    } finally {
+      setVerifyBusy(false);
+    }
   };
 
   // Helper for canonical plan name and badge styling
@@ -285,7 +297,7 @@ export default function Users() {
             User Management Centre
           </h1>
           <p className="text-xs text-mist mt-0.5">
-            Search, inspect profile signals, manage verification, and review member transaction histories.
+            Search, inspect profile signals, manage profile verification, and review member transaction histories.
           </p>
         </div>
 
@@ -497,39 +509,29 @@ export default function Users() {
                       </td>
 
                       {/* Action buttons */}
-                      <td className={`${tdCls} whitespace-nowrap text-right space-x-2`}>
-                        <button
-                          onClick={() => setDetailUser(u)}
-                          className="px-2.5 py-1.5 rounded-lg glass hover:border-rosegold/40 text-xs text-champagne hover:text-rosegold font-medium transition-colors"
-                        >
-                          Details
-                        </button>
-
-                        <button
-                          disabled={isCurrentAdmin}
-                          onClick={() =>
-                            setConfirmAction({
-                              user: u,
-                              targetVerified: !u.verified,
-                            })
-                          }
-                          className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                            isCurrentAdmin
-                              ? "opacity-30 cursor-not-allowed bg-white/5 text-mist"
-                              : u.verified
-                              ? "bg-rose-500/10 text-rose-300 border border-rose-500/20 hover:bg-rose-500/20"
-                              : "bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 hover:bg-emerald-500/20"
-                          }`}
-                          title={
-                            isCurrentAdmin
-                              ? "Cannot change your own admin account"
-                              : u.verified
-                              ? "Revoke verification"
-                              : "Verify user profile"
-                          }
-                        >
-                          {u.verified ? "Revoke" : "Verify"}
-                        </button>
+                      <td className={`${tdCls} whitespace-nowrap text-right`}>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {!isCurrentAdmin && (
+                            <button
+                              onClick={() => openVerifyModal(u, !u.verified)}
+                              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors inline-flex items-center gap-1 border ${
+                                u.verified
+                                  ? "bg-rose-500/10 border-rose-500/25 text-rose-300 hover:bg-rose-500/20"
+                                  : "bg-emerald-500/10 border-emerald-500/25 text-emerald-300 hover:bg-emerald-500/20"
+                              }`}
+                              title={u.verified ? "Revoke verification" : "Verify member"}
+                            >
+                              {u.verified ? <ShieldOff size={12} /> : <ShieldCheck size={12} />}
+                              <span>{u.verified ? "Revoke" : "Verify"}</span>
+                            </button>
+                          )}
+                          <button
+                            onClick={() => setDetailUser(u)}
+                            className="px-2.5 py-1.5 rounded-lg glass hover:border-rosegold/40 text-xs text-champagne hover:text-rosegold font-medium transition-colors"
+                          >
+                            Details
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -622,26 +624,22 @@ export default function Users() {
                   </div>
                 </div>
 
-                <div className="shrink-0 flex sm:flex-col gap-2">
-                  <button
-                    disabled={detailUser.id === session?.userId}
-                    onClick={() => {
-                      setConfirmAction({
-                        user: detailUser,
-                        targetVerified: !detailUser.verified,
-                      });
-                    }}
-                    className={`px-4 py-2 rounded-xl text-xs font-medium transition-colors ${
-                      detailUser.id === session?.userId
-                        ? "opacity-30 cursor-not-allowed bg-white/5 text-mist"
-                        : detailUser.verified
-                        ? "bg-rose-500/15 text-rose-300 border border-rose-500/30 hover:bg-rose-500/25"
-                        : "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25"
-                    }`}
-                  >
-                    {detailUser.verified ? "Revoke Verification" : "Approve Verification"}
-                  </button>
-                </div>
+                {detailUser.id !== session?.userId && (
+                  <div className="shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openVerifyModal(detailUser, !detailUser.verified)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-medium transition-colors inline-flex items-center gap-1.5 border ${
+                        detailUser.verified
+                          ? "bg-rose-500/10 border-rose-500/30 text-rose-300 hover:bg-rose-500/20"
+                          : "btn-gold border-transparent"
+                      }`}
+                    >
+                      {detailUser.verified ? <ShieldOff size={14} /> : <ShieldCheck size={14} />}
+                      <span>{detailUser.verified ? "Revoke Verification" : "Verify Profile"}</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Bio & Intent Card */}
@@ -856,55 +854,74 @@ export default function Users() {
         )}
       </AnimatePresence>
 
-      {/* Confirmation Modal for Verification Management */}
+      {/* Verification Confirmation Modal */}
       <AnimatePresence>
-        {confirmAction && (
+        {verifyTarget && (
           <Modal
             open
-            onClose={() => !submitting && setConfirmAction(null)}
-            title={confirmAction.targetVerified ? "Confirm Profile Verification" : "Revoke Profile Verification"}
+            onClose={() => {
+              if (!verifyBusy) {
+                setVerifyTarget(null);
+                setVerifyNote("");
+              }
+            }}
+            title={
+              verifyTarget.nextVerified
+                ? `Verify ${verifyTarget.user.firstName}'s Profile`
+                : `Revoke Verification — ${verifyTarget.user.firstName}`
+            }
           >
             <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-200 flex items-start gap-3">
-                <AlertTriangle size={18} className="text-amber-400 shrink-0 mt-0.5" />
-                <div className="space-y-1">
-                  <p className="font-semibold text-ivory">
-                    {confirmAction.targetVerified
-                      ? `Mark ${confirmAction.user.firstName} as Verified?`
-                      : `Revoke verification badge from ${confirmAction.user.firstName}?`}
-                  </p>
-                  <p className="text-amber-300/80 leading-relaxed">
-                    {confirmAction.targetVerified
-                      ? "This grants the verified identity badge on their profile and increases discovery trust signals. This action is recorded in the platform audit log."
-                      : "This immediately removes their verified identity badge. This action is recorded in the platform audit log."}
-                  </p>
-                </div>
+              <p className="text-xs text-ivory-dim leading-relaxed">
+                {verifyTarget.nextVerified
+                  ? `Grant the verified badge to ${verifyTarget.user.firstName} (${verifyTarget.user.email}). This action is recorded in the admin audit log.`
+                  : `Remove the verified status from ${verifyTarget.user.firstName} (${verifyTarget.user.email}). The member will be notified and this action will be logged.`}
+              </p>
+
+              <div className="space-y-1.5">
+                <label className="block text-[0.7rem] uppercase tracking-wider text-mist font-semibold">
+                  {verifyTarget.nextVerified ? "Audit note (optional)" : "Reason / note (optional)"}
+                </label>
+                <textarea
+                  rows={3}
+                  value={verifyNote}
+                  onChange={(e) => setVerifyNote(e.target.value)}
+                  placeholder={
+                    verifyTarget.nextVerified
+                      ? "e.g. Profile photos and identity details checked."
+                      : "e.g. Photos could not be verified — please upload clearer portraits."
+                  }
+                  className="w-full rounded-xl bg-white/[0.04] border hairline px-3.5 py-2.5 text-xs text-ivory placeholder-mist/60 focus:outline-none focus:border-rosegold/40 resize-none"
+                />
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-3 pt-3">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t hairline">
                 <button
                   type="button"
-                  disabled={submitting}
-                  onClick={() => setConfirmAction(null)}
-                  className="px-4 py-2 rounded-xl glass hover:border-rosegold/40 text-xs text-ivory font-medium transition-colors"
+                  disabled={verifyBusy}
+                  onClick={() => {
+                    setVerifyTarget(null);
+                    setVerifyNote("");
+                  }}
+                  className="btn-ghost rounded-xl px-4 py-2 text-xs disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
-                  disabled={submitting}
-                  onClick={handleExecuteVerification}
-                  className={`px-4 py-2 rounded-xl text-xs font-semibold text-ivory transition-opacity shadow-sm ${
-                    confirmAction.targetVerified
-                      ? "bg-gradient-to-r from-emerald-600 to-teal-500 hover:opacity-90"
-                      : "bg-gradient-to-r from-rose-600 to-burgundy hover:opacity-90"
-                  } ${submitting ? "opacity-50 cursor-not-allowed" : ""}`}
+                  disabled={verifyBusy}
+                  onClick={() => void confirmVerificationChange()}
+                  className={`rounded-xl px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                    verifyTarget.nextVerified
+                      ? "btn-gold"
+                      : "bg-rose-500/20 border border-rose-500/40 text-rose-200 hover:bg-rose-500/30"
+                  }`}
                 >
-                  {submitting
-                    ? "Updating..."
-                    : confirmAction.targetVerified
-                    ? "Confirm Verification"
-                    : "Confirm Revocation"}
+                  {verifyBusy
+                    ? "Saving…"
+                    : verifyTarget.nextVerified
+                      ? "Confirm Verification"
+                      : "Confirm Revocation"}
                 </button>
               </div>
             </div>

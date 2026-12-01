@@ -32,6 +32,8 @@ import {
 import MatchOverlay, { type MatchCelebration } from "../../components/MatchOverlay";
 import { LimitReachedModal, DailyLimitCounters } from "../../components/LimitModal";
 import { CompatibilityBlockedModal } from "../../components/CompatibilityBlockedModal";
+import { MembershipTierBadge, TierAccentBar } from "../../components/MembershipTierBadge";
+import { resolveMembershipTier } from "../../lib/membershipTier";
 import { excludedIdsFor, useDbRefresh } from "./shared";
 import type { DailyUsage, MatchPreferences, UserProfile } from "../../lib/types";
 
@@ -108,7 +110,7 @@ const reducedCardVariants = {
   exit: () => ({ opacity: 0, transition: { duration: 0.08 } }),
 };
 
-function ProfileCard({
+export function ProfileCard({
   entry,
   onView,
   onSwipe,
@@ -121,6 +123,7 @@ function ProfileCard({
   busy?: boolean;
 }) {
   const p = entry.profile;
+  const tier = resolveMembershipTier(p);
   const reducedMotion = useReducedMotion();
   const x = useMotionValue(0);
   const likeOpacity = useTransform(x, [40, 130], [0, 1]);
@@ -179,8 +182,10 @@ function ProfileCard({
         if (info.offset.x > 110) onSwipe(1);
         else if (info.offset.x < -110) onSwipe(-1);
       }}
-      className="glass-strong glow-border rounded-[1.75rem] sm:rounded-[2rem] overflow-hidden relative cursor-grab active:cursor-grabbing touch-pan-y select-none shadow-[0_24px_60px_-18px_rgba(16,9,31,0.85)] h-full flex flex-col lg:block"
+      data-tier={tier.key}
+      className={`glass-strong glow-border rounded-[1.75rem] sm:rounded-[2rem] overflow-hidden relative cursor-grab active:cursor-grabbing touch-pan-y select-none shadow-[0_24px_60px_-18px_rgba(16,9,31,0.85)] h-full flex flex-col lg:block ${tier.cardAccentClassName}`}
     >
+      <TierAccentBar tier={tier} />
       {/* Drag stamps */}
       <motion.div
         style={{ opacity: likeOpacity }}
@@ -278,6 +283,11 @@ function ProfileCard({
         {/* Bottom gradient scrim for readable name & age overlay */}
         <div className="absolute bottom-0 inset-x-0 h-1/2 bg-gradient-to-t from-midnight via-midnight/65 to-transparent pointer-events-none" />
         <div className="absolute inset-0 bg-gradient-to-tr from-burgundy/25 via-transparent to-rosegold/15 pointer-events-none" />
+
+        {/* Upper-left Membership Tier badge */}
+        <div className="absolute top-4 left-3 sm:top-6 sm:left-4 z-30 pointer-events-none flex items-center min-h-[40px] sm:min-h-[44px]">
+          <MembershipTierBadge profile={p} size="sm" variant="overlay" />
+        </div>
 
         {/* Upper-right Full Profile button (isolated from card drag/swipe & photo taps) */}
         <button
@@ -514,6 +524,8 @@ export default function Discover() {
               name: other?.firstName ?? "your match",
               matchPhoto: other?.photos[0],
               mePhoto: me.photos?.[0],
+              matchPlan: other?.plan ?? null,
+              matchPlanExpiresAt: other?.planExpiresAt ?? null,
               convId: conv ? conv.id : null,
             });
           } else {
@@ -590,6 +602,7 @@ export default function Discover() {
 
   if (!user) return null;
   const me = user;
+  const viewingTier = viewing ? resolveMembershipTier(viewing) : null;
 
   const toggleSave = async (id: string) => {
     try {
@@ -924,9 +937,10 @@ export default function Discover() {
         title={viewing ? `${viewing.firstName}, ${viewing.age}` : ""}
         wide
       >
-        {viewing && (
-          <div className="space-y-5">
+        {viewing && viewingTier && (
+          <div className="space-y-5" data-tier={viewingTier.key}>
             <div className="relative -mx-5 -mt-5 sm:-mx-6 sm:-mt-6 md:-mx-8 md:-mt-8 h-52 overflow-hidden rounded-t-[1.4rem]">
+              <TierAccentBar tier={viewingTier} />
               {viewing.photos[0] ? (
                 <img
                   src={viewing.photos[0]}
@@ -940,7 +954,13 @@ export default function Discover() {
               )}
               <div className="absolute inset-0 bg-gradient-to-t from-midnight via-midnight/30 to-transparent" />
               <div className="absolute bottom-3 inset-x-5 sm:inset-x-6 flex items-center gap-3">
-                <Avatar name={viewing.firstName} photo={viewing.photos[0]} size={64} ring />
+                <Avatar
+                  name={viewing.firstName}
+                  photo={viewing.photos[0]}
+                  size={64}
+                  ring
+                  ringClassName={viewingTier.avatarRingClassName}
+                />
                 <div className="min-w-0 flex-1">
                   <p className="text-ivory font-display text-xl truncate">
                     {viewing.firstName}, {viewing.age}
@@ -949,7 +969,8 @@ export default function Discover() {
                 </div>
               </div>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <MembershipTierBadge profile={viewing} size="sm" />
               {viewing.verified && <Badge tone="green">✓ Verified</Badge>}
               {viewing.relationshipIntent && (
                 <Badge tone="gold">{viewing.relationshipIntent}</Badge>

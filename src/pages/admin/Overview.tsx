@@ -337,7 +337,7 @@ export default function Overview() {
                   <p className="text-sm font-medium text-ivory group-hover:text-rosegold transition-colors truncate">
                     Profile Verification
                   </p>
-                  <p className="text-xs text-mist">Profiles awaiting approval</p>
+                  <p className="text-xs text-mist">Pending profile verifications</p>
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">

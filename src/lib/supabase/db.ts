@@ -1217,17 +1217,28 @@ async function allUsers(): Promise<UserProfile[]> {
   return throwIf(res, "Could not load users").map((r) => mapProfile(r as Record<string, unknown>));
 }
 
-async function setUserVerified(id: string, verified: boolean, _actorId: string, note?: string): Promise<void> {
+async function setUserVerified(
+  id: string,
+  verified: boolean,
+  _actorId: string,
+  note?: string,
+): Promise<void> {
   const res = await sb().rpc("set_user_verified", {
     p_user_id: id,
     p_verified: verified,
     p_note: note ?? null,
   });
   if (res.error) {
-    if (res.error.code === "PGRST202" || res.error.code === "42883" || res.error.message.includes("schema cache")) {
-      throw new Error("MIGRATION_REQUIRED: Database function public.set_user_verified is not installed. Please execute migration 019 in Supabase Dashboard.");
+    if (
+      res.error.code === "PGRST202" ||
+      res.error.code === "42883" ||
+      res.error.message.includes("set_user_verified")
+    ) {
+      throw new Error(
+        "MIGRATION_REQUIRED: Migration 019 (set_user_verified RPC) has not been applied to Supabase yet.",
+      );
     }
-    throw new Error(`Could not update verification: ${res.error.message}`);
+    throw new Error(`Could not update verification status: ${res.error.message}`);
   }
 }
 
@@ -1802,6 +1813,28 @@ async function listDateOfferEvents(offerId?: string): Promise<DateOfferEvent[]> 
   return (res.data as Row[]).map(mapDateOfferEvent);
 }
 
+async function acknowledgeDateOfferCelebration(
+  source: "automatic" | "manual",
+  offerId: string,
+  _userId: string,
+): Promise<string> {
+  const id = offerId.trim();
+  if (!id) {
+    throw new Error("INVALID_OFFER_ID: Offer ID is required.");
+  }
+  const res = await sb().rpc("acknowledge_date_offer_celebration", {
+    p_offer_source: source,
+    p_offer_id: id,
+  });
+  if (res.error) {
+    throw new Error(res.error.message);
+  }
+  if (typeof res.data !== "string" || res.data.trim().length === 0) {
+    throw new Error("INVALID_RPC_RESPONSE: Expected acknowledgement timestamp from server.");
+  }
+  return res.data;
+}
+
 /* ---------------- invitation dates (Req 5) ---------------- */
 
 async function listDateInvitations(): Promise<DateInvitation[]> {
@@ -2235,6 +2268,7 @@ export const supabaseBackend = {
   cancelDateInvitation,
   respondToDateInvitation,
   acknowledgeMembershipCelebration,
+  acknowledgeDateOfferCelebration,
   getVoucherSettings,
   updateVoucherSettings,
   listAllVouchers,

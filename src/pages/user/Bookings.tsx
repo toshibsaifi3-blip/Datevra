@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { useAsync, useBackend } from "../../lib/data";
 import { Badge, EmptyState, Reveal, Skeleton, useToast } from "../../components/ui";
@@ -87,8 +87,10 @@ export default function Bookings() {
   const { user } = useAuth();
   const db = useBackend();
   const { toast } = useToast();
+  const [searchParams] = useSearchParams();
   const tick = useDbRefresh("bookings", "date_offers", "invitations");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const targetOfferId = searchParams.get("offer")?.trim() || null;
 
   const {
     data,
@@ -151,8 +153,30 @@ export default function Bookings() {
     { upcoming: [], past: [], autoOffers: [], manualOffers: [], invitations: [] } as BookingsBundle,
   );
 
-  if (!user) return null;
   const { upcoming, past, autoOffers, manualOffers, invitations } = data;
+
+  // Resolve ?offer=<id> only against this member's authorized offer list before scrolling
+  const matchedOfferId =
+    targetOfferId &&
+    (autoOffers.some((x) => x.offer.id === targetOfferId) ||
+      manualOffers.some((x) => x.offer.id === targetOfferId))
+      ? targetOfferId
+      : null;
+
+  useEffect(() => {
+    if (loading || !matchedOfferId) return;
+    const el = document.getElementById(`date-offer-${matchedOfferId}`);
+    if (!el) return;
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({
+      behavior: prefersReduced ? "auto" : "smooth",
+      block: "center",
+    });
+  }, [loading, matchedOfferId]);
+
+  if (!user) return null;
 
   const respondAuto = async (offerId: string, accept: boolean) => {
     setBusyId(offerId);
@@ -257,9 +281,18 @@ export default function Bookings() {
                   const myResp = offer.userA === user.id ? offer.userAResponse : offer.userBResponse;
                   const otherResp = offer.userA === user.id ? offer.userBResponse : offer.userAResponse;
                   const canRespond = offer.status === "pending" && myResp === null;
+                  const isTargetOffer = matchedOfferId === offer.id;
                   return (
                     <Reveal key={offer.id}>
-                      <div className="glass-strong glow-border rounded-3xl p-4 sm:p-6">
+                      <div
+                        id={`date-offer-${offer.id}`}
+                        data-offer-id={offer.id}
+                        className={`glass-strong glow-border rounded-3xl p-4 sm:p-6 transition-shadow ${
+                          isTargetOffer
+                            ? "ring-2 ring-champagne/80 shadow-[0_0_36px_rgba(245,213,160,0.28)]"
+                            : ""
+                        }`}
+                      >
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
@@ -321,9 +354,18 @@ export default function Bookings() {
                   const myResp = offer.userA === user.id ? offer.userAResponse : offer.userBResponse;
                   const otherResp = offer.userA === user.id ? offer.userBResponse : offer.userAResponse;
                   const canRespond = offer.status === "pending" && myResp === null;
+                  const isTargetOffer = matchedOfferId === offer.id;
                   return (
                     <Reveal key={offer.id}>
-                      <div className="glass rounded-3xl p-4 sm:p-6 border border-rosegold/25">
+                      <div
+                        id={`date-offer-${offer.id}`}
+                        data-offer-id={offer.id}
+                        className={`glass rounded-3xl p-4 sm:p-6 border border-rosegold/25 transition-shadow ${
+                          isTargetOffer
+                            ? "ring-2 ring-champagne/80 shadow-[0_0_36px_rgba(245,213,160,0.28)]"
+                            : ""
+                        }`}
+                      >
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">

@@ -4,6 +4,8 @@ import { motion, useReducedMotion } from "framer-motion";
 import { useAuth } from "../../context/AuthContext";
 import { useAsync, useBackend } from "../../lib/data";
 import { Avatar, Badge, EmptyState, Modal, Reveal, Skeleton, useToast } from "../../components/ui";
+import { MembershipTierBadge, TierAccentBar } from "../../components/MembershipTierBadge";
+import { resolveMembershipTier } from "../../lib/membershipTier";
 import { computeCompatibility } from "../../lib/compat";
 import { partnerOf, timeAgo, useDbRefresh } from "./shared";
 import type { Match, MatchPreferences, MatchProposal, UserProfile } from "../../lib/types";
@@ -134,6 +136,7 @@ export default function Matches() {
       ? viewing.match.factors
       : computeCompatibility(me, viewing.profile, data.prefs).factors
     : [];
+  const viewingTier = viewing ? resolveMembershipTier(viewing.profile) : null;
 
   return (
     <div className="max-w-5xl mx-auto px-0 sm:px-4 py-2 sm:py-6 overflow-x-clip">
@@ -222,12 +225,15 @@ export default function Matches() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {matches.map(({ match, profile }) => {
             const photo = profile.photos[0];
+            const tier = resolveMembershipTier(profile);
             return (
               <Reveal key={match.id}>
                 <motion.div
                   whileHover={reducedMotion ? undefined : { y: -4 }}
-                  className="glass glow-border rounded-[1.5rem] w-full min-w-0 overflow-hidden card-hover relative"
+                  data-tier={tier.key}
+                  className={`glass glow-border rounded-[1.5rem] w-full min-w-0 overflow-hidden card-hover relative ${tier.cardAccentClassName}`}
                 >
+                  <TierAccentBar tier={tier} />
                   {/* Photo banner with dreamy lighting */}
                   <button
                     type="button"
@@ -254,7 +260,13 @@ export default function Matches() {
                       <div className="absolute inset-0 bg-gradient-to-t from-midnight via-midnight/40 to-transparent" />
                       <div className="absolute inset-0 bg-gradient-to-tr from-burgundy/25 via-transparent to-rosegold/15" />
                       <div className="absolute bottom-3 inset-x-4 flex items-center gap-3 pr-16">
-                        <Avatar name={profile.firstName} photo={photo} size={56} ring />
+                        <Avatar
+                          name={profile.firstName}
+                          photo={photo}
+                          size={56}
+                          ring
+                          ringClassName={tier.avatarRingClassName}
+                        />
                         <div className="min-w-0">
                           <p className="text-ivory font-medium text-lg leading-tight truncate">
                             {profile.firstName}, {profile.age}
@@ -262,6 +274,12 @@ export default function Matches() {
                           <p className="text-xs text-ivory-dim truncate">{profile.city}</p>
                         </div>
                       </div>
+                      <MembershipTierBadge
+                        profile={profile}
+                        size="xs"
+                        variant="overlay"
+                        className="absolute top-3 left-3 z-10"
+                      />
                       <span className="absolute top-3 right-3 flex items-center gap-1.5 rounded-full bg-midnight/60 backdrop-blur px-2.5 py-1 border border-champagne/30">
                         <span className="text-champagne text-xs">✦</span>
                         <span className="text-champagne text-xs font-semibold">{match.compatibility}%</span>
@@ -319,9 +337,10 @@ export default function Matches() {
         title={viewing ? `${viewing.profile.firstName}, ${viewing.profile.age}` : ""}
         wide
       >
-        {viewing && (
-          <div className="space-y-5">
+        {viewing && viewingTier && (
+          <div className="space-y-5" data-tier={viewingTier.key}>
             <div className="relative -mx-5 -mt-5 sm:-mx-6 sm:-mt-6 md:-mx-8 md:-mt-8 h-52 overflow-hidden rounded-t-[1.4rem]">
+              <TierAccentBar tier={viewingTier} />
               {viewing.profile.photos[0] ? (
                 <img
                   src={viewing.profile.photos[0]}
@@ -335,7 +354,13 @@ export default function Matches() {
               )}
               <div className="absolute inset-0 bg-gradient-to-t from-midnight via-midnight/30 to-transparent" />
               <div className="absolute bottom-3 inset-x-5 sm:inset-x-6 flex items-center gap-3">
-                <Avatar name={viewing.profile.firstName} photo={viewing.profile.photos[0]} size={64} ring />
+                <Avatar
+                  name={viewing.profile.firstName}
+                  photo={viewing.profile.photos[0]}
+                  size={64}
+                  ring
+                  ringClassName={viewingTier.avatarRingClassName}
+                />
                 <div className="min-w-0 flex-1">
                   <p className="text-ivory font-display text-xl truncate">
                     {viewing.profile.firstName}, {viewing.profile.age}
@@ -344,7 +369,8 @@ export default function Matches() {
                 </div>
               </div>
             </div>
-            <div className="flex gap-2 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap">
+              <MembershipTierBadge profile={viewing.profile} size="sm" />
               {viewing.profile.verified && <Badge tone="green">✓ Verified</Badge>}
               {viewing.profile.relationshipIntent && (
                 <Badge tone="gold">{viewing.profile.relationshipIntent}</Badge>

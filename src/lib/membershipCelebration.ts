@@ -56,6 +56,7 @@ export function findEligibleCelebrationPayment(
   sub: Subscription | null | undefined,
   payments: readonly Payment[],
   acknowledgedIds?: ReadonlySet<string>,
+  filter?: (payment: Payment) => boolean,
 ): Payment | undefined {
   if (!userId || !sub || sub.userId !== userId || sub.status !== "active") return undefined;
   return payments.find(
@@ -64,7 +65,8 @@ export function findEligibleCelebrationPayment(
       p.status === "verified" &&
       p.kind === "membership" &&
       !p.celebrationShownAt &&
-      !acknowledgedIds?.has(p.id),
+      !acknowledgedIds?.has(p.id) &&
+      (filter ? filter(p) : true),
   );
 }
 
@@ -72,8 +74,18 @@ export interface EvaluateCelebrationParams {
   userId: string;
   sub: Subscription | null | undefined;
   payments: readonly Payment[];
+  filter?: (payment: Payment) => boolean;
   acknowledge: (paymentId: string, userId: string) => Promise<string>;
   onShow: (payment: Payment) => void;
+  onAcknowledged?: (paymentId: string, shownAt: string) => void;
+  onError?: (paymentId: string, error: unknown) => void;
+}
+
+export interface TriggerDirectCelebrationParams {
+  paymentId: string;
+  userId: string;
+  acknowledge: (paymentId: string, userId: string) => Promise<string>;
+  onShow: () => void;
   onAcknowledged?: (paymentId: string, shownAt: string) => void;
   onError?: (paymentId: string, error: unknown) => void;
 }
@@ -91,6 +103,9 @@ export interface CelebrationSessionController {
   isAckInFlight(paymentId: string): boolean;
   reset(): void;
   evaluateAndAcknowledge(params: EvaluateCelebrationParams): Promise<EvaluateCelebrationOutcome>;
+  triggerDirectAndAcknowledge(
+    params: TriggerDirectCelebrationParams,
+  ): Promise<EvaluateCelebrationOutcome>;
   retryAcknowledgeIfPending(params: {
     paymentId: string;
     userId: string;
@@ -150,12 +165,19 @@ export function createCelebrationSessionController(): CelebrationSessionControll
       userId,
       sub,
       payments,
+      filter,
       acknowledge,
       onShow,
       onAcknowledged,
       onError,
     }): Promise<EvaluateCelebrationOutcome> {
-      const eligible = findEligibleCelebrationPayment(userId, sub, payments, acknowledgedIds);
+      const eligible = findEligibleCelebrationPayment(
+        userId,
+        sub,
+        payments,
+        acknowledgedIds,
+        filter,
+      );
       if (!eligible) {
         return {
           paymentId: null,
@@ -191,6 +213,56 @@ export function createCelebrationSessionController(): CelebrationSessionControll
 
       return {
         paymentId: eligible.id,
+        shownOverlay,
+        acknowledged,
+        inFlightSkipped: false,
+      };
+    },
+
+    async triggerDirectAndAcknowledge({
+      paymentId,
+      userId,
+      acknowledge,
+      onShow,
+      onAcknowledged,
+      onError,
+    }): Promise<EvaluateCelebrationOutcome> {
+      const cleanId = paymentId.trim();
+      if (!cleanId || !userId || acknowledgedIds.has(cleanId)) {
+        return {
+          paymentId: null,
+          shownOverlay: false,
+          acknowledged: false,
+          inFlightSkipped: false,
+        };
+      }
+
+      let shownOverlay = false;
+      if (!shownIds.has(cleanId)) {
+        shownIds.add(cleanId);
+        onShow();
+        shownOverlay = true;
+      }
+
+      if (inFlightIds.has(cleanId)) {
+        return {
+          paymentId: cleanId,
+          shownOverlay,
+          acknowledged: false,
+          inFlightSkipped: true,
+        };
+      }
+
+      const acknowledged = await runAck(
+        cleanId,
+        userId,
+        acknowledge,
+        onAcknowledged,
+        onError,
+      );
+
+      return {
+        paymentId: cleanId,
         shownOverlay,
         acknowledged,
         inFlightSkipped: false,

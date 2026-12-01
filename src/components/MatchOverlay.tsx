@@ -1,5 +1,8 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Avatar } from "./ui";
+import { MembershipTierBadge } from "./MembershipTierBadge";
+import { resolveMembershipTier } from "../lib/membershipTier";
+import type { PlanId } from "../lib/types";
 
 export interface MatchCelebration {
   /** Display name of the person they matched with */
@@ -8,6 +11,10 @@ export interface MatchCelebration {
   matchPhoto?: string;
   /** Real photo URL of the current user */
   mePhoto?: string;
+  /** Active membership plan of the matched member (optional) */
+  matchPlan?: PlanId | null;
+  /** Optional plan expiry timestamp for authoritative fallback */
+  matchPlanExpiresAt?: string | null;
   /** Conversation id for this match, if one exists yet */
   convId: string | null;
 }
@@ -109,7 +116,18 @@ export default function MatchOverlay({ celebration, onClose, onChat }: MatchOver
                 transition={{ type: "spring", damping: 16, stiffness: 160, delay: 0.15 }}
                 className="absolute animate-match-ring rounded-full"
               >
-                <Avatar name={celebration.name} photo={celebration.matchPhoto} size={104} ring />
+                <Avatar
+                  name={celebration.name}
+                  photo={celebration.matchPhoto}
+                  size={104}
+                  ring
+                  ringClassName={
+                    resolveMembershipTier({
+                      plan: celebration.matchPlan ?? null,
+                      planExpiresAt: celebration.matchPlanExpiresAt ?? null,
+                    }).avatarRingClassName
+                  }
+                />
               </motion.div>
               <motion.div
                 initial={{ scale: 0, opacity: 0 }}
@@ -138,6 +156,20 @@ export default function MatchOverlay({ celebration, onClose, onChat }: MatchOver
               You and <span className="text-champagne font-medium">{celebration.name}</span> liked
               each other.
             </motion.p>
+            {celebration.matchPlan !== undefined && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ delay: 0.68 }}
+                className="mt-2 flex justify-center"
+              >
+                <MembershipTierBadge
+                  plan={celebration.matchPlan}
+                  planExpiresAt={celebration.matchPlanExpiresAt}
+                  size="xs"
+                />
+              </motion.div>
+            )}
             <motion.p
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}

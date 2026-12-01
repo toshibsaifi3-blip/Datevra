@@ -21,6 +21,8 @@ import {
 } from "../../components/ui";
 import { useDbRefresh } from "./shared";
 import PhotoManager from "../../components/PhotoManager";
+import { TierAccentBar } from "../../components/MembershipTierBadge";
+import { resolveMembershipTier } from "../../lib/membershipTier";
 import { profileCompleteness } from "../../lib/supabase/mappers";
 import {
   GENDERS,
@@ -227,6 +229,7 @@ export default function Profile() {
 
   const radius = 40;
   const circ = 2 * Math.PI * radius;
+  const myTier = resolveMembershipTier(user);
 
   return (
     <div className="relative max-w-4xl mx-auto px-0 sm:px-4 py-2 sm:py-6 overflow-x-clip">
@@ -246,11 +249,21 @@ export default function Profile() {
 
       {/* header */}
       <Reveal>
-        <div className="glass-strong glow-border rounded-[2rem] p-5 sm:p-6 md:p-8 mb-8 relative overflow-hidden">
+        <div
+          data-tier={myTier.key}
+          className={`glass-strong glow-border rounded-[2rem] p-5 sm:p-6 md:p-8 mb-8 relative overflow-hidden ${myTier.cardAccentClassName}`}
+        >
+          <TierAccentBar tier={myTier} />
           <div className="absolute -top-24 -right-24 h-64 w-64 rounded-full bg-rosegold/15 blur-[90px]" />
           <div className="relative flex flex-wrap items-center gap-5 sm:gap-6">
             <div className="relative">
-              <Avatar name={firstName || user.firstName} photo={user.photos[0]} size={96} ring />
+              <Avatar
+                name={firstName || user.firstName}
+                photo={user.photos[0]}
+                size={96}
+                ring
+                ringClassName={myTier.avatarRingClassName}
+              />
               <span className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-gradient-to-br from-champagne to-rosegold flex items-center justify-center text-midnight text-sm shadow-lg">
                 ✦
               </span>
@@ -266,7 +279,7 @@ export default function Profile() {
                 This is how you'll appear in discovery. Be genuine — it works.
               </p>
               <div className="mt-3 flex items-center gap-2 flex-wrap">
-                <PlanBadge plan={user.plan} />
+                <PlanBadge plan={user.plan} planExpiresAt={user.planExpiresAt} />
                 {user.verified && <Badge tone="green">✓ Verified</Badge>}
                 {liveCompleteness < 100 && (
                   <Link

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import type { ComplimentaryPass } from "../../lib/types";
 import { useAsync, useBackend } from "../../lib/data";
 import { useAuth } from "../../context/AuthContext";
@@ -11,14 +12,30 @@ import {
   inputCls,
   useToast,
 } from "../../components/ui";
+import PassCelebrationOverlay from "../../components/PassCelebrationOverlay";
+import {
+  createPassEventDedupeGuard,
+  isConfirmedComplimentaryPassRedemption,
+  type PassCelebrationPayload,
+} from "../../lib/passCelebration";
 import { fmtDate } from "../admin/_util";
 
 export default function MyPasses() {
   const { session } = useAuth();
   const { toast } = useToast();
   const db = useBackend();
+  const navigate = useNavigate();
   const userId = session?.userId ?? "";
   const [code, setCode] = useState("");
+  const [celebrationState, setCelebrationState] = useState<{
+    ownerUserId: string;
+    payload: PassCelebrationPayload;
+  } | null>(null);
+  const redemptionGuardRef = useRef(createPassEventDedupeGuard());
+
+  useEffect(() => {
+    redemptionGuardRef.current.reset();
+  }, [userId]);
 
   const { data: passes, loading, error, refresh } = useAsync(
     (b) => b.myComplimentaryPasses(userId),
@@ -40,10 +57,38 @@ export default function MyPasses() {
       toast(`Pass redeemed at ${pass.cafeName}`, "gold");
       setCode("");
       refresh();
+
+      if (
+        userId &&
+        isConfirmedComplimentaryPassRedemption(pass) &&
+        redemptionGuardRef.current.claim(userId, pass.id)
+      ) {
+        setCelebrationState({
+          ownerUserId: userId,
+          payload: {
+            eventType: "redemption",
+            eventId: pass.id,
+            detailLabel: pass.cafeName,
+            destinationPath: "/passes",
+          },
+        });
+      }
     } catch (e) {
       toast(e instanceof Error ? e.message : "Could not redeem", "rose");
     }
   };
+
+  const celebration =
+    userId && celebrationState?.ownerUserId === userId ? celebrationState.payload : null;
+
+  const dismissCelebration = useCallback(
+    (payload: PassCelebrationPayload) => {
+      setCelebrationState(null);
+      navigate(payload.destinationPath);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    [navigate],
+  );
 
   const active = passes.filter((p) => p.status === "active");
   const history = passes.filter((p) => p.status !== "active");
@@ -131,6 +176,12 @@ export default function MyPasses() {
           )}
         </>
       )}
+
+      <PassCelebrationOverlay
+        celebration={celebration}
+        onContinue={dismissCelebration}
+        onSkip={dismissCelebration}
+      />
     </div>
   );
 }

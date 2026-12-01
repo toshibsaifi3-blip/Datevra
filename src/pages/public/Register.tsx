@@ -8,7 +8,13 @@ import { hasStoredAuthHint, useAuth } from "../../context/AuthContext";
 import type { Gender, InterestedIn } from "../../lib/types";
 
 export default function Register() {
-  const { register, verifySignupOtp, resendSignupOtp, isDesignatedAdminOnly, ready } = useAuth();
+  const {
+    register,
+    verifySignupOtp,
+    resendSignupOtp,
+    isDesignatedAdminOnly,
+    ready,
+  } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {

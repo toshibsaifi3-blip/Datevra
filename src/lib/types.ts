@@ -420,6 +420,7 @@ export interface MatchProposal {
 /* ---------------- Automatic Date Offers (Requirement 3) ---------------- */
 
 export type DateOfferStatus = "pending" | "accepted" | "declined" | "expired" | "cancelled";
+export type DateOfferSource = "automatic" | "manual";
 
 export interface AutoDateOfferSummary {
   thresholdTarget: number;
@@ -456,6 +457,8 @@ export interface AutomaticDateOffer {
   userBResponse: boolean | null;
   userARespondedAt?: string | null;
   userBRespondedAt?: string | null;
+  userACelebrationShownAt?: string | null;
+  userBCelebrationShownAt?: string | null;
   expiresAt: string;
   bookingId: string | null;
   createdAt: string;
@@ -481,6 +484,8 @@ export interface ManualDateOffer {
   userBResponse: boolean | null;
   userARespondedAt?: string | null;
   userBRespondedAt?: string | null;
+  userACelebrationShownAt?: string | null;
+  userBCelebrationShownAt?: string | null;
   expiresAt: string;
   bookingId: string | null;
   createdByAdminId: string;
@@ -624,4 +629,3 @@ export interface VoucherOtpChallengeResponse {
   /** Demo-mode only helper when running offline without an external OTP provider. Never set in Supabase mode. */
   demoHint?: string;
 }
-

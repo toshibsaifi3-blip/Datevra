@@ -10,7 +10,8 @@ import {
   type ReactNode,
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import type { PlanId } from "../lib/types";
+import type { PlanId, Subscription } from "../lib/types";
+import { MembershipTierBadge } from "./MembershipTierBadge";
 
 /* ============================== Logo ============================== */
 
@@ -195,11 +196,14 @@ export function Avatar({
   name,
   size = 64,
   ring = false,
+  ringClassName,
   photo,
 }: {
   name: string;
   size?: number;
   ring?: boolean;
+  /** Optional custom ring styling (e.g. tier-matched avatar accent) */
+  ringClassName?: string;
   /** Optional profile photo URL — falls back to initials when absent or broken. */
   photo?: string;
 }) {
@@ -223,11 +227,12 @@ export function Avatar({
     return hues[h % hues.length];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [name]);
+  const resolvedRing =
+    ringClassName ??
+    (ring ? "ring-2 ring-rosegold/60 ring-offset-2 ring-offset-midnight" : "");
   return (
     <div
-      className={`relative shrink-0 rounded-full bg-gradient-to-br ${hue} flex items-center justify-center font-display font-semibold text-champagne ${
-        ring ? "ring-2 ring-rosegold/60 ring-offset-2 ring-offset-midnight" : ""
-      }`}
+      className={`relative shrink-0 rounded-full bg-gradient-to-br ${hue} flex items-center justify-center font-display font-semibold text-champagne ${resolvedRing}`}
       style={{ width: size, height: size, fontSize: size * 0.38 }}
       aria-hidden
     >
@@ -272,14 +277,25 @@ export function Badge({
   );
 }
 
-export function PlanBadge({ plan }: { plan: PlanId | null }) {
-  if (!plan) return <Badge tone="muted">Free</Badge>;
-  const labels: Record<PlanId, string> = {
-    connect: "Select",
-    plus: "Signature",
-    elite: "Privé",
-  };
-  return <Badge tone="gold">✦ {labels[plan]}</Badge>;
+export function PlanBadge({
+  plan,
+  planExpiresAt,
+  subscription,
+  size = "md",
+}: {
+  plan: PlanId | null;
+  planExpiresAt?: string | null;
+  subscription?: Subscription | null;
+  size?: "xs" | "sm" | "md";
+}) {
+  return (
+    <MembershipTierBadge
+      plan={plan}
+      planExpiresAt={planExpiresAt}
+      subscription={subscription}
+      size={size}
+    />
+  );
 }
 
 export function EmptyState({

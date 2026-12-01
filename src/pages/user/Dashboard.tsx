@@ -20,6 +20,8 @@ import {
 } from "../../components/ui";
 import { LimitReachedModal } from "../../components/LimitModal";
 import { CompatibilityBlockedModal } from "../../components/CompatibilityBlockedModal";
+import { MembershipTierBadge, TierAccentBar } from "../../components/MembershipTierBadge";
+import { resolveMembershipTier } from "../../lib/membershipTier";
 import {
   APP_STATUS_META,
   excludedIdsFor,
@@ -209,14 +211,28 @@ export default function Dashboard() {
     }
   };
 
+  const myTier = resolveMembershipTier(me, {
+    subscription: data.sub ?? undefined,
+  });
+
   return (
     <div className="max-w-6xl mx-auto px-0 sm:px-4 py-2 sm:py-6 space-y-8 sm:space-y-10 overflow-x-clip">
       {/* Welcome */}
       <Reveal>
-        <div className="glass rounded-3xl p-5 sm:p-6 md:p-8 relative overflow-hidden">
+        <div
+          data-tier={myTier.key}
+          className={`glass rounded-3xl p-5 sm:p-6 md:p-8 relative overflow-hidden ${myTier.cardAccentClassName}`}
+        >
+          <TierAccentBar tier={myTier} />
           <div className="absolute -top-24 -right-24 h-64 w-64 rounded-full bg-burgundy/40 blur-[100px]" />
           <div className="relative flex flex-wrap items-center gap-4 sm:gap-5">
-            <Avatar name={me.firstName} photo={me.photos[0]} size={72} ring />
+            <Avatar
+              name={me.firstName}
+              photo={me.photos[0]}
+              size={72}
+              ring
+              ringClassName={myTier.avatarRingClassName}
+            />
             <div className="flex-1 min-w-0 sm:min-w-[220px]">
               <p className="text-[0.72rem] uppercase tracking-[0.28em] text-rosegold">
                 {greeting()}
@@ -225,7 +241,11 @@ export default function Dashboard() {
                 {me.firstName}
               </h1>
               <div className="mt-2 flex flex-wrap items-center gap-2 sm:gap-3">
-                <PlanBadge plan={me.plan} />
+                <PlanBadge
+                  plan={me.plan}
+                  planExpiresAt={me.planExpiresAt}
+                  subscription={data.sub ?? undefined}
+                />
                 {me.verified && (
                   <Badge tone="green">✓ Verified</Badge>
                 )}
@@ -311,19 +331,34 @@ export default function Dashboard() {
           />
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {data.recommended.map(({ profile, score, factors }) => (
+            {data.recommended.map(({ profile, score, factors }) => {
+              const tier = resolveMembershipTier(profile);
+              return (
               <Link
                 key={profile.id}
                 to="/discover"
-                className="glass rounded-2xl p-4 sm:p-5 card-hover block min-w-0"
+                data-tier={tier.key}
+                className={`glass rounded-2xl p-4 sm:p-5 card-hover block min-w-0 relative overflow-hidden ${tier.cardAccentClassName}`}
               >
+                <TierAccentBar tier={tier} />
                 <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-                  <Avatar name={profile.firstName} photo={profile.photos[0]} size={60} ring />
+                  <Avatar
+                    name={profile.firstName}
+                    photo={profile.photos[0]}
+                    size={60}
+                    ring
+                    ringClassName={tier.avatarRingClassName}
+                  />
                   <div className="min-w-0 flex-1">
-                    <p className="text-ivory font-medium text-lg truncate">
-                      {profile.firstName}, {profile.age}
-                    </p>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <p className="text-ivory font-medium text-lg truncate">
+                        {profile.firstName}, {profile.age}
+                      </p>
+                    </div>
                     <p className="text-sm text-mist truncate">{profile.city}</p>
+                    <div className="mt-1.5">
+                      <MembershipTierBadge profile={profile} size="xs" />
+                    </div>
                   </div>
                 </div>
                 <div className="mt-4">
@@ -344,7 +379,8 @@ export default function Dashboard() {
                   )}
                 </div>
               </Link>
-            ))}
+              );
+            })}
           </div>
         )}
       </Reveal>
@@ -366,14 +402,24 @@ export default function Dashboard() {
               </p>
             ) : (
               <div className="space-y-3">
-                {data.recentLikes.map(({ like, profile }) =>
-                  profile ? (
-                    <div key={like.id} className="flex items-center gap-3">
-                      <Avatar name={profile.firstName} photo={profile.photos[0]} size={46} />
+                {data.recentLikes.map(({ like, profile }) => {
+                  if (!profile) return null;
+                  const likeTier = resolveMembershipTier(profile);
+                  return (
+                    <div key={like.id} className="flex items-center gap-3" data-tier={likeTier.key}>
+                      <Avatar
+                        name={profile.firstName}
+                        photo={profile.photos[0]}
+                        size={46}
+                        ringClassName={likeTier.isPaid ? likeTier.avatarRingClassName : undefined}
+                      />
                       <div className="flex-1 min-w-0">
-                        <p className="text-ivory text-sm font-medium truncate">
-                          {profile.firstName}, {profile.age} · {profile.city}
-                        </p>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <p className="text-ivory text-sm font-medium truncate">
+                            {profile.firstName}, {profile.age} · {profile.city}
+                          </p>
+                          <MembershipTierBadge profile={profile} size="xs" />
+                        </div>
                         <p className="text-xs text-mist">{timeAgo(like.createdAt)}</p>
                       </div>
                       <button
@@ -383,8 +429,8 @@ export default function Dashboard() {
                         Like back
                       </button>
                     </div>
-                  ) : null,
-                )}
+                  );
+                })}
               </div>
             )}
           </div>

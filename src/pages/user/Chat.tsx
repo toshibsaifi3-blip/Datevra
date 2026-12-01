@@ -14,6 +14,8 @@ import {
   inputCls,
   useToast,
 } from "../../components/ui";
+import { MembershipTierBadge } from "../../components/MembershipTierBadge";
+import { resolveMembershipTier } from "../../lib/membershipTier";
 import { timeAgo, useDbRefresh } from "./shared";
 import type { Conversation, Message, UserProfile } from "../../lib/types";
 
@@ -477,6 +479,7 @@ export default function Chat() {
                 {filteredConvs.map((c) => {
                   const pid = c.participantIds.find((p) => p !== me.id);
                   const p = pid ? profileMap.get(pid) : undefined;
+                  const partnerRowTier = p ? resolveMembershipTier(p) : null;
                   const unread = c.unread[me.id] ?? 0;
                   const isActive = c.id === activeId;
                   return (
@@ -490,7 +493,16 @@ export default function Chat() {
                       }`}
                     >
                       <div className="relative shrink-0">
-                        <Avatar name={p?.firstName ?? "?"} photo={p?.photos?.[0]} size={52} />
+                        <Avatar
+                          name={p?.firstName ?? "?"}
+                          photo={p?.photos?.[0]}
+                          size={52}
+                          ringClassName={
+                            partnerRowTier?.isPaid
+                              ? partnerRowTier.avatarRingClassName
+                              : undefined
+                          }
+                        />
                         <span
                           aria-hidden
                           className={`absolute bottom-0.5 right-0.5 h-3.5 w-3.5 rounded-full border-2 border-midnight ${
@@ -500,13 +512,16 @@ export default function Chat() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
-                          <p
-                            className={`font-medium truncate ${
-                              unread > 0 ? "text-ivory" : "text-ivory/90"
-                            }`}
-                          >
-                            {p?.firstName ?? "Unknown"}
-                          </p>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <p
+                              className={`font-medium truncate ${
+                                unread > 0 ? "text-ivory" : "text-ivory/90"
+                              }`}
+                            >
+                              {p?.firstName ?? "Unknown"}
+                            </p>
+                            {p && <MembershipTierBadge profile={p} size="xs" />}
+                          </div>
                           <span className="text-[0.7rem] text-mist/70 shrink-0">
                             {timeAgo(c.lastMessageAt)}
                           </span>
@@ -583,7 +598,16 @@ export default function Chat() {
                       aria-label={`View ${partner.firstName}'s profile`}
                     >
                       <div className="relative shrink-0">
-                        <Avatar name={partner.firstName} photo={partner.photos[0]} size={44} />
+                        <Avatar
+                          name={partner.firstName}
+                          photo={partner.photos[0]}
+                          size={44}
+                          ringClassName={
+                            resolveMembershipTier(partner).isPaid
+                              ? resolveMembershipTier(partner).avatarRingClassName
+                              : undefined
+                          }
+                        />
                         <span
                           aria-hidden
                           className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-midnight ${
@@ -592,9 +616,12 @@ export default function Chat() {
                         />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-ivory font-medium truncate group-hover:text-champagne transition-colors">
-                          {partner.firstName}, {partner.age}
-                        </p>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <p className="text-ivory font-medium truncate group-hover:text-champagne transition-colors">
+                            {partner.firstName}, {partner.age}
+                          </p>
+                          <MembershipTierBadge profile={partner} size="xs" />
+                        </div>
                         <p className="text-xs text-mist flex items-center gap-1.5 h-4">
                           {typingFrom ? (
                             <span className="text-rosegold font-medium">typing…</span>
@@ -961,12 +988,21 @@ export default function Chat() {
         title={partner ? `${partner.firstName}, ${partner.age}` : ""}
       >
         {partner && (
-          <div className="space-y-4">
+          <div className="space-y-4" data-tier={resolveMembershipTier(partner).key}>
             <div className="flex items-center gap-4">
-              <Avatar name={partner.firstName} photo={partner.photos[0]} size={64} ring />
+              <Avatar
+                name={partner.firstName}
+                photo={partner.photos[0]}
+                size={64}
+                ring
+                ringClassName={resolveMembershipTier(partner).avatarRingClassName}
+              />
               <div className="min-w-0 flex-1">
                 <p className="text-mist break-words">{partner?.city}</p>
-                {partner.verified && <Badge tone="green">✓ Verified</Badge>}
+                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                  <MembershipTierBadge profile={partner} size="sm" />
+                  {partner.verified && <Badge tone="green">✓ Verified</Badge>}
+                </div>
               </div>
             </div>
             {partner.bio && (

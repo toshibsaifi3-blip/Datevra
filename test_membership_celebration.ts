@@ -351,22 +351,21 @@ test("C5: Concurrent renders during in-flight acknowledgement show strictly one 
   assert.equal(showCount, 1);
 });
 
-test("C6: Membership.tsx removes localStorage permanent suppression and preserves MembershipCelebrationOverlay UI", () => {
+test("C6: Membership.tsx removes localStorage permanent suppression and wires PassCelebrationOverlay cleanly", () => {
   const membershipSrc = read("src/pages/user/Membership.tsx");
-  const overlaySrc = read("src/components/MembershipCelebrationOverlay.tsx");
+  const overlaySrc = read("src/components/PassCelebrationOverlay.tsx");
 
   assert.doesNotMatch(membershipSrc, /localStorage/);
   assert.doesNotMatch(membershipSrc, /CELEBRATION_KEY_PREFIX/);
-  assert.match(membershipSrc, /p\.userId === user\.id && p\.status === "verified" && p\.kind === "membership"/);
+  assert.match(membershipSrc, /p\.userId === user\.id &&[\s\S]*?p\.status === "verified" &&[\s\S]*?p\.kind === "membership"/);
   assert.match(membershipSrc, /createCelebrationSessionController/);
   assert.match(membershipSrc, /retryAcknowledgeIfPending/);
   assert.match(membershipSrc, /acknowledgeMembershipCelebration/);
-  assert.match(membershipSrc, /durationMs=\{5500\}/);
+  assert.match(membershipSrc, /PassCelebrationOverlay/);
 
   // Overlay design & accessibility invariants preserved
-  assert.match(overlaySrc, /durationMs = 5500/);
   assert.match(overlaySrc, /useReducedMotion/);
   assert.match(overlaySrc, /Escape/);
-  assert.match(overlaySrc, /bg-midnight\/90/);
+  assert.match(overlaySrc, /bg-midnight\/95/);
   assert.match(overlaySrc, /text-gradient-gold/);
 });
