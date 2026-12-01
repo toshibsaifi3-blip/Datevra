@@ -16,6 +16,7 @@ import type {
   DateInvitation,
   DateInvitationRecipient,
   DateOfferEvent,
+  DateOfferSource,
   InvestorRecord,
   Like,
   ManualDateOffer,
@@ -3534,6 +3535,34 @@ export function acknowledgeMembershipCelebration(paymentId: string, userId: stri
     emit("payments");
   }
   return p.celebrationShownAt;
+}
+
+export function acknowledgeDateOfferCelebration(
+  source: DateOfferSource,
+  offerId: string,
+  userId: string,
+): string {
+  const db = load();
+  const list = source === "automatic" ? db.automaticDateOffers : db.manualDateOffers;
+  const offer = list.find((o) => o.id === offerId && (o.userA === userId || o.userB === userId));
+  if (!offer) {
+    throw new Error("OFFER_NOT_FOUND_OR_UNAUTHORIZED: Date offer not found for caller.");
+  }
+  const nowIso = new Date().toISOString();
+  if (offer.userA === userId) {
+    if (!offer.userACelebrationShownAt) {
+      offer.userACelebrationShownAt = nowIso;
+      save(db);
+      emit("date_offers");
+    }
+    return offer.userACelebrationShownAt;
+  }
+  if (!offer.userBCelebrationShownAt) {
+    offer.userBCelebrationShownAt = nowIso;
+    save(db);
+    emit("date_offers");
+  }
+  return offer.userBCelebrationShownAt;
 }
 
 /* =====================================================================
