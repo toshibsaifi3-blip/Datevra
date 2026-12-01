@@ -32,13 +32,30 @@
 -- Re-runnable: CREATE OR REPLACE FUNCTION + explicit REVOKE/GRANT.
 -- ============================================================================
 
+-- ----------------------------------------------------------------------------
+-- 1. All discoverable profiles for the caller (server-normalized active tier)
+-- ----------------------------------------------------------------------------
+
 CREATE OR REPLACE FUNCTION public.discovery_profiles()
 RETURNS TABLE (
-  id uuid, first_name text, age int, gender text, interested_in text,
-  city text, bio text, interests text[], hobbies text[],
-  relationship_intent text, lifestyle text[], photos text[],
-  verified boolean, online boolean, last_active timestamptz,
-  profile_complete int, plan_id text, created_at timestamptz
+  id                  uuid,
+  first_name          text,
+  age                 int,
+  gender              text,
+  interested_in       text,
+  city                text,
+  bio                 text,
+  interests           text[],
+  hobbies             text[],
+  relationship_intent text,
+  lifestyle           text[],
+  photos              text[],
+  verified            boolean,
+  online              boolean,
+  last_active         timestamptz,
+  profile_complete    int,
+  plan_id             text,
+  created_at          timestamptz
 )
 LANGUAGE sql
 SECURITY DEFINER
@@ -46,13 +63,27 @@ STABLE
 SET search_path = public, pg_temp
 AS $$
   SELECT
-    p.id, p.first_name, p.age, p.gender, p.interested_in, p.city, p.bio,
-    p.interests, p.hobbies, p.relationship_intent, p.lifestyle, p.photos,
-    p.verified, p.online, p.last_active, p.profile_complete,
+    p.id,
+    p.first_name,
+    p.age,
+    p.gender,
+    p.interested_in,
+    p.city,
+    p.bio,
+    p.interests,
+    p.hobbies,
+    p.relationship_intent,
+    p.lifestyle,
+    p.photos,
+    p.verified,
+    p.online,
+    p.last_active,
+    p.profile_complete,
     CASE
       WHEN p.plan_id IN ('connect', 'plus', 'elite')
        AND (p.plan_expires_at IS NULL OR p.plan_expires_at > now())
-      THEN p.plan_id ELSE NULL
+      THEN p.plan_id
+      ELSE NULL
     END AS plan_id,
     p.created_at
   FROM public.profiles p
@@ -70,13 +101,30 @@ COMMENT ON FUNCTION public.discovery_profiles() IS
 REVOKE ALL ON FUNCTION public.discovery_profiles() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.discovery_profiles() TO authenticated;
 
+-- ----------------------------------------------------------------------------
+-- 2. Single discoverable profile for the caller (server-normalized active tier)
+-- ----------------------------------------------------------------------------
+
 CREATE OR REPLACE FUNCTION public.discovery_profile(p_id uuid)
 RETURNS TABLE (
-  id uuid, first_name text, age int, gender text, interested_in text,
-  city text, bio text, interests text[], hobbies text[],
-  relationship_intent text, lifestyle text[], photos text[],
-  verified boolean, online boolean, last_active timestamptz,
-  profile_complete int, plan_id text, created_at timestamptz
+  id                  uuid,
+  first_name          text,
+  age                 int,
+  gender              text,
+  interested_in       text,
+  city                text,
+  bio                 text,
+  interests           text[],
+  hobbies             text[],
+  relationship_intent text,
+  lifestyle           text[],
+  photos              text[],
+  verified            boolean,
+  online              boolean,
+  last_active         timestamptz,
+  profile_complete    int,
+  plan_id             text,
+  created_at          timestamptz
 )
 LANGUAGE sql
 SECURITY DEFINER
@@ -84,13 +132,27 @@ STABLE
 SET search_path = public, pg_temp
 AS $$
   SELECT
-    p.id, p.first_name, p.age, p.gender, p.interested_in, p.city, p.bio,
-    p.interests, p.hobbies, p.relationship_intent, p.lifestyle, p.photos,
-    p.verified, p.online, p.last_active, p.profile_complete,
+    p.id,
+    p.first_name,
+    p.age,
+    p.gender,
+    p.interested_in,
+    p.city,
+    p.bio,
+    p.interests,
+    p.hobbies,
+    p.relationship_intent,
+    p.lifestyle,
+    p.photos,
+    p.verified,
+    p.online,
+    p.last_active,
+    p.profile_complete,
     CASE
       WHEN p.plan_id IN ('connect', 'plus', 'elite')
        AND (p.plan_expires_at IS NULL OR p.plan_expires_at > now())
-      THEN p.plan_id ELSE NULL
+      THEN p.plan_id
+      ELSE NULL
     END AS plan_id,
     p.created_at
   FROM public.profiles p
