@@ -19,6 +19,8 @@ import {
   useToast,
 } from "../../components/ui";
 import PhotoManager from "../../components/PhotoManager";
+import { MembershipTierBadge, TierAccentBar } from "../../components/MembershipTierBadge";
+import { resolveMembershipTier } from "../../lib/membershipTier";
 import { profileCompleteness } from "../../lib/supabase/mappers";
 import {
   GENDERS,
@@ -553,7 +555,11 @@ export default function Onboarding() {
                   </div>
 
                   {/* Discovery Preview Card */}
-                  <div className="glass glow-border rounded-2xl overflow-hidden border hairline max-w-sm mx-auto">
+                  <div
+                    data-tier={resolveMembershipTier(user).key}
+                    className={`glass glow-border rounded-2xl overflow-hidden border hairline max-w-sm mx-auto relative ${resolveMembershipTier(user).cardAccentClassName}`}
+                  >
+                    <TierAccentBar tier={resolveMembershipTier(user)} />
                     <div className="relative h-64 bg-coal">
                       {user.photos && user.photos[0] ? (
                         <img
@@ -564,10 +570,21 @@ export default function Onboarding() {
                         />
                       ) : (
                         <div className="h-full w-full flex items-center justify-center bg-gradient-to-br from-coal via-burgundy-deep to-midnight">
-                          <Avatar name={firstName || "You"} size={80} ring />
+                          <Avatar
+                            name={firstName || "You"}
+                            size={80}
+                            ring
+                            ringClassName={resolveMembershipTier(user).avatarRingClassName}
+                          />
                         </div>
                       )}
                       <div className="absolute inset-0 bg-gradient-to-t from-midnight via-transparent to-transparent" />
+                      <MembershipTierBadge
+                        profile={user}
+                        size="xs"
+                        variant="overlay"
+                        className="absolute top-3 left-3 z-10"
+                      />
                       <div className="absolute bottom-3 left-4 right-4">
                         <div className="flex items-baseline gap-2 flex-wrap">
                           <span className="font-display text-2xl text-ivory break-words">{firstName || user.firstName}, {age}</span>
