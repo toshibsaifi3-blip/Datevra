@@ -29,6 +29,57 @@ import {
 import { fmtDate, fmtExpiry, inr, timeAgo, useDbRefresh } from "./shared";
 import type { Payment, PlanId, Subscription } from "../../lib/types";
 
+type RazorpaySuccessResponse = {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+};
+
+type RazorpayCheckoutOptions = {
+  key: string;
+  amount: number;
+  currency: string;
+  name: string;
+  description: string;
+  order_id: string;
+  handler: (response: RazorpaySuccessResponse) => void | Promise<void>;
+  modal?: { ondismiss?: () => void };
+  theme?: { color?: string };
+};
+
+type RazorpayCheckoutInstance = {
+  open: () => void;
+  on: (event: "payment.failed", handler: (response: { error?: { description?: string } }) => void) => void;
+};
+
+type RazorpayCheckoutConstructor = new (options: RazorpayCheckoutOptions) => RazorpayCheckoutInstance;
+
+declare global {
+  interface Window {
+    Razorpay?: RazorpayCheckoutConstructor;
+  }
+}
+
+function loadRazorpayCheckout(): Promise<boolean> {
+  if (window.Razorpay) return Promise.resolve(true);
+  const existing = document.querySelector<HTMLScriptElement>("script[data-datevra-razorpay]");
+  if (existing) {
+    return new Promise((resolve) => {
+      existing.addEventListener("load", () => resolve(true), { once: true });
+      existing.addEventListener("error", () => resolve(false), { once: true });
+    });
+  }
+  return new Promise((resolve) => {
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.async = true;
+    script.dataset.datevraRazorpay = "true";
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.head.appendChild(script);
+  });
+}
+
 const PAY_TONE: Record<Payment["status"], "gold" | "rose" | "muted" | "green"> = {
   pending: "gold",
   verified: "green",
@@ -256,6 +307,90 @@ export default function Membership() {
     setAgreed(false);
   };
 
+  const handleVerifiedPayment = async (result: Payment | undefined) => {
+    if (!result || result.status !== "verified") {
+      toast("Payment could not be verified. Please try again.", "rose");
+      return;
+    }
+    const verifiedPlan = result.planId ? PLANS.find((x) => x.id === result.planId) : undefined;
+    setPending(null);
+    refresh();
+    refreshData();
+    toast(`Payment verified — welcome to ${verifiedPlan?.name ?? "your plan"}.`, "gold");
+
+    if (isVerifiedPassPurchasePayment(result) && !result.celebrationShownAt) {
+      void purchaseCelebrationControllerRef.current.triggerDirectAndAcknowledge({
+        paymentId: result.id,
+        userId: me.id,
+        acknowledge: (paymentId, uid) => db.acknowledgeMembershipCelebration(paymentId, uid),
+        onShow: () => {
+          if (!mountedRef.current) return;
+          setCelebrationState({
+            ownerUserId: me.id,
+            payload: {
+              eventType: "purchase",
+              eventId: result.id,
+              detailLabel: verifiedPlan?.name ?? "Datevra Membership",
+              detailSubtext: verifiedPlan?.tagline,
+              destinationPath: "/membership",
+            },
+          });
+        },
+        onAcknowledged: () => {
+          if (mountedRef.current) refreshData();
+        },
+        onError: (_paymentId, err) => {
+          console.warn(
+            "Pass purchase celebration acknowledgement failed; will retry on dismiss:",
+            err instanceof Error ? err.message : "unknown error",
+          );
+        },
+      });
+    }
+  };
+
+  const openRazorpayCheckout = async (payment: Payment) => {
+    if (!payment.razorpayKeyId || !payment.razorpayOrderId) {
+      throw new Error("This payment has no Razorpay order. Please start checkout again.");
+    }
+    const loaded = await loadRazorpayCheckout();
+    if (!loaded || !window.Razorpay) {
+      throw new Error("Razorpay Checkout could not load. Check your connection and try again.");
+    }
+
+    const checkout = new window.Razorpay({
+      key: payment.razorpayKeyId,
+      amount: payment.amount * 100,
+      currency: "INR",
+      name: "Datevra",
+      description: `${PLANS.find((p) => p.id === payment.planId)?.name ?? "Membership"} membership`,
+      order_id: payment.razorpayOrderId,
+      handler: async (response) => {
+        setVerifying(true);
+        try {
+          const result = await db.verifyPayment(payment.id, me.id, {
+            razorpayOrderId: response.razorpay_order_id,
+            razorpayPaymentId: response.razorpay_payment_id,
+            razorpaySignature: response.razorpay_signature,
+          });
+          await handleVerifiedPayment(result);
+        } catch (e) {
+          toast(e instanceof Error ? e.message : "Payment verification failed. Please contact support.", "rose");
+        } finally {
+          setVerifying(false);
+        }
+      },
+      modal: {
+        ondismiss: () => toast("Checkout closed. Your pending order is available to resume.", "gold"),
+      },
+      theme: { color: "#C8A46B" },
+    });
+    checkout.on("payment.failed", (response) => {
+      toast(response.error?.description || "Payment failed. You can try again.", "rose");
+    });
+    checkout.open();
+  };
+
   const confirmPurchase = async () => {
     if (!termsPlan || !agreed) return;
     try {
@@ -264,7 +399,12 @@ export default function Membership() {
       setTermsFor(null);
       setAgreed(false);
       refreshData();
-      toast("Order created. Complete the test payment to activate.", "gold");
+      if (db.mode === "supabase") {
+        toast("Secure Razorpay checkout is ready.", "gold");
+        await openRazorpayCheckout(payment);
+      } else {
+        toast("Demo order created. Complete the test payment to activate.", "gold");
+      }
     } catch (e) {
       toast(
         e instanceof Error ? e.message : "Payments aren't available right now.",
@@ -274,50 +414,11 @@ export default function Membership() {
   };
 
   const completeTestPayment = async () => {
-    if (!pending) return;
+    if (!pending || db.mode !== "demo") return;
     setVerifying(true);
     try {
       const result = await db.verifyPayment(pending.id, me.id);
-      if (result && result.status === "verified") {
-        const p = result.planId ? PLANS.find((x) => x.id === result.planId) : undefined;
-        setPending(null);
-        refresh();
-        refreshData();
-        toast(`Payment verified — welcome to ${p?.name ?? "your plan"}.`, "gold");
-
-        // Trigger Pass Purchase celebration immediately upon trusted backend confirmation
-        if (isVerifiedPassPurchasePayment(result) && !result.celebrationShownAt) {
-          void purchaseCelebrationControllerRef.current.triggerDirectAndAcknowledge({
-            paymentId: result.id,
-            userId: me.id,
-            acknowledge: (paymentId, uid) => db.acknowledgeMembershipCelebration(paymentId, uid),
-            onShow: () => {
-              if (!mountedRef.current) return;
-              setCelebrationState({
-                ownerUserId: me.id,
-                payload: {
-                  eventType: "purchase",
-                  eventId: result.id,
-                  detailLabel: p?.name ?? "Datevra Membership",
-                  detailSubtext: p?.tagline,
-                  destinationPath: "/membership",
-                },
-              });
-            },
-            onAcknowledged: () => {
-              if (mountedRef.current) refreshData();
-            },
-            onError: (_paymentId, err) => {
-              console.warn(
-                "Pass purchase celebration acknowledgement failed; will retry on dismiss:",
-                err instanceof Error ? err.message : "unknown error",
-              );
-            },
-          });
-        }
-      } else {
-        toast("Payment could not be verified. Please try again.", "rose");
-      }
+      await handleVerifiedPayment(result);
     } catch (e) {
       toast(
         e instanceof Error ? e.message : "Payment could not be verified.",
@@ -572,7 +673,7 @@ export default function Membership() {
                   <p className="font-display text-xl text-ivory">Payment pending</p>
                   <p className="text-sm text-mist mt-1">
                     {inr(pending.amount)} · Order <span className="text-champagne break-all">{pending.razorpayOrderId}</span> ·
-                    Razorpay test mode
+                    {db.mode === "supabase" ? "Razorpay secure checkout" : "Demo payment"}
                   </p>
                   <p className="text-xs text-mist/80 mt-1">
                     Your plan activates only after the payment is verified. Nothing is marked successful before then.
@@ -583,11 +684,19 @@ export default function Membership() {
                     Dismiss
                   </button>
                   <button
-                    onClick={completeTestPayment}
+                    onClick={() => {
+                      if (db.mode === "supabase" && pending) {
+                        void openRazorpayCheckout(pending).catch((e) =>
+                          toast(e instanceof Error ? e.message : "Could not reopen checkout.", "rose"),
+                        );
+                      } else {
+                        void completeTestPayment();
+                      }
+                    }}
                     disabled={verifying}
                     className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm font-medium disabled:opacity-60"
                   >
-                    {verifying ? "Verifying…" : "Complete test payment"}
+                    {verifying ? "Verifying…" : db.mode === "supabase" ? "Continue to secure checkout" : "Complete test payment"}
                   </button>
                 </div>
               </div>
