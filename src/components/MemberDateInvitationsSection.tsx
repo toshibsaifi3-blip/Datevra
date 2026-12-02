@@ -1,0 +1,1070 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
+import { useAsync, useBackend } from "../lib/data";
+import { Badge, Modal, Skeleton, inputCls, useToast } from "./ui";
+import { MembershipTierBadge } from "./MembershipTierBadge";
+import { derivePublicMemberCode, SIGNATURE_MONTHLY_DATE_INVITATION_LIMIT } from "../lib/subscriptionPlans";
+import { fmtDate, timeAgo, useDbRefresh } from "../pages/user/shared";
+import type {
+  Cafe,
+  DateInvitationAllowance,
+  DateInvitationReservationStatus,
+  MemberDateInvitation,
+  MemberSearchCandidate,
+} from "../lib/types";
+
+const INVITE_STATUS_TONE: Record<MemberDateInvitation["status"], "gold" | "green" | "muted" | "rose"> = {
+  pending: "gold",
+  accepted: "green",
+  declined: "muted",
+  cancelled: "rose",
+  expired: "muted",
+};
+
+const RESERVATION_STATUS_TONE: Record<
+  DateInvitationReservationStatus,
+  "gold" | "green" | "muted" | "rose"
+> = {
+  pending: "gold",
+  approved: "green",
+  confirmed: "green",
+  rejected: "rose",
+  cancelled: "muted",
+};
+
+const RESERVATION_STATUS_LABEL: Record<DateInvitationReservationStatus, string> = {
+  pending: "Pending review",
+  approved: "Approved",
+  confirmed: "Confirmed",
+  rejected: "Rejected",
+  cancelled: "Cancelled",
+};
+
+const PREFERRED_TIME_SLOTS = [
+  "11:30 AM",
+  "1:00 PM",
+  "3:00 PM",
+  "5:00 PM",
+  "6:30 PM",
+  "7:30 PM",
+  "8:30 PM",
+  "9:30 PM",
+];
+
+function todayIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function CandidateAvatar({ candidate }: { candidate: MemberSearchCandidate }) {
+  if (candidate.photo) {
+    return (
+      <img
+        src={candidate.photo}
+        alt={candidate.firstName}
+        className="h-11 w-11 rounded-full object-cover border border-white/15 shrink-0"
+      />
+    );
+  }
+  return (
+    <span
+      aria-hidden
+      className="h-11 w-11 rounded-full bg-gradient-to-br from-burgundy to-burgundy-deep border border-rosegold/35 flex items-center justify-center font-display text-base text-champagne shrink-0"
+    >
+      {(candidate.firstName || "M").slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
+interface MemberDateInvitationsSectionProps {
+  highlightInviteId?: string | null;
+}
+
+export function MemberDateInvitationsSection({
+  highlightInviteId = null,
+}: MemberDateInvitationsSectionProps) {
+  const { user } = useAuth();
+  const db = useBackend();
+  const { toast } = useToast();
+  const tick = useDbRefresh("member_invitations", "invitation_reservations", "subscriptions", "blocks");
+
+  // Search state
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<MemberSearchCandidate[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const searchReqIdRef = useRef(0);
+
+  // Send modal state
+  const [inviteTarget, setInviteTarget] = useState<MemberSearchCandidate | null>(null);
+  const [inviteNote, setInviteNote] = useState("");
+  const [sendingInvite, setSendingInvite] = useState(false);
+
+  // Per-invitation action state
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  // Reservation modal state
+  const [reserveInvite, setReserveInvite] = useState<MemberDateInvitation | null>(null);
+  const [cafeSearch, setCafeSearch] = useState("");
+  const [selectedCafe, setSelectedCafe] = useState<Cafe | null>(null);
+  const [resDate, setResDate] = useState("");
+  const [resTime, setResTime] = useState("7:30 PM");
+  const [resGuests, setResGuests] = useState(2);
+  const [resNotes, setResNotes] = useState("");
+  const [submittingRes, setSubmittingRes] = useState(false);
+
+  // Manage-by-own confirmation modal
+  const [manageOwnTarget, setManageOwnTarget] = useState<MemberDateInvitation | null>(null);
+
+  // Load allowance & invitations
+  const {
+    data: bundle,
+    loading,
+    error: loadError,
+    refresh,
+  } = useAsync(
+    async (b): Promise<{ allowance: DateInvitationAllowance | null; invitations: MemberDateInvitation[] }> => {
+      if (!user) return { allowance: null, invitations: [] };
+      const [allowance, invitations] = await Promise.all([
+        b.getMyDateInvitationAllowance(user.id).catch(() => null),
+        b.listMyMemberDateInvitations(user.id).catch(() => [] as MemberDateInvitation[]),
+      ]);
+      return { allowance, invitations };
+    },
+    [user?.id, tick],
+    { allowance: null, invitations: [] } as {
+      allowance: DateInvitationAllowance | null;
+      invitations: MemberDateInvitation[];
+    },
+  );
+
+  // Load real cafes only when reservation modal opens
+  const { data: cafes, loading: loadingCafes } = useAsync(
+    async (b): Promise<Cafe[]> => {
+      if (!reserveInvite) return [];
+      return b.listCafes();
+    },
+    [reserveInvite?.id],
+    [] as Cafe[],
+  );
+
+  const allowance = bundle.allowance;
+  const invitations = bundle.invitations;
+
+  // Debounce live search (250ms)
+  useEffect(() => {
+    const clean = searchInput.trim();
+    if (!clean) {
+      setDebouncedQuery("");
+      setSearchResults([]);
+      setSearching(false);
+      setSearchError(null);
+      return;
+    }
+    const t = window.setTimeout(() => setDebouncedQuery(clean), 250);
+    return () => window.clearTimeout(t);
+  }, [searchInput]);
+
+  // Execute live search ONLY when query is non-empty
+  useEffect(() => {
+    if (!user || !debouncedQuery) {
+      setSearchResults([]);
+      setSearching(false);
+      return;
+    }
+    const reqId = ++searchReqIdRef.current;
+    setSearching(true);
+    setSearchError(null);
+    db.searchMembersForDateInvitation(user.id, debouncedQuery, 20)
+      .then((rows) => {
+        if (reqId !== searchReqIdRef.current) return;
+        setSearchResults(rows);
+      })
+      .catch((e) => {
+        if (reqId !== searchReqIdRef.current) return;
+        setSearchError(e instanceof Error ? e.message : "Could not search members.");
+        setSearchResults([]);
+      })
+      .finally(() => {
+        if (reqId === searchReqIdRef.current) setSearching(false);
+      });
+  }, [db, user, debouncedQuery]);
+
+  // Scroll to highlighted invitation from notification deep-link
+  useEffect(() => {
+    if (!highlightInviteId || loading) return;
+    const match = invitations.find((i) => i.id === highlightInviteId);
+    if (!match) return;
+    const el = document.getElementById(`member-invite-${match.id}`);
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [highlightInviteId, loading, invitations]);
+
+  const pendingPairIds = useMemo(() => {
+    const s = new Set<string>();
+    for (const inv of invitations) {
+      if (inv.status === "pending") {
+        s.add(inv.senderId);
+        s.add(inv.recipientId);
+      }
+    }
+    return s;
+  }, [invitations]);
+
+  const receivedInvites = useMemo(
+    () => invitations.filter((i) => i.recipientId === user?.id),
+    [invitations, user?.id],
+  );
+  const sentInvites = useMemo(
+    () => invitations.filter((i) => i.senderId === user?.id),
+    [invitations, user?.id],
+  );
+
+  const filteredCafes = useMemo(() => {
+    const q = cafeSearch.trim().toLowerCase();
+    if (!q) return cafes;
+    return cafes.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.city.toLowerCase().includes(q) ||
+        c.address.toLowerCase().includes(q),
+    );
+  }, [cafes, cafeSearch]);
+
+  const myPublicCode = user
+    ? user.publicMemberCode || derivePublicMemberCode(user.id)
+    : "";
+
+  const openSendModal = useCallback(
+    (candidate: MemberSearchCandidate) => {
+      if (!allowance?.eligible) {
+        toast(
+          allowance?.reason === "SELECT_NOT_ELIGIBLE"
+            ? "Select members cannot send Date Invitations. Upgrade to Signature or Privé."
+            : "Upgrade to Signature (50/period) or Privé (unlimited) to send Date Invitations.",
+          "rose",
+        );
+        return;
+      }
+      if (!allowance.unlimited && (allowance.remainingCount ?? 0) <= 0) {
+        toast(
+          `You have used all ${SIGNATURE_MONTHLY_DATE_INVITATION_LIMIT} Signature Date Invitations for this billing period. Upgrade to Privé for unlimited invitations.`,
+          "rose",
+        );
+        return;
+      }
+      setInviteTarget(candidate);
+      setInviteNote("");
+    },
+    [allowance, toast],
+  );
+
+  const confirmSendInvite = async () => {
+    if (!user || !inviteTarget || sendingInvite) return;
+    setSendingInvite(true);
+    try {
+      await db.sendMemberDateInvitation(user.id, inviteTarget.id, inviteNote.trim() || null);
+      toast(`Date Invitation sent to ${inviteTarget.firstName}`, "gold");
+      setInviteTarget(null);
+      setInviteNote("");
+      refresh();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not send Date Invitation", "rose");
+    } finally {
+      setSendingInvite(false);
+    }
+  };
+
+  const handleRespond = async (inv: MemberDateInvitation, accept: boolean) => {
+    if (!user || busyId) return;
+    setBusyId(inv.id);
+    try {
+      await db.respondToMemberDateInvitation(inv.id, user.id, accept);
+      toast(
+        accept
+          ? `Accepted Date Invitation from ${inv.sender.firstName}. Choose Make a Reservation or Manage by Own.`
+          : `Declined Date Invitation from ${inv.sender.firstName}.`,
+        accept ? "gold" : "rose",
+      );
+      refresh();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not update invitation", "rose");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const openReservationModal = (inv: MemberDateInvitation) => {
+    setReserveInvite(inv);
+    setSelectedCafe(null);
+    setCafeSearch("");
+    setResDate(todayIsoDate());
+    setResTime("7:30 PM");
+    setResGuests(2);
+    setResNotes("");
+  };
+
+  const handleSubmitReservation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !reserveInvite || !selectedCafe || submittingRes) return;
+    if (!resDate) {
+      toast("Please choose a reservation date.", "rose");
+      return;
+    }
+    if (!resTime.trim()) {
+      toast("Please choose a preferred time.", "rose");
+      return;
+    }
+    setSubmittingRes(true);
+    try {
+      await db.submitDateInvitationReservation(
+        {
+          invitationId: reserveInvite.id,
+          cafeId: selectedCafe.id,
+          reservationDate: resDate,
+          preferredTime: resTime.trim(),
+          guestCount: resGuests,
+          specialRequests: resNotes.trim(),
+        },
+        user.id,
+      );
+      toast(
+        `Reservation request submitted for ${selectedCafe.name} (Pending review).`,
+        "gold",
+      );
+      setReserveInvite(null);
+      refresh();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not submit reservation request", "rose");
+    } finally {
+      setSubmittingRes(false);
+    }
+  };
+
+  const confirmManageByOwn = async () => {
+    if (!user || !manageOwnTarget || busyId) return;
+    setBusyId(manageOwnTarget.id);
+    try {
+      await db.chooseDateInvitationManageByOwn(manageOwnTarget.id, user.id);
+      toast("Saved: You and your date will manage this date independently.", "gold");
+      setManageOwnTarget(null);
+      refresh();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not record choice", "rose");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  if (!user) return null;
+
+  const canSend = Boolean(
+    allowance?.eligible && (allowance.unlimited || (allowance.remainingCount ?? 0) > 0),
+  );
+
+  const renderInvitationCard = (inv: MemberDateInvitation, direction: "received" | "sent") => {
+    const other = direction === "received" ? inv.sender : inv.recipient;
+    const isHighlighted = highlightInviteId === inv.id;
+    const isBusy = busyId === inv.id;
+
+    return (
+      <div
+        key={inv.id}
+        id={`member-invite-${inv.id}`}
+        className={`glass rounded-3xl p-4 sm:p-5 border transition-colors ${
+          isHighlighted
+            ? "border-champagne/60 ring-1 ring-champagne/40 bg-champagne/[0.04]"
+            : "border-white/10"
+        }`}
+      >
+        <div className="flex flex-wrap items-start gap-3 sm:gap-4">
+          <CandidateAvatar candidate={other} />
+          <div className="flex-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-display text-lg sm:text-xl text-ivory break-words">
+                {other.firstName}, {other.age}
+              </p>
+              <MembershipTierBadge plan={other.plan} size="xs" />
+              <Badge tone={INVITE_STATUS_TONE[inv.status]}>{inv.status}</Badge>
+            </div>
+            <p className="text-xs text-mist mt-0.5 break-words">
+              {other.city} · {other.publicMemberCode} ·{" "}
+              {direction === "received" ? "Invited you" : "You invited"} {timeAgo(inv.createdAt)}
+            </p>
+            {inv.message && (
+              <p className="text-sm text-ivory-dim/90 italic mt-2 bg-white/[0.03] border border-white/10 rounded-2xl px-3.5 py-2.5 break-words">
+                &ldquo;{inv.message}&rdquo;
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Pending incoming actions: Accept / Decline */}
+        {direction === "received" && inv.status === "pending" && (
+          <div className="mt-4 pt-4 border-t border-white/10 flex flex-col sm:flex-row gap-2.5">
+            <button
+              type="button"
+              onClick={() => handleRespond(inv, true)}
+              disabled={isBusy}
+              className="btn-gold rounded-full px-5 py-2.5 min-h-[44px] text-sm font-medium disabled:opacity-50 w-full sm:w-auto"
+            >
+              {isBusy ? "Updating…" : "Accept"}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleRespond(inv, false)}
+              disabled={isBusy}
+              className="btn-ghost rounded-full px-5 py-2.5 min-h-[44px] text-sm disabled:opacity-50 w-full sm:w-auto"
+            >
+              Decline
+            </button>
+          </div>
+        )}
+
+        {/* Accepted invitation — Post-acceptance choices */}
+        {inv.status === "accepted" && inv.arrangement === "undecided" && !inv.reservation && (
+          <div className="mt-4 pt-4 border-t border-white/10 space-y-3">
+            <p className="text-xs text-champagne uppercase tracking-[0.2em]">
+              Invitation accepted · Choose how you&apos;d like to plan
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => openReservationModal(inv)}
+                disabled={isBusy}
+                className="btn-gold rounded-full px-5 py-3 min-h-[44px] text-xs sm:text-sm font-semibold tracking-wide disabled:opacity-50"
+              >
+                MAKE A RESERVATION
+              </button>
+              <button
+                type="button"
+                onClick={() => setManageOwnTarget(inv)}
+                disabled={isBusy}
+                className="btn-ghost rounded-full px-5 py-3 min-h-[44px] text-xs sm:text-sm font-semibold tracking-wide disabled:opacity-50"
+              >
+                MANAGE BY OWN
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Accepted invitation — Manage by Own chosen */}
+        {inv.status === "accepted" && inv.arrangement === "manage_by_own" && (
+          <div className="mt-4 pt-4 border-t border-white/10">
+            <div className="rounded-2xl bg-white/[0.03] border border-champagne/20 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs uppercase tracking-[0.18em] text-champagne font-medium">
+                  Managed Independently
+                </p>
+                <p className="text-xs text-mist mt-0.5 leading-relaxed">
+                  You and {other.firstName} chose to arrange this date on your own. No café reservation request was submitted.
+                </p>
+              </div>
+              <Badge tone="muted">Manage by Own</Badge>
+            </div>
+          </div>
+        )}
+
+        {/* Accepted invitation — Café Reservation submitted */}
+        {inv.reservation && (
+          <div className="mt-4 pt-4 border-t border-white/10">
+            <div className="rounded-2xl bg-white/[0.03] border border-champagne/25 p-4 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs uppercase tracking-[0.18em] text-rosegold">
+                  Café Reservation Request
+                </p>
+                <Badge tone={RESERVATION_STATUS_TONE[inv.reservation.status]}>
+                  {RESERVATION_STATUS_LABEL[inv.reservation.status]}
+                </Badge>
+              </div>
+              <p className="font-display text-lg text-ivory">{inv.reservation.cafeName}</p>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs sm:text-sm text-ivory-dim">
+                <span>📅 {inv.reservation.reservationDate}</span>
+                <span>🕰 {inv.reservation.preferredTime}</span>
+                <span>
+                  👥 {inv.reservation.guestCount}{" "}
+                  {inv.reservation.guestCount === 1 ? "guest" : "guests"}
+                </span>
+              </div>
+              {inv.reservation.specialRequests && (
+                <p className="text-xs text-mist break-words">
+                  Special requests: {inv.reservation.specialRequests}
+                </p>
+              )}
+              {inv.reservation.status === "pending" && (
+                <p className="text-xs text-champagne/85">
+                  Your reservation request is pending review by the Datevra team. You&apos;ll be notified as soon as its status updates.
+                </p>
+              )}
+              {inv.reservation.adminNote && (
+                <p className="text-xs text-ivory-dim bg-white/[0.03] border border-white/10 rounded-xl px-3 py-2 break-words">
+                  Datevra note: {inv.reservation.adminNote}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <section className="mb-12 space-y-6">
+      {/* Header + Allowance Banner */}
+      <div className="glass-strong rounded-[2rem] p-5 sm:p-7 border border-champagne/20 relative overflow-hidden">
+        <div className="pointer-events-none absolute -top-20 -right-16 h-56 w-56 rounded-full bg-champagne/10 blur-[90px]" />
+
+        <div className="relative flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-[0.7rem] uppercase tracking-[0.28em] text-rosegold">
+              Member Date Invitations
+            </p>
+            <h2 className="font-display text-2xl sm:text-3xl text-ivory mt-1">
+              Invite someone out
+            </h2>
+            <p className="text-xs sm:text-sm text-mist mt-1 leading-relaxed max-w-xl">
+              Search a Datevra member by name or public member code to send a personal Date Invitation.
+            </p>
+          </div>
+          {myPublicCode && (
+            <div className="shrink-0 self-start rounded-2xl bg-white/[0.04] border border-white/10 px-3.5 py-2 text-xs">
+              <span className="text-mist">Your code: </span>
+              <span className="font-mono text-champagne font-medium">{myPublicCode}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Allowance status strip */}
+        {!loading && allowance && (
+          <div className="relative mt-5 rounded-2xl bg-white/[0.03] border border-white/10 p-4">
+            {allowance.unlimited ? (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone="gold">Privé · Unlimited</Badge>
+                    <span className="text-sm text-ivory font-medium">
+                      Unlimited Date Invitations
+                    </span>
+                  </div>
+                  <p className="text-xs text-mist mt-1">
+                    {allowance.usedCount} sent in your current billing period
+                    {allowance.billingPeriodEnd ? ` · renews ${fmtDate(allowance.billingPeriodEnd)}` : ""}.
+                  </p>
+                </div>
+              </div>
+            ) : allowance.eligible && allowance.quotaLimit !== null ? (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone="gold">Signature</Badge>
+                    <span className="text-sm text-ivory font-medium">
+                      {allowance.remainingCount ?? 0} of {allowance.quotaLimit} invitations remaining
+                    </span>
+                  </div>
+                  {allowance.billingPeriodEnd && (
+                    <span className="text-xs text-mist">
+                      Resets {fmtDate(allowance.billingPeriodEnd)}
+                    </span>
+                  )}
+                </div>
+                <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-rosegold to-champagne transition-all"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round((allowance.usedCount / Math.max(1, allowance.quotaLimit)) * 100),
+                      )}%`,
+                    }}
+                  />
+                </div>
+                {(allowance.remainingCount ?? 0) === 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <p className="text-xs text-rosegold">
+                      You&apos;ve reached your 50-invitation Signature limit for this billing period.
+                    </p>
+                    <Link
+                      to="/membership"
+                      className="text-xs text-champagne hover:underline font-medium"
+                    >
+                      Upgrade to Privé for unlimited →
+                    </Link>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm text-ivory font-medium">
+                    {allowance.reason === "SELECT_NOT_ELIGIBLE"
+                      ? "Select members cannot send Date Invitations"
+                      : "Signature or Privé membership required to send Date Invitations"}
+                  </p>
+                  <p className="text-xs text-mist mt-0.5 leading-relaxed">
+                    Upgrade to Signature (up to 50 invitations per billing period) or Privé (unlimited). You can still receive and respond to invitations from other members.
+                  </p>
+                </div>
+                <Link
+                  to="/membership"
+                  className="btn-gold rounded-full px-5 py-2.5 min-h-[44px] inline-flex items-center justify-center text-xs sm:text-sm font-medium shrink-0"
+                >
+                  Upgrade membership
+                </Link>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Instagram-style live search bar */}
+        <div className="relative mt-5">
+          <label htmlFor="date-invite-member-search" className="sr-only">
+            Search Datevra members by name or member code
+          </label>
+          <div className="relative flex items-center">
+            <span
+              aria-hidden
+              className="pointer-events-none absolute left-4 text-mist text-sm"
+            >
+              ⌕
+            </span>
+            <input
+              id="date-invite-member-search"
+              type="search"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Search by display name or member code digits…"
+              autoComplete="off"
+              className={`${inputCls} pl-10 pr-10 min-h-[46px]`}
+            />
+            {searchInput && (
+              <button
+                type="button"
+                onClick={() => setSearchInput("")}
+                aria-label="Clear search"
+                className="absolute right-3 h-7 w-7 rounded-full text-mist hover:text-ivory hover:bg-white/10 flex items-center justify-center text-xs"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+
+          {/* Search results: STRICTLY hidden when search bar is empty */}
+          {searchInput.trim().length === 0 ? (
+            <p className="text-xs text-mist/75 mt-2.5">
+              Start typing a member&apos;s name or code digits to find them. No profiles are shown until you search.
+            </p>
+          ) : (
+            <div className="mt-3 rounded-2xl bg-obsidian/70 border border-white/10 divide-y divide-white/5 overflow-hidden">
+              {searching ? (
+                <div className="p-4 space-y-2.5">
+                  <Skeleton className="h-12" />
+                  <Skeleton className="h-12" />
+                </div>
+              ) : searchError ? (
+                <p className="p-4 text-xs text-rosegold">{searchError}</p>
+              ) : searchResults.length === 0 ? (
+                <div className="p-5 text-center">
+                  <p className="text-sm text-ivory">No matching members found</p>
+                  <p className="text-xs text-mist mt-1">
+                    Try another spelling or search by the digits in their public Datevra code.
+                  </p>
+                </div>
+              ) : (
+                searchResults.map((candidate) => {
+                  const hasPending = pendingPairIds.has(candidate.id);
+                  return (
+                    <div
+                      key={candidate.id}
+                      className="flex flex-wrap sm:flex-nowrap items-center gap-3 px-3.5 py-3 hover:bg-white/[0.03] transition-colors"
+                    >
+                      <CandidateAvatar candidate={candidate} />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-sm font-medium text-ivory truncate">
+                            {candidate.firstName}
+                          </span>
+                          {candidate.verified && (
+                            <span
+                              title="Verified member"
+                              className="text-[0.68rem] text-champagne"
+                              aria-label="Verified"
+                            >
+                              ✦
+                            </span>
+                          )}
+                          <MembershipTierBadge plan={candidate.plan} size="xs" />
+                        </div>
+                        <p className="text-xs text-mist truncate">
+                          {candidate.age} · {candidate.city} · {candidate.publicMemberCode}
+                        </p>
+                      </div>
+                      <div className="w-full sm:w-auto flex justify-end shrink-0">
+                        {hasPending ? (
+                          <Badge tone="gold">Pending</Badge>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openSendModal(candidate)}
+                            className={`rounded-full px-4 py-2 min-h-[38px] text-xs font-medium transition-all w-full sm:w-auto ${
+                              canSend
+                                ? "btn-gold"
+                                : "btn-ghost text-mist hover:text-ivory"
+                            }`}
+                          >
+                            Send Date Invitation
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {loadError && (
+        <p className="text-xs text-rosegold">
+          Couldn&apos;t load member Date Invitations: {loadError}
+        </p>
+      )}
+
+      {/* Received & Sent Member Date Invitations */}
+      {!loading && (receivedInvites.length > 0 || sentInvites.length > 0) && (
+        <div className="space-y-6">
+          {receivedInvites.length > 0 && (
+            <div>
+              <h3 className="font-display text-xl text-ivory mb-3">
+                Received Date Invitations ({receivedInvites.length})
+              </h3>
+              <div className="space-y-3">
+                {receivedInvites.map((inv) => renderInvitationCard(inv, "received"))}
+              </div>
+            </div>
+          )}
+
+          {sentInvites.length > 0 && (
+            <div>
+              <h3 className="font-display text-xl text-ivory mb-3">
+                Sent Date Invitations ({sentInvites.length})
+              </h3>
+              <div className="space-y-3">
+                {sentInvites.map((inv) => renderInvitationCard(inv, "sent"))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Modal: Send Date Invitation */}
+      <Modal
+        open={!!inviteTarget}
+        onClose={() => !sendingInvite && setInviteTarget(null)}
+        title={inviteTarget ? `Invite ${inviteTarget.firstName} on a Date` : ""}
+      >
+        {inviteTarget && (
+          <div className="space-y-4">
+            <div className="flex items-center gap-3 rounded-2xl bg-white/[0.03] border border-white/10 p-3.5">
+              <CandidateAvatar candidate={inviteTarget} />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <p className="text-sm font-medium text-ivory">
+                    {inviteTarget.firstName}, {inviteTarget.age}
+                  </p>
+                  <MembershipTierBadge plan={inviteTarget.plan} size="xs" />
+                </div>
+                <p className="text-xs text-mist">
+                  {inviteTarget.city} · {inviteTarget.publicMemberCode}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs uppercase tracking-[0.18em] text-mist mb-1.5">
+                Personal note (optional)
+              </label>
+              <textarea
+                rows={3}
+                maxLength={500}
+                value={inviteNote}
+                onChange={(e) => setInviteNote(e.target.value)}
+                placeholder={`Say something warm to ${inviteTarget.firstName}…`}
+                className={`${inputCls} resize-none`}
+              />
+              <p className="text-[0.7rem] text-mist/70 mt-1 text-right">
+                {inviteNote.length}/500
+              </p>
+            </div>
+
+            {allowance && !allowance.unlimited && allowance.quotaLimit !== null && (
+              <p className="text-xs text-champagne/90">
+                Sending this invitation uses 1 of your {allowance.remainingCount ?? 0} remaining Signature invitations this billing period.
+              </p>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setInviteTarget(null)}
+                disabled={sendingInvite}
+                className="btn-ghost rounded-full px-5 py-2.5 min-h-[44px] text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmSendInvite}
+                disabled={sendingInvite}
+                className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm font-medium disabled:opacity-50"
+              >
+                {sendingInvite ? "Sending…" : "Send Date Invitation"}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Modal: Make a Reservation (Real Cafés) */}
+      <Modal
+        open={!!reserveInvite}
+        onClose={() => !submittingRes && setReserveInvite(null)}
+        title="Make a Café Reservation"
+      >
+        {reserveInvite && (
+          <div className="space-y-4">
+            <p className="text-xs text-mist leading-relaxed">
+              Choose a real Datevra partner café for your date with{" "}
+              <span className="text-ivory font-medium">
+                {reserveInvite.senderId === user.id
+                  ? reserveInvite.recipient.firstName
+                  : reserveInvite.sender.firstName}
+              </span>
+              . Your request will be saved as <span className="text-champagne">Pending review</span> until confirmed by our team.
+            </p>
+
+            {!selectedCafe ? (
+              <div className="space-y-3">
+                <input
+                  type="search"
+                  value={cafeSearch}
+                  onChange={(e) => setCafeSearch(e.target.value)}
+                  placeholder="Filter cafés by name or city…"
+                  className={inputCls}
+                />
+                {loadingCafes ? (
+                  <div className="space-y-2.5">
+                    <Skeleton className="h-20" />
+                    <Skeleton className="h-20" />
+                  </div>
+                ) : filteredCafes.length === 0 ? (
+                  <p className="text-sm text-mist py-6 text-center">
+                    No cafés match your filter right now.
+                  </p>
+                ) : (
+                  <div className="max-h-72 overflow-y-auto space-y-2.5 pr-1">
+                    {filteredCafes.map((cafe) => (
+                      <button
+                        key={cafe.id}
+                        type="button"
+                        onClick={() => setSelectedCafe(cafe)}
+                        className="w-full text-left rounded-2xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/10 hover:border-champagne/40 p-3 flex items-center gap-3 transition-colors"
+                      >
+                        {cafe.image ? (
+                          <img
+                            src={cafe.image}
+                            alt={cafe.name}
+                            className="h-14 w-14 rounded-xl object-cover shrink-0 border border-white/10"
+                          />
+                        ) : (
+                          <div className="h-14 w-14 rounded-xl bg-burgundy/40 border border-rosegold/30 flex items-center justify-center text-champagne shrink-0">
+                            ☕
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-medium text-ivory truncate">{cafe.name}</p>
+                          <p className="text-xs text-mist truncate">
+                            {cafe.city} · {cafe.priceRange}
+                            {cafe.openingHours ? ` · ${cafe.openingHours}` : ""}
+                          </p>
+                          <p className="text-[0.72rem] text-ivory-dim/75 truncate mt-0.5">
+                            {cafe.address}
+                          </p>
+                        </div>
+                        <span className="text-xs text-champagne shrink-0">Select →</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <form onSubmit={handleSubmitReservation} className="space-y-4">
+                <div className="rounded-2xl bg-white/[0.04] border border-champagne/25 p-3.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs uppercase tracking-[0.18em] text-rosegold">
+                      Selected Café
+                    </p>
+                    <p className="text-sm font-medium text-ivory truncate mt-0.5">
+                      {selectedCafe.name}
+                    </p>
+                    <p className="text-xs text-mist truncate">
+                      {selectedCafe.city} · {selectedCafe.address}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCafe(null)}
+                    disabled={submittingRes}
+                    className="btn-ghost rounded-full px-3.5 py-1.5 text-xs shrink-0"
+                  >
+                    Change
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="res-date"
+                      className="block text-xs uppercase tracking-[0.18em] text-mist mb-1.5"
+                    >
+                      Date
+                    </label>
+                    <input
+                      id="res-date"
+                      type="date"
+                      required
+                      min={todayIsoDate()}
+                      value={resDate}
+                      onChange={(e) => setResDate(e.target.value)}
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="res-guests"
+                      className="block text-xs uppercase tracking-[0.18em] text-mist mb-1.5"
+                    >
+                      Number of guests
+                    </label>
+                    <input
+                      id="res-guests"
+                      type="number"
+                      required
+                      min={1}
+                      max={10}
+                      value={resGuests}
+                      onChange={(e) =>
+                        setResGuests(Math.max(1, Math.min(10, Number(e.target.value) || 2)))
+                      }
+                      className={inputCls}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="res-time"
+                    className="block text-xs uppercase tracking-[0.18em] text-mist mb-1.5"
+                  >
+                    Preferred time
+                  </label>
+                  <select
+                    id="res-time"
+                    value={resTime}
+                    onChange={(e) => setResTime(e.target.value)}
+                    className={inputCls}
+                  >
+                    {PREFERRED_TIME_SLOTS.map((slot) => (
+                      <option key={slot} value={slot}>
+                        {slot}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="res-notes"
+                    className="block text-xs uppercase tracking-[0.18em] text-mist mb-1.5"
+                  >
+                    Special requests / notes (optional)
+                  </label>
+                  <textarea
+                    id="res-notes"
+                    rows={3}
+                    maxLength={1000}
+                    value={resNotes}
+                    onChange={(e) => setResNotes(e.target.value)}
+                    placeholder="Window table, dietary preferences, quiet corner…"
+                    className={`${inputCls} resize-none`}
+                  />
+                </div>
+
+                <div className="flex flex-wrap justify-end gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setReserveInvite(null)}
+                    disabled={submittingRes}
+                    className="btn-ghost rounded-full px-5 py-2.5 min-h-[44px] text-sm"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submittingRes}
+                    className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm font-medium disabled:opacity-50"
+                  >
+                    {submittingRes ? "Submitting…" : "Submit Reservation Request"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      {/* Modal: Manage by Own confirmation */}
+      <Modal
+        open={!!manageOwnTarget}
+        onClose={() => !busyId && setManageOwnTarget(null)}
+        title="Manage Date Independently"
+      >
+        {manageOwnTarget && (
+          <div className="space-y-4">
+            <p className="text-sm text-ivory-dim leading-relaxed">
+              Confirm that you and{" "}
+              <span className="text-ivory font-medium">
+                {manageOwnTarget.senderId === user.id
+                  ? manageOwnTarget.recipient.firstName
+                  : manageOwnTarget.sender.firstName}
+              </span>{" "}
+              will plan this date on your own. No café reservation request will be submitted, and the other participant will be notified.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setManageOwnTarget(null)}
+                disabled={busyId === manageOwnTarget.id}
+                className="btn-ghost rounded-full px-5 py-2.5 min-h-[44px] text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmManageByOwn}
+                disabled={busyId === manageOwnTarget.id}
+                className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm font-medium disabled:opacity-50"
+              >
+                {busyId === manageOwnTarget.id ? "Saving…" : "Confirm Manage by Own"}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </section>
+  );
+}

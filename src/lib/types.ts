@@ -11,6 +11,7 @@ export interface MembershipPlan {
   name: string;
   price: number; // INR
   tagline: string;
+  description: string;
   features: string[];
   priority: number; // matchmaking priority weight
   badge: string;
@@ -46,6 +47,7 @@ export interface UserProfile {
   profileComplete: number; // 0-100
   plan: PlanId | null;
   planExpiresAt: string | null;
+  publicMemberCode?: string;
   isAdmin?: boolean;
   createdAt: string;
 }
@@ -629,3 +631,106 @@ export interface VoucherOtpChallengeResponse {
   /** Demo-mode only helper when running offline without an external OTP provider. Never set in Supabase mode. */
   demoHint?: string;
 }
+
+/* ---------------- Member-to-Member Date Invitations & Café Reservations ---------------- */
+
+export type MemberDateInvitationStatus =
+  | "pending"
+  | "accepted"
+  | "declined"
+  | "cancelled"
+  | "expired";
+
+export type MemberDateInvitationArrangement =
+  | "undecided"
+  | "reservation_requested"
+  | "manage_by_own";
+
+export type DateInvitationReservationStatus =
+  | "pending"
+  | "approved"
+  | "confirmed"
+  | "rejected"
+  | "cancelled";
+
+/** Strictly safe public profile fields exposed in Date Invitation member search and invitation cards. Never includes email, phone, or private metadata. */
+export interface MemberSearchCandidate {
+  id: string;
+  firstName: string;
+  age: number;
+  city: string;
+  photo: string;
+  verified: boolean;
+  plan: PlanId | null;
+  publicMemberCode: string;
+}
+
+export interface DateInvitationAllowance {
+  planId: PlanId | null;
+  eligible: boolean;
+  reason: "MEMBERSHIP_REQUIRED" | "SELECT_NOT_ELIGIBLE" | null;
+  /** 0 for Free/Select, 50 for Signature, null for Privé (unlimited). */
+  quotaLimit: number | null;
+  usedCount: number;
+  /** null for Privé (unlimited). */
+  remainingCount: number | null;
+  unlimited: boolean;
+  subscriptionId: string | null;
+  billingPeriodStart: string | null;
+  billingPeriodEnd: string | null;
+}
+
+export interface DateInvitationReservation {
+  id: string;
+  invitationId: string;
+  senderId: string;
+  recipientId: string;
+  requestedByUserId: string;
+  senderName?: string | null;
+  recipientName?: string | null;
+  requestedByName?: string | null;
+  cafeId: string;
+  cafeName: string;
+  cafeCity?: string | null;
+  reservationDate: string; // YYYY-MM-DD
+  preferredTime: string;
+  guestCount: number;
+  specialRequests: string;
+  status: DateInvitationReservationStatus;
+  adminNote: string;
+  reviewedByAdminId: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MemberDateInvitation {
+  id: string;
+  senderId: string;
+  recipientId: string;
+  status: MemberDateInvitationStatus;
+  arrangement: MemberDateInvitationArrangement;
+  subscriptionId: string;
+  planId: "plus" | "elite";
+  billingPeriodStart: string;
+  billingPeriodEnd: string;
+  message: string | null;
+  respondedAt: string | null;
+  arrangementSelectedBy: string | null;
+  arrangementSelectedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  sender: MemberSearchCandidate;
+  recipient: MemberSearchCandidate;
+  reservation: DateInvitationReservation | null;
+}
+
+export interface SubmitDateInvitationReservationInput {
+  invitationId: string;
+  cafeId: string;
+  reservationDate: string;
+  preferredTime: string;
+  guestCount: number;
+  specialRequests?: string;
+}
+

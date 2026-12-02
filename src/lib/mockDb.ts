@@ -14,7 +14,10 @@ import type {
   DateApplication,
   DateBooking,
   DateInvitation,
+  DateInvitationAllowance,
   DateInvitationRecipient,
+  DateInvitationReservation,
+  DateInvitationReservationStatus,
   DateOfferEvent,
   InvestorRecord,
   Like,
@@ -22,6 +25,8 @@ import type {
   Match,
   MatchPreferences,
   MatchProposal,
+  MemberDateInvitation,
+  MemberSearchCandidate,
   Message,
   Payment,
   PlanId,
@@ -31,6 +36,7 @@ import type {
   RedeemMembershipPassResult,
   Report,
   SendLikeResult,
+  SubmitDateInvitationReservationInput,
   Subscription,
   UserProfile,
   UserVoucher,
@@ -42,6 +48,13 @@ import type {
 import { DEMO_PROFILES, SEED_CAFES, SEED_EXPERIENCES } from "../data/seed";
 import { sanitizeRealLocation } from "../data/worldLocations";
 import { isExpiryActive, isValidPlanId, resolveActivePlanId } from "./membershipTier";
+import {
+  buildDateInvitationAllowance,
+  computeBillingPeriodWindow,
+  derivePublicMemberCode,
+  selectActiveAuthoritativeSubscription,
+  SIGNATURE_MONTHLY_DATE_INVITATION_LIMIT,
+} from "./subscriptionPlans";
 import {
   computeCompatibility,
   evaluateMatchEligibility,
@@ -114,6 +127,8 @@ interface DbShape {
   manualDateOffers: ManualDateOffer[];
   dateOfferEvents: DateOfferEvent[];
   dateInvitations: DateInvitation[];
+  memberDateInvitations: Array<Omit<MemberDateInvitation, "sender" | "recipient" | "reservation">>;
+  dateInvitationReservations: DateInvitationReservation[];
   voucherSettings: VoucherSettings;
   userVouchers: UserVoucher[];
   voucherOtpChallenges: Array<VoucherOtpStatusRecord & { otpCode: string }>;
@@ -386,6 +401,8 @@ function seed(): DbShape {
     },
     userVouchers: [],
     voucherOtpChallenges: [],
+    memberDateInvitations: [],
+    dateInvitationReservations: [],
     payments: [
       {
         id: "pay-seed-aarav",
@@ -403,7 +420,7 @@ function seed(): DbShape {
         id: "pay-seed-meera",
         userId: "u-meera",
         kind: "membership",
-        amount: 1499,
+        amount: 1199,
         planId: "elite",
         status: "verified",
         razorpayOrderId: "ord_seed_meera",
@@ -553,6 +570,13 @@ function load(): DbShape {
         if (!Array.isArray(parsed.manualDateOffers)) parsed.manualDateOffers = [];
         if (!Array.isArray(parsed.dateOfferEvents)) parsed.dateOfferEvents = [];
         if (!Array.isArray(parsed.dateInvitations)) parsed.dateInvitations = [];
+        if (!Array.isArray(parsed.memberDateInvitations)) parsed.memberDateInvitations = [];
+        if (!Array.isArray(parsed.dateInvitationReservations)) parsed.dateInvitationReservations = [];
+        for (const u of parsed.users) {
+          if (!u.publicMemberCode) {
+            u.publicMemberCode = derivePublicMemberCode(u.id);
+          }
+        }
         if (!parsed.voucherSettings) {
           parsed.voucherSettings = {
             enabled: false,
@@ -3922,3 +3946,618 @@ export function listVoucherOtpStatus(): VoucherOtpStatusRecord[] {
   // Never expose otpCode in admin status listing
   return load().voucherOtpChallenges.map(({ otpCode: _redacted, ...safe }) => safe);
 }
+
+/* =====================================================================
+ * Member-to-Member Date Invitations & Café Reservation Requests
+ * (Full behavioral & security parity with Migration 038 SQL RPCs)
+ * ===================================================================== */
+
+function toSafeCandidate(db: DbShape, user: UserProfile): MemberSearchCandidate {
+  const activeSub = selectActiveAuthoritativeSubscription(
+    db.subscriptions.filter((s) => s.userId === user.id),
+  );
+  const activePlan =
+    activeSub?.planId ??
+    resolveActivePlanId({
+      plan: user.plan,
+      planExpiresAt: user.planExpiresAt,
+    });
+  return {
+    id: user.id,
+    firstName: user.firstName,
+    age: user.age,
+    city: user.city,
+    photo: user.photos[0] ?? "",
+    verified: user.verified,
+    plan: activePlan,
+    publicMemberCode: user.publicMemberCode || derivePublicMemberCode(user.id),
+  };
+}
+
+function hydrateMemberInvitation(
+  db: DbShape,
+  raw: Omit<MemberDateInvitation, "sender" | "recipient" | "reservation">,
+): MemberDateInvitation {
+  const senderUser = db.users.find((u) => u.id === raw.senderId);
+  const recipientUser = db.users.find((u) => u.id === raw.recipientId);
+  const fallbackCandidate = (id: string): MemberSearchCandidate => ({
+    id,
+    firstName: "Member",
+    age: 25,
+    city: "Mumbai",
+    photo: "",
+    verified: false,
+    plan: null,
+    publicMemberCode: derivePublicMemberCode(id),
+  });
+  const reservation =
+    db.dateInvitationReservations.find((r) => r.invitationId === raw.id) ?? null;
+
+  return {
+    ...raw,
+    sender: senderUser ? toSafeCandidate(db, senderUser) : fallbackCandidate(raw.senderId),
+    recipient: recipientUser ? toSafeCandidate(db, recipientUser) : fallbackCandidate(raw.recipientId),
+    reservation: reservation ? { ...reservation } : null,
+  };
+}
+
+export function searchMembersForDateInvitation(
+  callerId: string,
+  query: string,
+  limit = 20,
+): MemberSearchCandidate[] {
+  if (!callerId?.trim()) {
+    throw new Error("NOT_AUTHENTICATED: Sign in to search members.");
+  }
+  const clean = (query ?? "").trim();
+  // Strictly return ZERO members when search input is empty
+  if (clean.length === 0) return [];
+
+  const db = load();
+  const qLower = clean.toLowerCase();
+  const qDigits = clean.replace(/[^0-9]/g, "");
+  const safeLimit = Math.max(1, Math.min(limit || 20, 30));
+
+  const matches = db.users
+    .filter((u) => {
+      if (u.id === callerId || u.isAdmin) return false;
+      if (isPairBlockedInDb(db, callerId, u.id)) return false;
+
+      const code = (u.publicMemberCode || derivePublicMemberCode(u.id)).toLowerCase();
+      const codeDigits = code.replace(/[^0-9]/g, "");
+      const nameMatch = u.firstName.toLowerCase().includes(qLower);
+      const codeMatch = code.includes(qLower);
+      const digitsMatch = qDigits.length >= 2 && codeDigits.includes(qDigits);
+      return nameMatch || codeMatch || digitsMatch;
+    })
+    .sort((a, b) => {
+      const aPrefix = a.firstName.toLowerCase().startsWith(qLower) ? 0 : 1;
+      const bPrefix = b.firstName.toLowerCase().startsWith(qLower) ? 0 : 1;
+      if (aPrefix !== bPrefix) return aPrefix - bPrefix;
+      if (a.verified !== b.verified) return a.verified ? -1 : 1;
+      return a.firstName.localeCompare(b.firstName);
+    })
+    .slice(0, safeLimit);
+
+  return matches.map((u) => toSafeCandidate(db, u));
+}
+
+export function getMyDateInvitationAllowance(
+  userId: string,
+  nowMs: number = Date.now(),
+): DateInvitationAllowance {
+  if (!userId?.trim()) {
+    throw new Error("NOT_AUTHENTICATED: Sign in required.");
+  }
+  const db = load();
+  const activeSub = selectActiveAuthoritativeSubscription(
+    db.subscriptions.filter((s) => s.userId === userId),
+    nowMs,
+  );
+  if (!activeSub || activeSub.planId === "connect") {
+    return buildDateInvitationAllowance(activeSub, 0, nowMs);
+  }
+  const { periodStart, periodEnd } = computeBillingPeriodWindow(
+    activeSub.startedAt,
+    activeSub.expiresAt,
+    nowMs,
+  );
+  const used = db.memberDateInvitations.filter(
+    (inv) =>
+      inv.senderId === userId &&
+      inv.subscriptionId === activeSub.id &&
+      inv.billingPeriodStart === periodStart &&
+      inv.billingPeriodEnd === periodEnd,
+  ).length;
+
+  return buildDateInvitationAllowance(activeSub, used, nowMs);
+}
+
+export function sendMemberDateInvitation(
+  senderId: string,
+  recipientId: string,
+  message?: string | null,
+  nowMs: number = Date.now(),
+): MemberDateInvitation {
+  if (!senderId?.trim()) {
+    throw new Error("NOT_AUTHENTICATED: Sign in to send a Date Invitation.");
+  }
+  if (!recipientId?.trim()) {
+    throw new Error("INVALID_RECIPIENT: Select a member to invite.");
+  }
+  if (senderId === recipientId) {
+    throw new Error("SELF_INVITATION_NOT_ALLOWED: You cannot send a Date Invitation to yourself.");
+  }
+
+  const db = load();
+  const sender = db.users.find((u) => u.id === senderId);
+  if (!sender) {
+    throw new Error("PROFILE_NOT_FOUND: Sender profile does not exist.");
+  }
+
+  // Strictly derive eligibility from authoritative non-expired, non-cancelled subscription record
+  const activeSub = selectActiveAuthoritativeSubscription(
+    db.subscriptions.filter((s) => s.userId === senderId),
+    nowMs,
+  );
+  if (!activeSub) {
+    throw new Error(
+      "MEMBERSHIP_REQUIRED: Date Invitations require an active Signature or Privé membership.",
+    );
+  }
+  if (activeSub.planId === "connect") {
+    throw new Error(
+      "SELECT_NOT_ELIGIBLE: Select members cannot send Date Invitations. Upgrade to Signature (50/period) or Privé (unlimited).",
+    );
+  }
+  if (activeSub.planId !== "plus" && activeSub.planId !== "elite") {
+    throw new Error("MEMBERSHIP_REQUIRED: Active Signature or Privé membership required.");
+  }
+
+  const recipient = db.users.find((u) => u.id === recipientId);
+  if (!recipient || recipient.isAdmin) {
+    throw new Error("RECIPIENT_NOT_FOUND: Member is not available for Date Invitations.");
+  }
+
+  if (isPairBlockedInDb(db, senderId, recipientId)) {
+    throw new Error("USER_BLOCKED: Cannot send a Date Invitation to this member.");
+  }
+
+  // Prevent duplicate pending invitation between the same pair
+  const hasDuplicatePending = db.memberDateInvitations.some(
+    (inv) =>
+      inv.status === "pending" &&
+      ((inv.senderId === senderId && inv.recipientId === recipientId) ||
+        (inv.senderId === recipientId && inv.recipientId === senderId)),
+  );
+  if (hasDuplicatePending) {
+    throw new Error(
+      "DUPLICATE_PENDING_INVITATION: A pending Date Invitation already exists between you and this member.",
+    );
+  }
+
+  const { periodStart, periodEnd } = computeBillingPeriodWindow(
+    activeSub.startedAt,
+    activeSub.expiresAt,
+    nowMs,
+  );
+
+  // Enforce Signature 50-per-billing-period cap
+  if (activeSub.planId === "plus") {
+    const used = db.memberDateInvitations.filter(
+      (inv) =>
+        inv.senderId === senderId &&
+        inv.subscriptionId === activeSub.id &&
+        inv.billingPeriodStart === periodStart &&
+        inv.billingPeriodEnd === periodEnd,
+    ).length;
+    if (used >= SIGNATURE_MONTHLY_DATE_INVITATION_LIMIT) {
+      throw new Error(
+        `INVITATION_QUOTA_EXCEEDED: You have used all ${SIGNATURE_MONTHLY_DATE_INVITATION_LIMIT} Date Invitations for this Signature billing period. Upgrade to Privé for unlimited invitations.`,
+      );
+    }
+  }
+
+  const cleanMsg = message?.trim() || null;
+  if (cleanMsg && cleanMsg.length > 500) {
+    throw new Error("MESSAGE_TOO_LONG: Invitation note must be 500 characters or fewer.");
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  const inv: Omit<MemberDateInvitation, "sender" | "recipient" | "reservation"> = {
+    id: uid("mdinv"),
+    senderId,
+    recipientId,
+    status: "pending",
+    arrangement: "undecided",
+    subscriptionId: activeSub.id,
+    planId: activeSub.planId,
+    billingPeriodStart: periodStart,
+    billingPeriodEnd: periodEnd,
+    message: cleanMsg,
+    respondedAt: null,
+    arrangementSelectedBy: null,
+    arrangementSelectedAt: null,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  db.memberDateInvitations.unshift(inv);
+  db.notifications.unshift({
+    id: uid("n"),
+    userId: recipientId,
+    kind: "date_invitation",
+    title: `New Date Invitation from ${sender.firstName}`,
+    body: `${sender.firstName} sent you a Date Invitation. Open Dates & invitations to accept or decline.`,
+    link: `/bookings?memberInvite=${inv.id}`,
+    read: false,
+    createdAt: nowIso,
+  });
+
+  save(db);
+  emit("member_invitations");
+  emit("notifications");
+  return hydrateMemberInvitation(db, inv);
+}
+
+export function listMyMemberDateInvitations(userId: string): MemberDateInvitation[] {
+  if (!userId?.trim()) return [];
+  const db = load();
+  return db.memberDateInvitations
+    .filter((inv) => inv.senderId === userId || inv.recipientId === userId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((inv) => hydrateMemberInvitation(db, inv));
+}
+
+export function respondToMemberDateInvitation(
+  invitationId: string,
+  userId: string,
+  accept: boolean,
+): MemberDateInvitation {
+  if (!userId?.trim()) {
+    throw new Error("NOT_AUTHENTICATED: Sign in to respond.");
+  }
+  const db = load();
+  const inv = db.memberDateInvitations.find((x) => x.id === invitationId);
+  if (!inv) {
+    throw new Error("INVITATION_NOT_FOUND: Date Invitation not found.");
+  }
+  if (inv.recipientId !== userId) {
+    throw new Error(
+      "PERMISSION_DENIED: Only the invited member can respond to this Date Invitation.",
+    );
+  }
+  if (inv.status !== "pending") {
+    throw new Error(`ALREADY_RESPONDED: This Date Invitation has already been ${inv.status}.`);
+  }
+  if (accept && isPairBlockedInDb(db, inv.senderId, inv.recipientId)) {
+    throw new Error("USER_BLOCKED: Cannot accept an invitation from a blocked member.");
+  }
+
+  const recipient = db.users.find((u) => u.id === userId);
+  const recipientName = recipient?.firstName ?? "A member";
+  const nowIso = new Date().toISOString();
+
+  inv.status = accept ? "accepted" : "declined";
+  inv.respondedAt = nowIso;
+  inv.updatedAt = nowIso;
+
+  db.notifications.unshift({
+    id: uid("n"),
+    userId: inv.senderId,
+    kind: "date_invitation",
+    title: accept
+      ? `${recipientName} accepted your Date Invitation`
+      : `${recipientName} declined your Date Invitation`,
+    body: accept
+      ? "Choose Make a Reservation at a Datevra café or Manage by Own to plan your date."
+      : `${recipientName} respectfully declined your Date Invitation.`,
+    link: `/bookings?memberInvite=${inv.id}`,
+    read: false,
+    createdAt: nowIso,
+  });
+
+  save(db);
+  emit("member_invitations");
+  emit("notifications");
+  return hydrateMemberInvitation(db, inv);
+}
+
+export function chooseDateInvitationManageByOwn(
+  invitationId: string,
+  userId: string,
+): MemberDateInvitation {
+  if (!userId?.trim()) {
+    throw new Error("NOT_AUTHENTICATED: Sign in required.");
+  }
+  const db = load();
+  const inv = db.memberDateInvitations.find((x) => x.id === invitationId);
+  if (!inv) {
+    throw new Error("INVITATION_NOT_FOUND: Date Invitation not found.");
+  }
+  if (inv.senderId !== userId && inv.recipientId !== userId) {
+    throw new Error(
+      "PERMISSION_DENIED: Only participants of this invitation can update its arrangement.",
+    );
+  }
+  if (inv.status !== "accepted") {
+    throw new Error("INVITATION_NOT_ACCEPTED: Only accepted Date Invitations can be arranged.");
+  }
+  const hasReservation =
+    inv.arrangement === "reservation_requested" ||
+    db.dateInvitationReservations.some((r) => r.invitationId === inv.id);
+  if (hasReservation) {
+    throw new Error(
+      "RESERVATION_ALREADY_EXISTS: A café reservation request already exists for this invitation.",
+    );
+  }
+
+  // Idempotent guard — no duplicate notification
+  if (inv.arrangement === "manage_by_own") {
+    return hydrateMemberInvitation(db, inv);
+  }
+
+  const actor = db.users.find((u) => u.id === userId);
+  const otherId = inv.senderId === userId ? inv.recipientId : inv.senderId;
+  const nowIso = new Date().toISOString();
+
+  inv.arrangement = "manage_by_own";
+  inv.arrangementSelectedBy = userId;
+  inv.arrangementSelectedAt = nowIso;
+  inv.updatedAt = nowIso;
+
+  db.notifications.unshift({
+    id: uid("n"),
+    userId: otherId,
+    kind: "date_invitation",
+    title: "Date will be managed independently",
+    body: `${actor?.firstName ?? "Your date"} selected Manage by Own for your accepted Date Invitation. No café reservation request was submitted.`,
+    link: `/bookings?memberInvite=${inv.id}`,
+    read: false,
+    createdAt: nowIso,
+  });
+
+  save(db);
+  emit("member_invitations");
+  emit("notifications");
+  return hydrateMemberInvitation(db, inv);
+}
+
+function isValidIsoCalendarDate(dateStr: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+export function submitDateInvitationReservation(
+  input: SubmitDateInvitationReservationInput,
+  userId: string,
+): DateInvitationReservation {
+  if (!userId?.trim()) {
+    throw new Error("NOT_AUTHENTICATED: Sign in to request a café reservation.");
+  }
+  const db = load();
+  const inv = db.memberDateInvitations.find((x) => x.id === input.invitationId);
+  if (!inv) {
+    throw new Error("INVITATION_NOT_FOUND: Date Invitation not found.");
+  }
+  if (inv.senderId !== userId && inv.recipientId !== userId) {
+    throw new Error(
+      "PERMISSION_DENIED: Only participants of this invitation can submit a reservation request.",
+    );
+  }
+  if (inv.status !== "accepted") {
+    throw new Error(
+      "INVITATION_NOT_ACCEPTED: Reservations can only be requested for accepted Date Invitations.",
+    );
+  }
+  if (inv.arrangement === "manage_by_own") {
+    throw new Error(
+      "ARRANGEMENT_ALREADY_CHOSEN: This accepted invitation is already set to Manage by Own.",
+    );
+  }
+  if (db.dateInvitationReservations.some((r) => r.invitationId === inv.id)) {
+    throw new Error(
+      "RESERVATION_ALREADY_EXISTS: A reservation request has already been submitted for this Date Invitation.",
+    );
+  }
+
+  const cafe = db.cafes.find((c) => c.id === input.cafeId.trim());
+  if (!cafe) {
+    throw new Error("CAFE_NOT_FOUND: Selected café does not exist.");
+  }
+
+  const cleanDate = (input.reservationDate ?? "").trim();
+  if (!isValidIsoCalendarDate(cleanDate)) {
+    throw new Error("INVALID_DATE: Reservation date must be a valid YYYY-MM-DD date.");
+  }
+  const todayIso = new Date().toISOString().slice(0, 10);
+  if (cleanDate < todayIso) {
+    throw new Error("INVALID_DATE: Reservation date cannot be in the past.");
+  }
+
+  const cleanTime = (input.preferredTime ?? "").trim();
+  if (cleanTime.length < 2 || cleanTime.length > 40) {
+    throw new Error("INVALID_TIME: Please select a valid preferred time.");
+  }
+
+  const guests = Math.floor(Number(input.guestCount));
+  if (!Number.isFinite(guests) || guests < 1 || guests > 10) {
+    throw new Error("INVALID_GUEST_COUNT: Number of guests must be between 1 and 10.");
+  }
+
+  const cleanNotes = (input.specialRequests ?? "").trim();
+  if (cleanNotes.length > 1000) {
+    throw new Error("NOTES_TOO_LONG: Special requests must be 1000 characters or fewer.");
+  }
+
+  const actor = db.users.find((u) => u.id === userId);
+  const sender = db.users.find((u) => u.id === inv.senderId);
+  const recipient = db.users.find((u) => u.id === inv.recipientId);
+  const nowIso = new Date().toISOString();
+
+  const reservation: DateInvitationReservation = {
+    id: uid("dirsv"),
+    invitationId: inv.id,
+    senderId: inv.senderId,
+    recipientId: inv.recipientId,
+    requestedByUserId: userId,
+    senderName: sender?.firstName ?? "Member",
+    recipientName: recipient?.firstName ?? "Member",
+    requestedByName: actor?.firstName ?? "Member",
+    cafeId: cafe.id,
+    cafeName: cafe.name,
+    cafeCity: cafe.city,
+    reservationDate: cleanDate,
+    preferredTime: cleanTime,
+    guestCount: guests,
+    specialRequests: cleanNotes,
+    status: "pending",
+    adminNote: "",
+    reviewedByAdminId: null,
+    reviewedAt: null,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  db.dateInvitationReservations.unshift(reservation);
+  inv.arrangement = "reservation_requested";
+  inv.arrangementSelectedBy = userId;
+  inv.arrangementSelectedAt = nowIso;
+  inv.updatedAt = nowIso;
+
+  const notifBody = `${actor?.firstName ?? "A participant"} requested a table at ${cafe.name} for ${cleanDate} at ${cleanTime} (${guests} guests). Status: Pending review.`;
+  for (const targetUid of [inv.senderId, inv.recipientId]) {
+    db.notifications.unshift({
+      id: uid("n"),
+      userId: targetUid,
+      kind: "booking",
+      title: `Reservation request submitted — ${cafe.name}`,
+      body: notifBody,
+      link: `/bookings?memberInvite=${inv.id}`,
+      read: false,
+      createdAt: nowIso,
+    });
+  }
+
+  save(db);
+  emit("member_invitations");
+  emit("invitation_reservations");
+  emit("notifications");
+  return { ...reservation };
+}
+
+export function adminListInvitationReservations(adminId: string): DateInvitationReservation[] {
+  const db = load();
+  const adminUser = db.users.find((u) => u.id === adminId);
+  if (!adminId || (adminId !== "admin-1" && !adminUser?.isAdmin)) {
+    throw new Error("PERMISSION_DENIED: Administrator privileges required.");
+  }
+  const orderRank: Record<DateInvitationReservationStatus, number> = {
+    pending: 0,
+    approved: 1,
+    confirmed: 2,
+    rejected: 3,
+    cancelled: 4,
+  };
+  return db.dateInvitationReservations
+    .map((r) => {
+      const sender = db.users.find((u) => u.id === r.senderId);
+      const recipient = db.users.find((u) => u.id === r.recipientId);
+      const reqBy = db.users.find((u) => u.id === r.requestedByUserId);
+      const cafe = db.cafes.find((c) => c.id === r.cafeId);
+      return {
+        ...r,
+        senderName: r.senderName ?? sender?.firstName ?? "Member",
+        recipientName: r.recipientName ?? recipient?.firstName ?? "Member",
+        requestedByName: r.requestedByName ?? reqBy?.firstName ?? "Member",
+        cafeCity: r.cafeCity ?? cafe?.city ?? "",
+      };
+    })
+    .sort((a, b) => {
+      const rd = orderRank[a.status] - orderRank[b.status];
+      return rd !== 0 ? rd : b.createdAt.localeCompare(a.createdAt);
+    });
+}
+
+export function adminUpdateInvitationReservationStatus(
+  reservationId: string,
+  status: DateInvitationReservationStatus,
+  adminId: string,
+  adminNote?: string | null,
+): DateInvitationReservation {
+  const db = load();
+  const adminUser = db.users.find((u) => u.id === adminId);
+  if (!adminId || (adminId !== "admin-1" && !adminUser?.isAdmin)) {
+    throw new Error("PERMISSION_DENIED: Administrator privileges required.");
+  }
+  const validStatuses: DateInvitationReservationStatus[] = [
+    "pending",
+    "approved",
+    "confirmed",
+    "rejected",
+    "cancelled",
+  ];
+  if (!validStatuses.includes(status)) {
+    throw new Error(
+      "INVALID_STATUS: Status must be pending, approved, confirmed, rejected, or cancelled.",
+    );
+  }
+
+  const res = db.dateInvitationReservations.find((r) => r.id === reservationId);
+  if (!res) {
+    throw new Error("RESERVATION_NOT_FOUND: Reservation request not found.");
+  }
+
+  const prevStatus = res.status;
+  const nowIso = new Date().toISOString();
+  const nextNote =
+    adminNote === undefined || adminNote === null
+      ? res.adminNote
+      : adminNote.trim().slice(0, 1000);
+
+  res.status = status;
+  res.adminNote = nextNote;
+  res.reviewedByAdminId = adminId;
+  res.reviewedAt = nowIso;
+  res.updatedAt = nowIso;
+
+  db.activity.unshift({
+    id: uid("al"),
+    actorId: adminId,
+    actorRole: "admin",
+    action: "invitation_reservation.status",
+    detail: `Reservation ${res.id} at ${res.cafeName}: ${prevStatus} -> ${status}${nextNote ? ` (${nextNote})` : ""}`,
+    createdAt: nowIso,
+  });
+
+  // Notify both participants only when status changed (avoid duplicate spam)
+  if (prevStatus !== status) {
+    const label = status.charAt(0).toUpperCase() + status.slice(1);
+    const body = `Your reservation request at ${res.cafeName} on ${res.reservationDate} at ${res.preferredTime} is now ${status}.${nextNote ? ` Note: ${nextNote}` : ""}`;
+    for (const targetUid of [res.senderId, res.recipientId]) {
+      db.notifications.unshift({
+        id: uid("n"),
+        userId: targetUid,
+        kind: "booking",
+        title: `Reservation ${label} — ${res.cafeName}`,
+        body,
+        link: `/bookings?memberInvite=${res.invitationId}`,
+        read: false,
+        createdAt: nowIso,
+      });
+    }
+  }
+
+  save(db);
+  emit("member_invitations");
+  emit("invitation_reservations");
+  emit("notifications");
+  return { ...res };
+}
+

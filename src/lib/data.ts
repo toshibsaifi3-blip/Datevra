@@ -20,7 +20,10 @@ import type {
   DateBooking,
   DateExperience,
   DateInvitation,
+  DateInvitationAllowance,
   DateInvitationRecipient,
+  DateInvitationReservation,
+  DateInvitationReservationStatus,
   DateOfferEvent,
   DateOfferSource,
   InvestorRecord,
@@ -29,6 +32,8 @@ import type {
   Match,
   MatchPreferences,
   MatchProposal,
+  MemberDateInvitation,
+  MemberSearchCandidate,
   MembershipPlan,
   MembershipPass,
   CreateMembershipPassInput,
@@ -39,6 +44,7 @@ import type {
   PlatformSettings,
   Report,
   SendLikeResult,
+  SubmitDateInvitationReservationInput,
   Subscription,
   UserProfile,
   UserVoucher,
@@ -70,7 +76,8 @@ export type BackendEvent =
   | "bookings" | "cafes" | "payments" | "subscriptions" | "reports"
   | "blocks" | "conversations" | "settings" | "cms" | "investors" | "activity"
   | "passes" | "membership_passes" | "proposals"
-  | "date_offers" | "invitations" | "vouchers";
+  | "date_offers" | "invitations" | "vouchers"
+  | "member_invitations" | "invitation_reservations";
 
 export interface Backend {
   readonly mode: "demo" | "supabase";
@@ -233,6 +240,21 @@ export interface Backend {
   redeemVoucher(code: string, userId: string, redemptionRef?: string): Promise<UserVoucher>;
   revokeVoucher(voucherId: string, reason: string | null, adminId: string): Promise<UserVoucher>;
   listVoucherOtpStatus(): Promise<VoucherOtpStatusRecord[]>;
+  /* ---------------- member date invitations & café reservations ---------------- */
+  searchMembersForDateInvitation(callerId: string, query: string, limit?: number): Promise<MemberSearchCandidate[]>;
+  getMyDateInvitationAllowance(userId: string): Promise<DateInvitationAllowance>;
+  sendMemberDateInvitation(senderId: string, recipientId: string, message?: string | null): Promise<MemberDateInvitation>;
+  listMyMemberDateInvitations(userId: string): Promise<MemberDateInvitation[]>;
+  respondToMemberDateInvitation(invitationId: string, userId: string, accept: boolean): Promise<MemberDateInvitation>;
+  chooseDateInvitationManageByOwn(invitationId: string, userId: string): Promise<MemberDateInvitation>;
+  submitDateInvitationReservation(input: SubmitDateInvitationReservationInput, userId: string): Promise<DateInvitationReservation>;
+  adminListInvitationReservations(adminId: string): Promise<DateInvitationReservation[]>;
+  adminUpdateInvitationReservationStatus(
+    reservationId: string,
+    status: DateInvitationReservationStatus,
+    adminId: string,
+    adminNote?: string | null,
+  ): Promise<DateInvitationReservation>;
   /** Coarse invalidation subscription (realtime in Supabase mode). */
   subscribe(evt: BackendEvent, cb: () => void): () => void;
   /** Demo-mode only: wipes local data. No-op in Supabase mode. */
@@ -264,6 +286,8 @@ const DEMO_EVENT_MAP: Record<BackendEvent, string | null> = {
   date_offers: "date_offers",
   invitations: "invitations",
   vouchers: "vouchers",
+  member_invitations: "member_invitations",
+  invitation_reservations: "invitation_reservations",
 };
 
 export const demoBackend: Backend = {
@@ -392,6 +416,16 @@ export const demoBackend: Backend = {
   redeemVoucher: (code, u, ref) => Promise.resolve(mock.redeemVoucher(code, u, ref)),
   revokeVoucher: (id, r, a) => Promise.resolve(mock.revokeVoucher(id, r, a)),
   listVoucherOtpStatus: () => Promise.resolve(mock.listVoucherOtpStatus()),
+  searchMembersForDateInvitation: (c, q, l) => Promise.resolve(mock.searchMembersForDateInvitation(c, q, l)),
+  getMyDateInvitationAllowance: (u) => Promise.resolve(mock.getMyDateInvitationAllowance(u)),
+  sendMemberDateInvitation: (s, r, m) => Promise.resolve(mock.sendMemberDateInvitation(s, r, m)),
+  listMyMemberDateInvitations: (u) => Promise.resolve(mock.listMyMemberDateInvitations(u)),
+  respondToMemberDateInvitation: (id, u, a) => Promise.resolve(mock.respondToMemberDateInvitation(id, u, a)),
+  chooseDateInvitationManageByOwn: (id, u) => Promise.resolve(mock.chooseDateInvitationManageByOwn(id, u)),
+  submitDateInvitationReservation: (i, u) => Promise.resolve(mock.submitDateInvitationReservation(i, u)),
+  adminListInvitationReservations: (a) => Promise.resolve(mock.adminListInvitationReservations(a)),
+  adminUpdateInvitationReservationStatus: (id, st, a, n) =>
+    Promise.resolve(mock.adminUpdateInvitationReservationStatus(id, st, a, n)),
   subscribe: (evt, cb) => {
     const name = DEMO_EVENT_MAP[evt];
     return name ? mock.onEvent(name, () => cb()) : () => undefined;

@@ -13,6 +13,7 @@ import {
   useToast,
 } from "../../components/ui";
 import PassCelebrationOverlay from "../../components/PassCelebrationOverlay";
+import { SubscriptionComparisonTable } from "../../components/SubscriptionComparisonTable";
 import { createCelebrationSessionController } from "../../lib/membershipCelebration";
 import {
   isConfirmedMembershipPassRedemption,
@@ -623,11 +624,11 @@ export default function Membership() {
                       </div>
                     )}
                     <div className="relative flex-1 flex flex-col">
-                      <p className="text-[0.68rem] uppercase tracking-[0.28em] text-rosegold">
-                        {featured ? "Signature" : p.id === "plus" ? "Most loved" : "Begin"}
+                      <p className="text-[0.68rem] uppercase tracking-[0.26em] text-rosegold">
+                        {p.tagline}
                       </p>
                       <p className="font-display text-3xl text-gradient-gold mt-1">{p.name}</p>
-                      <p className="text-sm text-mist mt-1 italic">{p.tagline}</p>
+                      <p className="text-sm text-mist mt-1.5 leading-relaxed">{p.description}</p>
                       <p className="mt-4">
                         <span className="font-display text-4xl text-gradient-gold font-semibold">{inr(p.price)}</span>
                         <span className="text-sm text-mist"> /month</span>
@@ -636,17 +637,24 @@ export default function Membership() {
                         <span className="text-sm">✦</span>
                       </div>
                       <ul className="space-y-2.5 flex-1">
-                        {p.features.map((f) => (
-                          <li key={f} className="text-sm text-ivory-dim flex gap-2">
-                            <span className="text-rosegold shrink-0">✦</span>
-                            <span>{f}</span>
-                          </li>
-                        ))}
+                        {p.features.map((f) => {
+                          const isLeadIn = f.startsWith("Everything in ");
+                          return isLeadIn ? (
+                            <li key={f} className="text-xs uppercase tracking-[0.16em] text-champagne font-medium pt-0.5 pb-1">
+                              {f}
+                            </li>
+                          ) : (
+                            <li key={f} className="text-sm text-ivory-dim flex gap-2">
+                              <span className="text-rosegold shrink-0">✦</span>
+                              <span className="min-w-0 break-words">{f}</span>
+                            </li>
+                          );
+                        })}
                       </ul>
                       <button
                         onClick={() => startCheckout(p.id)}
                         disabled={isCurrent}
-                        className={`w-full mt-7 rounded-full py-3 text-sm font-medium transition-all ${
+                        className={`w-full mt-7 rounded-full py-3 min-h-[44px] text-sm font-medium transition-all ${
                           isCurrent
                             ? "btn-ghost opacity-60 cursor-default"
                             : featured
@@ -662,6 +670,17 @@ export default function Membership() {
               );
             })}
           </div>
+
+          {/* Side-by-side plan comparison */}
+          <Reveal className="mb-12">
+            <div className="mb-5">
+              <p className="text-[0.7rem] uppercase tracking-[0.28em] text-rosegold">Compare plans</p>
+              <h2 className="font-display text-2xl sm:text-3xl text-ivory mt-1">
+                Every tier, side by side
+              </h2>
+            </div>
+            <SubscriptionComparisonTable />
+          </Reveal>
 
           {/* History */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

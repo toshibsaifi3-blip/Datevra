@@ -1,29 +1,8 @@
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { PageHero, Reveal, SectionHead, Badge } from "../../components/ui";
+import { SubscriptionComparisonTable } from "../../components/SubscriptionComparisonTable";
 import { PLANS, MEMBERSHIP_DISCLAIMER } from "../../data/seed";
-import type { MembershipPlan } from "../../lib/types";
-
-const connectFeatures = PLANS[0].features;
-const plusOnly = PLANS[1].features.filter(
-  (f) => !f.startsWith("Everything in") && !connectFeatures.includes(f),
-);
-const eliteOnly = PLANS[2].features.filter(
-  (f) => !f.startsWith("Everything in") && !connectFeatures.includes(f) && !plusOnly.includes(f),
-);
-const ROWS = [...connectFeatures, ...plusOnly, ...eliteOnly];
-
-function hasFeature(plan: MembershipPlan, feature: string): boolean {
-  if (plan.id === "connect") return connectFeatures.includes(feature);
-  if (plan.id === "plus") return connectFeatures.includes(feature) || plusOnly.includes(feature);
-  return true;
-}
-
-const PLAN_TAGS: Record<string, string> = {
-  connect: "Begin with intention",
-  plus: "Be discovered, beautifully",
-  elite: "The Datevra signature",
-};
 
 export default function MembershipPublic() {
   return (
@@ -78,13 +57,13 @@ export default function MembershipPublic() {
                     </div>
                   )}
                   <div className="relative flex-1 flex flex-col">
-                    <p className="text-[0.68rem] uppercase tracking-[0.3em] text-rosegold">
-                      {PLAN_TAGS[p.id]}
+                    <p className="text-[0.68rem] uppercase tracking-[0.28em] text-rosegold">
+                      {p.tagline}
                     </p>
                     <h3 className={`font-display text-3xl mt-1 ${elite ? "text-gradient-gold" : "text-ivory"}`}>
                       {p.name}
                     </h3>
-                    <p className="text-sm text-mist mt-1 italic">{p.tagline}</p>
+                    <p className="text-sm text-mist mt-1.5 leading-relaxed">{p.description}</p>
                     <p className="mt-6">
                       <span className="font-display text-4xl sm:text-5xl text-gradient-gold font-semibold">
                         ₹{p.price.toLocaleString("en-IN")}
@@ -95,21 +74,20 @@ export default function MembershipPublic() {
                     <div className="ornament-divider my-6 max-w-[10rem]">
                       <span className="text-sm">✦</span>
                     </div>
-                    <ul className="space-y-3 text-[0.95rem] text-ivory-dim/90 flex-1">
-                      {p.features.map((f) => (
-                        <li key={f} className="flex gap-3">
-                          <motion.span
-                            initial={{ scale: 0 }}
-                            whileInView={{ scale: 1 }}
-                            viewport={{ once: true }}
-                            transition={{ delay: 0.2 }}
-                            className="text-rosegold shrink-0"
-                          >
-                            ✦
-                          </motion.span>
-                          <span className="min-w-0 break-words">{f}</span>
-                        </li>
-                      ))}
+                    <ul className="space-y-2.5 text-[0.92rem] text-ivory-dim/90 flex-1">
+                      {p.features.map((f) => {
+                        const isLeadIn = f.startsWith("Everything in ");
+                        return isLeadIn ? (
+                          <li key={f} className="text-xs uppercase tracking-[0.16em] text-champagne font-medium pt-0.5 pb-1">
+                            {f}
+                          </li>
+                        ) : (
+                          <li key={f} className="flex gap-2.5">
+                            <span className="text-rosegold shrink-0">✦</span>
+                            <span className="min-w-0 break-words">{f}</span>
+                          </li>
+                        );
+                      })}
                     </ul>
                     <Link
                       to="/register"
@@ -144,46 +122,7 @@ export default function MembershipPublic() {
           sub="Exactly what each membership includes — nothing hidden, nothing exaggerated."
         />
         <Reveal className="mt-10">
-          <div className="glass-strong rounded-[2rem] overflow-hidden overflow-x-auto">
-            <table className="w-full min-w-[560px] text-sm">
-              <thead>
-                <tr className="border-b border-white/10">
-                  <th className="text-left p-5 text-mist font-normal text-xs uppercase tracking-[0.2em]">
-                    Feature
-                  </th>
-                  {PLANS.map((p) => (
-                    <th key={p.id} className={`p-5 text-center ${p.id === "elite" ? "bg-champagne/[0.04]" : ""}`}>
-                      <span className={`font-display text-lg ${p.id === "elite" ? "text-gradient-gold" : "text-ivory"}`}>
-                        {p.name}
-                      </span>
-                      <span className="block text-xs text-mist mt-0.5">
-                        ₹{p.price.toLocaleString("en-IN")}/mo
-                      </span>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {ROWS.map((f, ri) => (
-                  <tr
-                    key={f}
-                    className={`border-b border-white/5 last:border-0 ${ri % 2 === 1 ? "bg-white/[0.02]" : ""}`}
-                  >
-                    <td className="p-4 pl-5 text-ivory-dim/90">{f}</td>
-                    {PLANS.map((p) => (
-                      <td key={p.id} className={`p-4 text-center ${p.id === "elite" ? "bg-champagne/[0.04]" : ""}`}>
-                        {hasFeature(p, f) ? (
-                          <span className="text-champagne text-lg">✓</span>
-                        ) : (
-                          <span className="text-mist/30">—</span>
-                        )}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <SubscriptionComparisonTable />
         </Reveal>
 
         <Reveal className="text-center mt-12">

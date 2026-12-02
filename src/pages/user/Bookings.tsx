@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { useAsync, useBackend } from "../../lib/data";
 import { Badge, EmptyState, Reveal, Skeleton, useToast } from "../../components/ui";
+import { MemberDateInvitationsSection } from "../../components/MemberDateInvitationsSection";
 import { inr, useDbRefresh } from "./shared";
 import type {
   AutomaticDateOffer,
@@ -91,6 +92,7 @@ export default function Bookings() {
   const tick = useDbRefresh("bookings", "date_offers", "invitations");
   const [busyId, setBusyId] = useState<string | null>(null);
   const targetOfferId = searchParams.get("offer")?.trim() || null;
+  const targetMemberInviteId = searchParams.get("memberInvite")?.trim() || null;
 
   const {
     data,
@@ -256,8 +258,10 @@ export default function Bookings() {
     <div className="max-w-4xl mx-auto px-0 sm:px-4 py-4 sm:py-8">
       <Reveal>
         <p className="text-[0.72rem] uppercase tracking-[0.28em] text-rosegold">Dates & invitations</p>
-        <h1 className="font-display text-3xl text-ivory mt-1 mb-8">Your Datevra calendar</h1>
+        <h1 className="font-display text-3xl text-ivory mt-1 mb-6">Your Datevra calendar</h1>
       </Reveal>
+
+      <MemberDateInvitationsSection highlightInviteId={targetMemberInviteId} />
 
       {loading ? (
         <div className="space-y-4">

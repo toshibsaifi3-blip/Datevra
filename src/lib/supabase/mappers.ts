@@ -11,7 +11,9 @@ import type {
   DateBooking,
   DateExperience,
   DateInvitation,
+  DateInvitationAllowance,
   DateInvitationRecipient,
+  DateInvitationReservation,
   DateOfferEvent,
   InvestorRecord,
   Like,
@@ -19,6 +21,8 @@ import type {
   Match,
   MatchPreferences,
   MatchProposal,
+  MemberDateInvitation,
+  MemberSearchCandidate,
   MembershipPass,
   MembershipPlan,
   Message,
@@ -33,8 +37,10 @@ import type {
   VoucherOtpStatusRecord,
   VoucherSettings,
 } from "../types";
+import { PLANS } from "../../data/seed";
 import { sanitizeRealLocation } from "../../data/worldLocations";
 import { resolveActivePlanId } from "../membershipTier";
+import { derivePublicMemberCode } from "../subscriptionPlans";
 
 /* Row → domain mappers (snake_case Supabase rows → camelCase app types).
  * All mappers are defensive: missing/nullable columns fall back to sane
@@ -93,6 +99,7 @@ export function mapProfile(r: Row): UserProfile {
     profileComplete: num(r.profile_complete),
     plan: activePlan,
     planExpiresAt,
+    publicMemberCode: str(r.public_member_code) || derivePublicMemberCode(str(r.id)),
     isAdmin: bool(r.is_admin),
     createdAt: iso(r.created_at),
   };
@@ -373,14 +380,22 @@ export function mapSubscription(r: Row): Subscription {
 }
 
 export function mapPlan(r: Row): MembershipPlan {
+  const id = str(r.id, "connect") as PlanId;
+  const authoritative = PLANS.find((p) => p.id === id);
+  const rawDescription = str(r.description);
+  const rawFeatures = arr(r.features);
   return {
-    id: str(r.id, "connect") as PlanId,
-    name: str(r.name),
-    price: num(r.price),
-    tagline: str(r.tagline),
-    features: arr(r.features),
-    priority: num(r.priority, 1),
-    badge: str(r.badge),
+    id,
+    name: authoritative?.name ?? str(r.name),
+    price: authoritative?.price ?? num(r.price),
+    tagline: authoritative?.tagline ?? str(r.tagline),
+    description: rawDescription || authoritative?.description || "",
+    features:
+      rawDescription && rawFeatures.length >= 10
+        ? rawFeatures
+        : (authoritative?.features ?? rawFeatures),
+    priority: num(r.priority, authoritative?.priority ?? 1),
+    badge: authoritative?.badge ?? str(r.badge),
   };
 }
 
@@ -722,3 +737,110 @@ export function mapVoucherOtpStatus(r: Row): VoucherOtpStatusRecord {
     createdAt: iso(r.created_at),
   };
 }
+
+/* ---------------- Member Date Invitations & Café Reservations ---------------- */
+
+export function mapMemberSearchCandidate(r: Row): MemberSearchCandidate {
+  const id = str(r.id);
+  const activePlan = resolveActivePlanId({
+    plan: r.plan_id,
+    planExpiresAt: r.plan_expires_at === undefined ? null : (r.plan_expires_at as string | null),
+  });
+  const photo =
+    str(r.photo) ||
+    (Array.isArray(r.photos) && typeof r.photos[0] === "string" ? (r.photos[0] as string) : "");
+  return {
+    id,
+    firstName: str(r.first_name, "Member"),
+    age: num(r.age, 18),
+    city: sanitizeRealLocation(str(r.city, "")) || "Mumbai",
+    photo,
+    verified: bool(r.verified),
+    plan: activePlan,
+    publicMemberCode: str(r.public_member_code) || derivePublicMemberCode(id),
+  };
+}
+
+export function mapDateInvitationAllowance(r: Row): DateInvitationAllowance {
+  const planRaw = r.plan_id;
+  const planId: PlanId | null =
+    planRaw === "connect" || planRaw === "plus" || planRaw === "elite" ? planRaw : null;
+  const reasonRaw = r.reason;
+  const reason: DateInvitationAllowance["reason"] =
+    reasonRaw === "MEMBERSHIP_REQUIRED" || reasonRaw === "SELECT_NOT_ELIGIBLE"
+      ? reasonRaw
+      : null;
+  return {
+    planId,
+    eligible: bool(r.eligible),
+    reason,
+    quotaLimit: typeof r.quota_limit === "number" ? r.quota_limit : null,
+    usedCount: num(r.used_count, 0),
+    remainingCount: typeof r.remaining_count === "number" ? r.remaining_count : null,
+    unlimited: bool(r.unlimited),
+    subscriptionId: (r.subscription_id as string | null) ?? null,
+    billingPeriodStart: isoNull(r.billing_period_start),
+    billingPeriodEnd: isoNull(r.billing_period_end),
+  };
+}
+
+export function mapDateInvitationReservation(r: Row): DateInvitationReservation {
+  return {
+    id: str(r.id),
+    invitationId: str(r.invitation_id),
+    senderId: str(r.sender_id),
+    recipientId: str(r.recipient_id),
+    requestedByUserId: str(r.requested_by_user_id),
+    senderName: (r.sender_name as string | null) ?? null,
+    recipientName: (r.recipient_name as string | null) ?? null,
+    requestedByName: (r.requested_by_name as string | null) ?? null,
+    cafeId: str(r.cafe_id),
+    cafeName: str(r.cafe_name),
+    cafeCity: (r.cafe_city as string | null) ?? null,
+    reservationDate: str(r.reservation_date),
+    preferredTime: str(r.preferred_time),
+    guestCount: num(r.guest_count, 2),
+    specialRequests: str(r.special_requests),
+    status: str(r.status, "pending") as DateInvitationReservation["status"],
+    adminNote: str(r.admin_note),
+    reviewedByAdminId: (r.reviewed_by_admin_id as string | null) ?? null,
+    reviewedAt: isoNull(r.reviewed_at),
+    createdAt: iso(r.created_at),
+    updatedAt: iso(r.updated_at),
+  };
+}
+
+export function mapMemberDateInvitation(r: Row): MemberDateInvitation {
+  const senderRow = (r.sender && typeof r.sender === "object" ? (r.sender as Row) : {
+    id: r.sender_id,
+    first_name: "Member",
+  }) as Row;
+  const recipientRow = (r.recipient && typeof r.recipient === "object" ? (r.recipient as Row) : {
+    id: r.recipient_id,
+    first_name: "Member",
+  }) as Row;
+  const reservationRow =
+    r.reservation && typeof r.reservation === "object" ? (r.reservation as Row) : null;
+
+  return {
+    id: str(r.id),
+    senderId: str(r.sender_id),
+    recipientId: str(r.recipient_id),
+    status: str(r.status, "pending") as MemberDateInvitation["status"],
+    arrangement: str(r.arrangement, "undecided") as MemberDateInvitation["arrangement"],
+    subscriptionId: str(r.subscription_id),
+    planId: (str(r.plan_id, "plus") === "elite" ? "elite" : "plus"),
+    billingPeriodStart: iso(r.billing_period_start),
+    billingPeriodEnd: iso(r.billing_period_end),
+    message: (r.message as string | null) ?? null,
+    respondedAt: isoNull(r.responded_at),
+    arrangementSelectedBy: (r.arrangement_selected_by as string | null) ?? null,
+    arrangementSelectedAt: isoNull(r.arrangement_selected_at),
+    createdAt: iso(r.created_at),
+    updatedAt: iso(r.updated_at),
+    sender: mapMemberSearchCandidate(senderRow),
+    recipient: mapMemberSearchCandidate(recipientRow),
+    reservation: reservationRow ? mapDateInvitationReservation(reservationRow) : null,
+  };
+}
+

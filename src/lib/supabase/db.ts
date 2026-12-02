@@ -25,7 +25,10 @@ import type {
   DateBooking,
   DateExperience,
   DateInvitation,
+  DateInvitationAllowance,
   DateInvitationRecipient,
+  DateInvitationReservation,
+  DateInvitationReservationStatus,
   DateOfferEvent,
   InvestorRecord,
   Like,
@@ -33,6 +36,8 @@ import type {
   Match,
   MatchPreferences,
   MatchProposal,
+  MemberDateInvitation,
+  MemberSearchCandidate,
   MembershipPass,
   CreateMembershipPassInput,
   MembershipPlan,
@@ -43,6 +48,7 @@ import type {
   PlatformSettings,
   Report,
   SendLikeResult,
+  SubmitDateInvitationReservationInput,
   Subscription,
   UserProfile,
   UserVoucher,
@@ -61,9 +67,13 @@ import {
   mapCms,
   mapComplimentaryPass,
   mapDateInvitation,
+  mapDateInvitationAllowance,
   mapDateInvitationRecipient,
+  mapDateInvitationReservation,
   mapDateOfferEvent,
   mapManualDateOffer,
+  mapMemberDateInvitation,
+  mapMemberSearchCandidate,
   mapMembershipPass,
   mapConversation,
   mapExperience,
@@ -2098,6 +2108,172 @@ async function listVoucherOtpStatus(): Promise<VoucherOtpStatusRecord[]> {
   return ((res.data ?? []) as Row[]).map(mapVoucherOtpStatus);
 }
 
+/* ---------------- member date invitations & café reservations (Migration 038) ---------------- */
+
+function isMissingMigration038Error(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  return (
+    err.code === "PGRST202" ||
+    err.code === "PGRST205" ||
+    err.code === "42883" ||
+    Boolean(err.message?.includes("schema cache"))
+  );
+}
+
+function migration038Error(feature: string): Error {
+  return new Error(
+    `MIGRATION_REQUIRED:038:${feature}:Apply db/migrations/038_member_date_invitations_and_reservations.sql.`,
+  );
+}
+
+async function searchMembersForDateInvitation(
+  _callerId: string,
+  query: string,
+  limit = 20,
+): Promise<MemberSearchCandidate[]> {
+  const clean = (query ?? "").trim();
+  if (clean.length === 0) return [];
+  const res = await sb().rpc("search_members_for_date_invitation", {
+    p_query: clean,
+    p_limit: limit,
+  });
+  if (res.error) {
+    if (isMissingMigration038Error(res.error)) {
+      throw migration038Error("search_members_for_date_invitation");
+    }
+    throw new Error(res.error.message);
+  }
+  return ((res.data ?? []) as Row[]).map(mapMemberSearchCandidate);
+}
+
+async function getMyDateInvitationAllowance(_userId: string): Promise<DateInvitationAllowance> {
+  const res = await sb().rpc("get_my_date_invitation_allowance");
+  if (res.error) {
+    if (isMissingMigration038Error(res.error)) {
+      throw migration038Error("get_my_date_invitation_allowance");
+    }
+    throw new Error(res.error.message);
+  }
+  return mapDateInvitationAllowance((res.data ?? {}) as Row);
+}
+
+async function sendMemberDateInvitation(
+  _senderId: string,
+  recipientId: string,
+  message?: string | null,
+): Promise<MemberDateInvitation> {
+  const res = await sb().rpc("send_member_date_invitation", {
+    p_recipient_id: recipientId,
+    p_message: message ?? null,
+  });
+  if (res.error) {
+    if (isMissingMigration038Error(res.error)) {
+      throw migration038Error("send_member_date_invitation");
+    }
+    throw new Error(res.error.message);
+  }
+  const created = res.data as Row;
+  const list = await listMyMemberDateInvitations(_senderId);
+  return list.find((x) => x.id === String(created.id)) ?? mapMemberDateInvitation(created);
+}
+
+async function listMyMemberDateInvitations(_userId: string): Promise<MemberDateInvitation[]> {
+  const res = await sb().rpc("list_my_member_date_invitations");
+  if (res.error) {
+    if (isMissingMigration038Error(res.error)) return [];
+    throw new Error(res.error.message);
+  }
+  return ((res.data ?? []) as Row[]).map(mapMemberDateInvitation);
+}
+
+async function respondToMemberDateInvitation(
+  invitationId: string,
+  _userId: string,
+  accept: boolean,
+): Promise<MemberDateInvitation> {
+  const res = await sb().rpc("respond_to_member_date_invitation", {
+    p_invitation_id: invitationId,
+    p_accept: accept,
+  });
+  if (res.error) {
+    if (isMissingMigration038Error(res.error)) {
+      throw migration038Error("respond_to_member_date_invitation");
+    }
+    throw new Error(res.error.message);
+  }
+  const list = await listMyMemberDateInvitations(_userId);
+  return list.find((x) => x.id === invitationId) ?? mapMemberDateInvitation(res.data as Row);
+}
+
+async function chooseDateInvitationManageByOwn(
+  invitationId: string,
+  _userId: string,
+): Promise<MemberDateInvitation> {
+  const res = await sb().rpc("choose_date_invitation_manage_by_own", {
+    p_invitation_id: invitationId,
+  });
+  if (res.error) {
+    if (isMissingMigration038Error(res.error)) {
+      throw migration038Error("choose_date_invitation_manage_by_own");
+    }
+    throw new Error(res.error.message);
+  }
+  const list = await listMyMemberDateInvitations(_userId);
+  return list.find((x) => x.id === invitationId) ?? mapMemberDateInvitation(res.data as Row);
+}
+
+async function submitDateInvitationReservation(
+  input: SubmitDateInvitationReservationInput,
+  _userId: string,
+): Promise<DateInvitationReservation> {
+  const res = await sb().rpc("submit_date_invitation_reservation", {
+    p_invitation_id: input.invitationId,
+    p_cafe_id: input.cafeId,
+    p_reservation_date: input.reservationDate,
+    p_preferred_time: input.preferredTime,
+    p_guest_count: input.guestCount,
+    p_special_requests: input.specialRequests ?? "",
+  });
+  if (res.error) {
+    if (isMissingMigration038Error(res.error)) {
+      throw migration038Error("submit_date_invitation_reservation");
+    }
+    throw new Error(res.error.message);
+  }
+  return mapDateInvitationReservation(res.data as Row);
+}
+
+async function adminListInvitationReservations(_adminId: string): Promise<DateInvitationReservation[]> {
+  const res = await sb().rpc("admin_list_invitation_reservations");
+  if (res.error) {
+    if (isMissingMigration038Error(res.error)) {
+      throw migration038Error("admin_list_invitation_reservations");
+    }
+    throw new Error(res.error.message);
+  }
+  return ((res.data ?? []) as Row[]).map(mapDateInvitationReservation);
+}
+
+async function adminUpdateInvitationReservationStatus(
+  reservationId: string,
+  status: DateInvitationReservationStatus,
+  _adminId: string,
+  adminNote?: string | null,
+): Promise<DateInvitationReservation> {
+  const res = await sb().rpc("admin_update_invitation_reservation_status", {
+    p_reservation_id: reservationId,
+    p_status: status,
+    p_admin_note: adminNote ?? null,
+  });
+  if (res.error) {
+    if (isMissingMigration038Error(res.error)) {
+      throw migration038Error("admin_update_invitation_reservation_status");
+    }
+    throw new Error(res.error.message);
+  }
+  return mapDateInvitationReservation(res.data as Row);
+}
+
 /* ---------------- realtime fan-out ---------------- */
 
 const EVENT_TABLES: Record<BackendEvent, string[]> = {
@@ -2123,6 +2299,8 @@ const EVENT_TABLES: Record<BackendEvent, string[]> = {
   date_offers: ["automatic_date_offers", "manual_date_offers"],
   invitations: ["date_invitations", "date_invitation_recipients"],
   vouchers: ["voucher_settings", "user_vouchers"],
+  member_invitations: ["member_date_invitations"],
+  invitation_reservations: ["date_invitation_reservations"],
 };
 
 const eventSubs = new Map<BackendEvent, Set<() => void>>();
@@ -2278,6 +2456,15 @@ export const supabaseBackend = {
   redeemVoucher,
   revokeVoucher,
   listVoucherOtpStatus,
+  searchMembersForDateInvitation,
+  getMyDateInvitationAllowance,
+  sendMemberDateInvitation,
+  listMyMemberDateInvitations,
+  respondToMemberDateInvitation,
+  chooseDateInvitationManageByOwn,
+  submitDateInvitationReservation,
+  adminListInvitationReservations,
+  adminUpdateInvitationReservationStatus,
   subscribe,
 } satisfies Backend;
 
