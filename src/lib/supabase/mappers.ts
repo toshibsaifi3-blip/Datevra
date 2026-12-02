@@ -32,10 +32,7 @@ import type {
   Report,
   Subscription,
   UserProfile,
-  UserVoucher,
   VerificationStatus,
-  VoucherOtpStatusRecord,
-  VoucherSettings,
 } from "../types";
 import { PLANS } from "../../data/seed";
 import { sanitizeRealLocation } from "../../data/worldLocations";
@@ -673,68 +670,6 @@ export function mapDateInvitation(r: Row): DateInvitation {
     cancelledAt: isoNull(r.cancelled_at),
     createdAt: iso(r.created_at),
     recipients: rawRecs.map(mapDateInvitationRecipient),
-  };
-}
-
-export function mapVoucherSettings(r: Row): VoucherSettings {
-  return {
-    enabled: bool(r.enabled, false),
-    voucherValueInr: typeof r.voucher_value_inr === "number" ? r.voucher_value_inr : null,
-    maxClaimsPerUser: num(r.max_claims_per_user, 1),
-    maxTotalVouchers: typeof r.max_total_vouchers === "number" ? r.max_total_vouchers : null,
-    expiryDays: num(r.expiry_days, 30),
-    excludedCities: arr(r.excluded_cities).length > 0 ? arr(r.excluded_cities) : ["delhi", "new delhi"],
-    ncrPolicyNote: str(
-      r.ncr_policy_note,
-      "Excludes NCT of Delhi (Delhi, New Delhi). Delhi-NCR cities are treated as outside-Delhi unless explicitly added to excluded cities.",
-    ),
-    usageRules: str(
-      r.usage_rules,
-      "Limited-value, non-cash-withdrawable Datevra credit. Single-use only.",
-    ),
-    updatedByAdminId: (r.updated_by_admin_id as string | null) ?? null,
-    updatedAt: isoNull(r.updated_at) ?? undefined,
-  };
-}
-
-export function mapUserVoucher(r: Row): UserVoucher {
-  const prof = r.profiles && typeof r.profiles === "object" ? (r.profiles as Row) : null;
-  return {
-    id: str(r.id),
-    userId: str(r.user_id),
-    userName: (prof?.first_name as string | null) ?? (r.user_name as string | null) ?? null,
-    userEmail: (prof?.email as string | null) ?? (r.user_email as string | null) ?? null,
-    code: str(r.code),
-    valueInr: num(r.value_inr, 0),
-    nonCashWithdrawable: bool(r.non_cash_withdrawable, true),
-    status: str(r.status, "issued") as UserVoucher["status"],
-    cityAtClaim: str(r.city_at_claim),
-    registeredCityAtClaim: str(r.registered_city_at_claim),
-    otpChallengeId: (r.otp_challenge_id as string | null) ?? null,
-    otpVerifiedAt: iso(r.otp_verified_at),
-    expiresAt: iso(r.expires_at),
-    redeemedAt: isoNull(r.redeemed_at),
-    redemptionRef: (r.redemption_ref as string | null) ?? null,
-    revokedAt: isoNull(r.revoked_at),
-    revokedByAdminId: (r.revoked_by_admin_id as string | null) ?? null,
-    revocationReason: (r.revocation_reason as string | null) ?? null,
-    createdAt: iso(r.created_at),
-  };
-}
-
-export function mapVoucherOtpStatus(r: Row): VoucherOtpStatusRecord {
-  return {
-    id: str(r.id),
-    userId: str(r.user_id),
-    channel: str(r.channel, "email") as VoucherOtpStatusRecord["channel"],
-    destinationMasked: str(r.destination_masked),
-    status: str(r.status, "pending") as VoucherOtpStatusRecord["status"],
-    attemptCount: num(r.attempt_count, 0),
-    maxAttempts: num(r.max_attempts, 5),
-    expiresAt: iso(r.expires_at),
-    verifiedAt: isoNull(r.verified_at),
-    consumedAt: isoNull(r.consumed_at),
-    createdAt: iso(r.created_at),
   };
 }
 
