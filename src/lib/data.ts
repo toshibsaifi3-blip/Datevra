@@ -47,10 +47,6 @@ import type {
   SubmitDateInvitationReservationInput,
   Subscription,
   UserProfile,
-  UserVoucher,
-  VoucherOtpChallengeResponse,
-  VoucherOtpStatusRecord,
-  VoucherSettings,
   RevokeComplimentaryPassResult,
 } from "./types";
 
@@ -76,7 +72,7 @@ export type BackendEvent =
   | "bookings" | "cafes" | "payments" | "subscriptions" | "reports"
   | "blocks" | "conversations" | "settings" | "cms" | "investors" | "activity"
   | "passes" | "membership_passes" | "proposals"
-  | "date_offers" | "invitations" | "vouchers"
+  | "date_offers" | "invitations"
   | "member_invitations" | "invitation_reservations";
 
 export interface Backend {
@@ -230,16 +226,6 @@ export interface Backend {
   acknowledgeMembershipCelebration(paymentId: string, userId: string): Promise<string>;
   /* ---------------- date offer received celebration ---------------- */
   acknowledgeDateOfferCelebration(source: DateOfferSource, offerId: string, userId: string): Promise<string>;
-  /* ---------------- outside-Delhi vouchers & OTP (Req 8) ---------------- */
-  getVoucherSettings(): Promise<VoucherSettings>;
-  updateVoucherSettings(settings: Partial<VoucherSettings>, adminId: string): Promise<VoucherSettings>;
-  listAllVouchers(): Promise<UserVoucher[]>;
-  myVouchers(userId: string): Promise<UserVoucher[]>;
-  requestVoucherOtp(userId: string, channel: "email" | "sms", phone?: string): Promise<VoucherOtpChallengeResponse>;
-  verifyVoucherOtpAndClaim(userId: string, challengeId: string, otp: string): Promise<UserVoucher>;
-  redeemVoucher(code: string, userId: string, redemptionRef?: string): Promise<UserVoucher>;
-  revokeVoucher(voucherId: string, reason: string | null, adminId: string): Promise<UserVoucher>;
-  listVoucherOtpStatus(): Promise<VoucherOtpStatusRecord[]>;
   /* ---------------- member date invitations & café reservations ---------------- */
   searchMembersForDateInvitation(callerId: string, query: string, limit?: number): Promise<MemberSearchCandidate[]>;
   getMyDateInvitationAllowance(userId: string): Promise<DateInvitationAllowance>;
@@ -285,7 +271,6 @@ const DEMO_EVENT_MAP: Record<BackendEvent, string | null> = {
   proposals: "proposals",
   date_offers: "date_offers",
   invitations: "invitations",
-  vouchers: "vouchers",
   member_invitations: "member_invitations",
   invitation_reservations: "invitation_reservations",
 };
@@ -407,15 +392,6 @@ export const demoBackend: Backend = {
   respondToDateInvitation: (id, u, ac) => Promise.resolve(mock.respondToDateInvitation(id, u, ac)),
   acknowledgeMembershipCelebration: (pid, uid) => Promise.resolve(mock.acknowledgeMembershipCelebration(pid, uid)),
   acknowledgeDateOfferCelebration: (src, oid, uid) => Promise.resolve(mock.acknowledgeDateOfferCelebration(src, oid, uid)),
-  getVoucherSettings: () => Promise.resolve(mock.getVoucherSettings()),
-  updateVoucherSettings: (s, a) => Promise.resolve(mock.updateVoucherSettings(s, a)),
-  listAllVouchers: () => Promise.resolve(mock.listAllVouchers()),
-  myVouchers: (u) => Promise.resolve(mock.myVouchers(u)),
-  requestVoucherOtp: (u, ch, ph) => Promise.resolve(mock.requestVoucherOtp(u, ch, ph)),
-  verifyVoucherOtpAndClaim: (u, cid, otp) => Promise.resolve(mock.verifyVoucherOtpAndClaim(u, cid, otp)),
-  redeemVoucher: (code, u, ref) => Promise.resolve(mock.redeemVoucher(code, u, ref)),
-  revokeVoucher: (id, r, a) => Promise.resolve(mock.revokeVoucher(id, r, a)),
-  listVoucherOtpStatus: () => Promise.resolve(mock.listVoucherOtpStatus()),
   searchMembersForDateInvitation: (c, q, l) => Promise.resolve(mock.searchMembersForDateInvitation(c, q, l)),
   getMyDateInvitationAllowance: (u) => Promise.resolve(mock.getMyDateInvitationAllowance(u)),
   sendMemberDateInvitation: (s, r, m) => Promise.resolve(mock.sendMemberDateInvitation(s, r, m)),
