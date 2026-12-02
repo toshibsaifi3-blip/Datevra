@@ -71,18 +71,18 @@ The schema creates three public buckets via SQL: `profile-photos` (members write
 
 Chat uses Postgres changes on `messages` plus broadcast channels for typing indicators. Coarse screen invalidation subscribes to table changes per area (likes, matches, notifications, …). **Not yet integration-tested against a live project** — needs the credentials from step 1.
 
-## Razorpay integration — status: TEST MODE (PENDING)
+## Razorpay integration — backend deployed; credentials and end-to-end verification pending
 
-What exists today: checkout UI, a terms-confirmation popup (payment never guarantees romantic outcomes), payment records with `pending / verified / failed / refunded` statuses, and refund tracking.
+What exists today: server-side Razorpay order creation, signed checkout verification, webhook signature verification and idempotency ledger, queue-aware membership activation, and payment refund reconciliation. The three payment Edge Functions are deployed. The Membership page is wired to open Razorpay Checkout and only celebrates a server-verified payment.
 
-What is still required before taking real money:
+Required before a real checkout can complete:
 
-- [ ] Server-side order creation (Edge Function using `RAZORPAY_KEY_SECRET` — never in frontend code)
-- [ ] Server-side signature verification → only then mark payments `verified`
-- [ ] Webhook endpoint (`payment.captured`, `payment.failed`) with signature validation
-- [ ] Live Razorpay keys + `VITE_RAZORPAY_TEST_MODE=false`
+- [ ] Configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` in Supabase Edge Function secrets (use test keys first)
+- [ ] Register the webhook URL in the Razorpay dashboard and select `payment.captured`, `payment.failed`, and refund events
+- [ ] Complete an end-to-end test-mode purchase, verification, queued membership, and refund test
+- [ ] Only after successful testing, replace test credentials with live credentials
 
-Until then, the app stays in test mode and never reports a payment as successful without verification.
+The app never marks a payment verified from the browser alone.
 
 ## Membership plans
 
