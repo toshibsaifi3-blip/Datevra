@@ -6,6 +6,7 @@
 BEGIN;
 
 -- Membership pass expiry is optional (permanent passes are allowed).
+ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS verified_at timestamptz;
 ALTER TABLE public.membership_passes
   ALTER COLUMN expires_at DROP NOT NULL,
   ALTER COLUMN expires_at DROP DEFAULT;
@@ -342,6 +343,7 @@ BEGIN
   -- Mark payment verified only after all validation succeeds.
   UPDATE public.payments
   SET status = 'verified',
+      verified_at = now(),
       updated_at = now()
   WHERE id = p_payment_id
   RETURNING * INTO v_payment;
@@ -1516,6 +1518,9 @@ GRANT EXECUTE ON FUNCTION public.redeem_membership_pass(text) TO authenticated;
 REVOKE ALL ON FUNCTION public.evaluate_initial_auto_date_offers(text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.respond_to_automatic_date_offer(uuid, boolean) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.respond_to_automatic_date_offer(uuid, boolean) TO authenticated;
+
+-- The member-code assignment function is trigger-only, never a direct RPC.
+REVOKE ALL ON FUNCTION public.trg_profiles_assign_public_member_code() FROM PUBLIC, anon, authenticated;
 
 -- Keep exactly one named scheduler; it activates queued memberships every 5 minutes.
 DO $$
