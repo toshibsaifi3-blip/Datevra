@@ -142,10 +142,20 @@ export async function activateMembership(
   });
 }
 
-/** Small JSON response helper. */
+export const CORS_HEADERS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+export function corsPreflight(): Response {
+  return new Response("ok", { status: 200, headers: CORS_HEADERS });
+}
+
+/** Small JSON response helper with CORS headers for browser-invoked Edge Functions. */
 export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...CORS_HEADERS },
   });
 }

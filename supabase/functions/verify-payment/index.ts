@@ -28,10 +28,12 @@ import {
   serviceRole,
   activateVerifiedPayment,
   json,
+  corsPreflight,
   UnauthorizedError,
 } from "../_shared/supabase.ts";
 
 serve(async (req) => {
+  if (req.method === "OPTIONS") return corsPreflight();
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   let userId: string;

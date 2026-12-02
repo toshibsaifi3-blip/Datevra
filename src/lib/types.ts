@@ -245,7 +245,7 @@ export interface Payment {
   createdAt: string;
 }
 
-export type SubscriptionStatus = "pending" | "active" | "expired" | "cancelled";
+export type SubscriptionStatus = "pending" | "active" | "scheduled" | "expired" | "cancelled";
 
 export interface Subscription {
   id: string;
@@ -257,6 +257,38 @@ export interface Subscription {
   /** Null = lifetime / no expiry — always treated as an active membership. */
   expiresAt: string | null;
   autoRenew: boolean;
+  /** Membership pass that created this subscription, if any. */
+  sourcePassId?: string | null;
+  /** Original duration in days for scheduled/pass subscriptions. */
+  durationDays?: number | null;
+  /** Timestamp when a scheduled subscription became active. */
+  activatedAt?: string | null;
+}
+
+export interface RazorpayOrderIntent {
+  orderId: string;
+  paymentId: string;
+  amountPaise: number;
+  currency: string;
+  keyId: string;
+  planId: PlanId;
+  planName: string;
+}
+
+export interface VerifyRazorpayPaymentInput {
+  paymentId: string;
+  razorpayOrderId: string;
+  razorpayPaymentId: string;
+  razorpaySignature: string;
+}
+
+export interface VerifyRazorpayPaymentResult {
+  verified: boolean;
+  paymentId: string;
+  planId: PlanId | null;
+  subscriptionId?: string | null;
+  expiresAt?: string | null;
+  idempotent?: boolean;
 }
 
 export interface Report {
@@ -389,6 +421,14 @@ export interface RedeemMembershipPassSuccess {
   expiresAt: string;
   paymentId: string;
   subscriptionId: string;
+  /** True when a higher-tier pass is queued to start after an existing active membership ends. */
+  queued?: boolean;
+  /** ISO start timestamp (equals existing chain expiry when queued, or redemption time when immediate). */
+  startsAt?: string;
+  /** The currently active membership tier on the member's profile (stays on lower tier while higher tier is queued). */
+  activePlanId?: PlanId;
+  /** Expiry of the currently active membership tier on the member's profile. */
+  activeExpiresAt?: string | null;
 }
 
 export interface RedeemMembershipPassFailure {

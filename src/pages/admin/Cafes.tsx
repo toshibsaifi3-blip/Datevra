@@ -31,7 +31,7 @@ const blankCafe = (): Cafe => ({
   bookingInfo: "",
   rating: 0,
   partner: false,
-  commissionPct: 10,
+  commissionPct: 0,
   agreementRef: null,
   totalBookings: 0,
   revenue: 0,
@@ -253,17 +253,12 @@ export default function Cafes() {
               <Field label="Booking information">
                 <textarea value={form.bookingInfo} onChange={(e) => setForm({ ...form, bookingInfo: e.target.value })} className={`${inputCls} min-h-16`} placeholder="How members book; table minimums…" />
               </Field>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <Field label="Partner">
                   <select value={form.partner ? "yes" : "no"} onChange={(e) => setForm({ ...form, partner: e.target.value === "yes" })} className={inputCls}>
                     <option value="no">Listed only</option>
                     <option value="yes">Partner</option>
                   </select>
-                </Field>
-                <Field label="Historical Rate" hint="Percentage rate (read-only)">
-                  <div className={`${inputCls} flex items-center bg-white/[0.02] text-ivory-dim cursor-not-allowed select-none`}>
-                    {form.commissionPct != null ? `${form.commissionPct}%` : "Fixed"}
-                  </div>
                 </Field>
                 <Field label="Agreement reference">
                   <input value={form.agreementRef ?? ""} onChange={(e) => setForm({ ...form, agreementRef: e.target.value })} className={inputCls} placeholder="CAFE-2026-…" />

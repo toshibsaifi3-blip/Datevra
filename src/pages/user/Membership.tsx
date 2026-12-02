@@ -29,37 +29,6 @@ import {
 import { fmtDate, fmtExpiry, inr, timeAgo, useDbRefresh } from "./shared";
 import type { Payment, PlanId, Subscription } from "../../lib/types";
 
-type RazorpaySuccessResponse = {
-  razorpay_order_id: string;
-  razorpay_payment_id: string;
-  razorpay_signature: string;
-};
-
-type RazorpayCheckoutOptions = {
-  key: string;
-  amount: number;
-  currency: string;
-  name: string;
-  description: string;
-  order_id: string;
-  handler: (response: RazorpaySuccessResponse) => void | Promise<void>;
-  modal?: { ondismiss?: () => void };
-  theme?: { color?: string };
-};
-
-type RazorpayCheckoutInstance = {
-  open: () => void;
-  on: (event: "payment.failed", handler: (response: { error?: { description?: string } }) => void) => void;
-};
-
-type RazorpayCheckoutConstructor = new (options: RazorpayCheckoutOptions) => RazorpayCheckoutInstance;
-
-declare global {
-  interface Window {
-    Razorpay?: RazorpayCheckoutConstructor;
-  }
-}
-
 function loadRazorpayCheckout(): Promise<boolean> {
   if (window.Razorpay) return Promise.resolve(true);
   const existing = document.querySelector<HTMLScriptElement>("script[data-datevra-razorpay]");

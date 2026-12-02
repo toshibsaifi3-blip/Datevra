@@ -373,6 +373,9 @@ export function mapSubscription(r: Row): Subscription {
     startedAt: iso(r.started_at),
     expiresAt: isoNull(r.expires_at),
     autoRenew: bool(r.auto_renew),
+    sourcePassId: (r.source_pass_id as string | null) ?? null,
+    durationDays: typeof r.duration_days === "number" ? r.duration_days : null,
+    activatedAt: isoNull(r.activated_at),
   };
 }
 

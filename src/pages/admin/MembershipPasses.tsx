@@ -20,7 +20,7 @@ import {
   useToast,
 } from "../../components/ui";
 import { MigrationAlertBanner } from "../../components/MigrationAlertBanner";
-import { fmtDate, fmtDay, rowCls, tdCls, thCls } from "./_util";
+import { fmtDay, rowCls, tdCls, thCls } from "./_util";
 
 const STATUS_TONES: Record<MembershipPassStatus, "gold" | "green" | "muted" | "rose"> = {
   active: "gold",
@@ -66,7 +66,6 @@ export default function MembershipPasses() {
   const [planId, setPlanId] = useState<PlanId>("plus");
   const [durationDays, setDurationDays] = useState<number>(30);
   const [customDuration, setCustomDuration] = useState<string>("");
-  const [expiresAt, setExpiresAt] = useState<string>("");
   const [assigneeMode, setAssigneeMode] = useState<"unassigned" | "assigned">("unassigned");
   const [selectedUser, setSelectedUser] = useState<UserProfile | null>(null);
   const [userSearch, setUserSearch] = useState("");
@@ -145,7 +144,6 @@ export default function MembershipPasses() {
     setPlanId("plus");
     setDurationDays(30);
     setCustomDuration("");
-    setExpiresAt("");
     setAssigneeMode("unassigned");
     setSelectedUser(null);
     setUserSearch("");
@@ -164,21 +162,11 @@ export default function MembershipPasses() {
       return;
     }
 
-    // Migration 011 requires expires_at to be NOT NULL and in the future.
-    // If left blank by the administrator, default to 90 days from now.
-    const finalExpiresAt = expiresAt
-      ? new Date(expiresAt).toISOString()
-      : new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString();
-
-    if (new Date(finalExpiresAt).getTime() <= Date.now()) {
-      toast("Pass expiry must be in the future", "rose");
-      return;
-    }
-
+    // Membership passes never expire while unused; membership duration begins only upon redemption/activation.
     const input: CreateMembershipPassInput = {
       planId,
       durationDays: finalDays,
-      expiresAt: finalExpiresAt,
+      expiresAt: null,
       issuedToUserId: assigneeMode === "assigned" && selectedUser ? selectedUser.id : null,
       note: note.trim() || null,
     };
@@ -265,9 +253,9 @@ export default function MembershipPasses() {
           <p className="font-display text-2xl text-green-400 mt-1">{metrics.redeemed}</p>
         </div>
         <div className="glass-panel p-4 rounded-2xl border border-white/5">
-          <p className="text-xs uppercase tracking-wider text-mist">Revoked / Expired</p>
+          <p className="text-xs uppercase tracking-wider text-mist">Revoked</p>
           <p className="font-display text-2xl text-mist mt-1">
-            {metrics.revoked + metrics.expired}
+            {metrics.revoked}
           </p>
         </div>
       </div>
@@ -319,7 +307,7 @@ export default function MembershipPasses() {
           {/* Status Filter */}
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-mist mr-1">Status:</span>
-            {(["all", "active", "redeemed", "expired", "revoked"] as const).map((s) => (
+            {(["all", "active", "redeemed", "revoked"] as const).map((s) => (
               <button
                 key={s}
                 onClick={() => setStatusFilter(s)}
@@ -431,10 +419,10 @@ export default function MembershipPasses() {
                       <Badge tone={STATUS_TONES[p.status]}>{p.status}</Badge>
                     </td>
 
-                    {/* Expires */}
+                    {/* Validity */}
                     <td className={tdCls}>
                       <span className="text-mist text-xs">
-                        {p.expiresAt ? fmtDate(p.expiresAt) : "Never (Valid indefinitely)"}
+                        Never expires
                       </span>
                     </td>
 
@@ -580,23 +568,16 @@ export default function MembershipPasses() {
             </div>
           </div>
 
-          {/* 3. Pass Expiration Date (Optional) */}
-          <Field
-            label="3. Pass Expiry Date (Optional)"
-            hint="Leave blank to use the default 90-day redemption window."
-          >
-            <input
-              type="datetime-local"
-              value={expiresAt}
-              onChange={(e) => setExpiresAt(e.target.value)}
-              className={`${inputCls} appearance-none min-w-0`}
-            />
-          </Field>
+          {/* 2. Duration note */}
+          <div className="p-3 rounded-xl border border-champagne/25 bg-champagne/5 text-xs text-ivory-dim leading-relaxed">
+            <span className="text-champagne font-medium">Never expires while unused:</span>{" "}
+            Membership passes stay valid indefinitely until redeemed or revoked. Membership duration begins strictly upon redemption or scheduled tier activation.
+          </div>
 
-          {/* 4. Assignment Option */}
+          {/* 3. Assignment Option */}
           <div>
             <label className="text-xs uppercase tracking-[0.2em] text-mist block mb-2 font-medium">
-              4. Member Assignment
+              3. Member Assignment
             </label>
             <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 mb-3">
               <label className="flex items-center gap-2 cursor-pointer text-sm text-ivory">
@@ -678,9 +659,9 @@ export default function MembershipPasses() {
             )}
           </div>
 
-          {/* 5. Internal Admin Note */}
+          {/* 4. Internal Admin Note */}
           <Field
-            label="5. Admin Note / Campaign Tag (Optional)"
+            label="4. Admin Note / Campaign Tag (Optional)"
             hint="Internal record explaining why this pass was generated (e.g., VIP onboarding, Concierge comp, Influencer partnership)."
           >
             <input
@@ -776,10 +757,8 @@ export default function MembershipPasses() {
                 </span>
               </div>
               <div className="flex flex-wrap justify-between gap-2">
-                <span className="text-mist">Redemption Expiry:</span>
-                <span className="text-ivory font-medium">
-                  {createdPass.expiresAt ? fmtDate(createdPass.expiresAt) : "No expiry"}
-                </span>
+                <span className="text-mist">Unused Pass Expiry:</span>
+                <span className="text-champagne font-medium">Never expires</span>
               </div>
             </div>
 

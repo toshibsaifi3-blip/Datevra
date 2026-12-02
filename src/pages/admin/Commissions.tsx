@@ -91,7 +91,6 @@ export default function Commissions() {
                         <th className={thCls}>Agreement</th>
                         <th className={thCls}>Bookings</th>
                         <th className={thCls}>Revenue</th>
-                        <th className={thCls}>Historical Rate</th>
                         <th className={thCls}>Due</th>
                         <th className={thCls}>Action</th>
                       </tr>
@@ -110,12 +109,6 @@ export default function Commissions() {
                             </td>
                             <td className={`${tdCls} text-ivory-dim`}>{c.totalBookings}</td>
                             <td className={`${tdCls} text-ivory-dim whitespace-nowrap`}>{inr(c.revenue)}</td>
-                            <td className={tdCls}>
-                              {/* Read-only historical rate display; percentage input configuration removed */}
-                              <span className="text-ivory-dim font-medium text-xs">
-                                {c.commissionPct != null ? `${c.commissionPct}%` : "Fixed"}
-                              </span>
-                            </td>
                             <td className={`${tdCls} text-rosegold font-medium whitespace-nowrap`}>{inr(due)}</td>
                             <td className={tdCls}>
                               <button

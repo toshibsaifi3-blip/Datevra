@@ -5,7 +5,6 @@ import {
   LayoutDashboard,
   ScrollText,
   Users,
-  ShieldCheck,
   ShieldAlert,
   HeartHandshake,
   Crown,
@@ -705,7 +704,6 @@ const ADMIN_LINKS: AdminNavItem[] = [
 
   // People
   { to: "/admin/users", label: "Users", group: "People", icon: Users },
-  { to: "/admin/verification", label: "Verification", group: "People", icon: ShieldCheck },
   { to: "/admin/reports", label: "Reports & safety", group: "People", icon: ShieldAlert },
   { to: "/admin/matchmaking", label: "Matchmaking", group: "People", icon: HeartHandshake },
 

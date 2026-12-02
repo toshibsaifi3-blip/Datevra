@@ -143,6 +143,8 @@ html {
   scroll-behavior: smooth;
   overflow-x: clip;
   -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
@@ -162,8 +164,8 @@ body {
   }
 }
 
-/* Prevent iOS/Android browser auto-zoom on form focus across mobile & touch viewports without disabling accessible pinch-to-zoom */
-@media (pointer: coarse), (max-width: 1024px) {
+/* Prevent iOS/Android/tablet browser auto-zoom on form focus across mobile & touch viewports without disabling accessible pinch-to-zoom */
+@media (pointer: coarse), (any-pointer: coarse), (max-width: 1280px) {
   input, select, textarea {
     font-size: 16px !important;
   }

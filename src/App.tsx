@@ -47,7 +47,6 @@ const Blocked = lazy(() => import("./pages/user/Blocked"));
 
 const AdminOverview = lazy(() => import("./pages/admin/Overview"));
 const AdminUsers = lazy(() => import("./pages/admin/Users"));
-const AdminVerification = lazy(() => import("./pages/admin/Verification"));
 const AdminReports = lazy(() => import("./pages/admin/Reports"));
 const AdminMatchmaking = lazy(() => import("./pages/admin/Matchmaking"));
 const AdminMemberships = lazy(() => import("./pages/admin/Memberships"));
@@ -158,7 +157,6 @@ export default function App() {
                 <Route element={<AdminShell />}>
                   <Route path="admin" element={<AdminOverview />} />
                   <Route path="admin/users" element={<AdminUsers />} />
-                  <Route path="admin/verification" element={<AdminVerification />} />
                   <Route path="admin/reports" element={<AdminReports />} />
                   <Route path="admin/matchmaking" element={<AdminMatchmaking />} />
                   <Route path="admin/memberships" element={<AdminMemberships />} />

@@ -21,11 +21,12 @@
  */
 
 import { serve } from "https://deno.land/std@0.208.0/http/server.ts";
-import { callerUserId, serviceRole, json, UnauthorizedError } from "../_shared/supabase.ts";
+import { callerUserId, serviceRole, json, corsPreflight, UnauthorizedError } from "../_shared/supabase.ts";
 
 const VALID_PLANS = ["connect", "plus", "elite"] as const;
 
 serve(async (req) => {
+  if (req.method === "OPTIONS") return corsPreflight();
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   let userId: string;

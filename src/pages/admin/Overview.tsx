@@ -13,7 +13,7 @@ import {
   Calendar,
   AlertCircle,
   RefreshCw,
-  BadgeCheck,
+  Gift,
 } from "lucide-react";
 import { useAsync, useBackend } from "../../lib/data";
 import type { ActivityLog, Payment, UserProfile, DateApplication, DateBooking } from "../../lib/types";
@@ -112,9 +112,6 @@ export default function Overview() {
     const newRegistrations7d = users.filter((u) => new Date(u.createdAt).getTime() >= sevenDaysAgo).length;
     const newRegistrations30d = users.filter((u) => new Date(u.createdAt).getTime() >= thirtyDaysAgo).length;
 
-    // Unverified profiles
-    const pendingVerification = users.filter((u) => !u.verified).length;
-
     // Membership tier distribution
     const tierCounts = {
       connect: users.filter((u) => u.plan === "connect").length,
@@ -138,7 +135,6 @@ export default function Overview() {
     return {
       newRegistrations7d,
       newRegistrations30d,
-      pendingVerification,
       tierCounts,
       pendingAppsCount,
       upcomingBookingsCount,
@@ -324,25 +320,25 @@ export default function Overview() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
-            {/* Queue Item 1: Pending Verification */}
+            {/* Queue Item 1: Membership Passes */}
             <Link
-              to="/admin/verification"
+              to="/admin/membership-passes"
               className="p-4 rounded-xl bg-white/[0.02] hover:bg-white/[0.05] border hairline hover:border-rosegold/40 transition-all flex items-center justify-between group"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 flex items-center justify-center shrink-0">
-                  <BadgeCheck size={20} />
+                  <Gift size={20} />
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-ivory group-hover:text-rosegold transition-colors truncate">
-                    Profile Verification
+                    Membership Passes
                   </p>
-                  <p className="text-xs text-mist">Pending profile verifications</p>
+                  <p className="text-xs text-mist">Permanent concierge & promo passes</p>
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                  {metrics.pendingVerification}
+                  Manage
                 </span>
                 <ArrowRight size={14} className="text-mist group-hover:text-ivory group-hover:translate-x-0.5 transition-all" />
               </div>
@@ -575,7 +571,7 @@ export default function Overview() {
               <div className="p-8">
                 <EmptyState
                   title="No admin events yet"
-                  body="Administrative actions such as verifications, payment approvals, and status changes will record here."
+                  body="Administrative actions such as membership updates, payment approvals, and status changes will record here."
                 />
               </div>
             ) : (

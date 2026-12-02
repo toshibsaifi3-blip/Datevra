@@ -108,6 +108,7 @@ export default function Memberships() {
   // Metrics calculation
   const metrics = useMemo(() => {
     const active = subsRaw.filter((s) => s.status === "active");
+    const scheduled = subsRaw.filter((s) => s.status === "scheduled");
     const expired = subsRaw.filter((s) => s.status === "expired");
     const cancelled = subsRaw.filter((s) => s.status === "cancelled");
     const pending = subsRaw.filter((s) => s.status === "pending");
@@ -132,6 +133,7 @@ export default function Memberships() {
     return {
       total: subsRaw.length,
       activeCount: active.length,
+      scheduledCount: scheduled.length,
       expiredCount: expired.length,
       cancelledCount: cancelled.length,
       pendingCount: pending.length,
@@ -297,6 +299,8 @@ export default function Memberships() {
     switch (status) {
       case "active":
         return <Badge tone="green">Active</Badge>;
+      case "scheduled":
+        return <Badge tone="gold">Scheduled</Badge>;
       case "expired":
         return <Badge tone="muted">Expired</Badge>;
       case "cancelled":
@@ -441,6 +445,18 @@ export default function Memberships() {
           >
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
             <span>Active ({metrics.activeCount})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleStatusFilter("scheduled")}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 ${
+              statusFilter === "scheduled"
+                ? "bg-champagne/25 text-champagne border border-champagne/40"
+                : "text-mist hover:text-champagne bg-white/5 border border-white/5"
+            }`}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-champagne" />
+            <span>Scheduled ({metrics.scheduledCount})</span>
           </button>
           <button
             type="button"
@@ -723,8 +739,8 @@ export default function Memberships() {
                               </button>
                             )}
 
-                            {/* Cancel Subscription Control (Available for active only) */}
-                            {sub.status === "active" && (
+                            {/* Cancel Subscription Control (Available for active or scheduled) */}
+                            {(sub.status === "active" || sub.status === "scheduled") && (
                               <button
                                 type="button"
                                 disabled={isSubmitting}

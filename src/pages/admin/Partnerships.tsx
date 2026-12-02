@@ -34,14 +34,13 @@ export default function Partnerships() {
   };
 
   const downloadReport = () => {
-    const header = "Café,City,Agreement,Commission %,Total bookings,Revenue (₹),Commission due (₹)\n";
+    const header = "Café,City,Agreement,Total bookings,Revenue (₹),Settlement balance (₹)\n";
     const rows = partners
       .map((c) =>
         [
           `"${c.name.replace(/"/g, '""')}"`,
           c.city,
           c.agreementRef ?? "",
-          c.commissionPct,
           c.totalBookings,
           c.revenue,
           Math.round((c.revenue * c.commissionPct) / 100),
@@ -66,7 +65,7 @@ export default function Partnerships() {
         <SectionHead
           kicker="Venue network"
           title="Café Partnerships"
-          sub="Signed agreements, commission terms and per-partner performance. Export for the finance team."
+          sub="Signed agreements, settlement balances and per-partner performance. Export for the finance team."
           align="left"
         />
         {error && <p className="mt-6 text-sm text-rosegold">Couldn&apos;t load partnerships: {error}</p>}
@@ -107,7 +106,6 @@ export default function Partnerships() {
                       <tr>
                         <th className={thCls}>Café</th>
                         <th className={thCls}>Agreement ref</th>
-                        <th className={thCls}>Commission %</th>
                         <th className={thCls}>Bookings</th>
                         <th className={thCls}>Revenue</th>
                         <th className={thCls}>Due</th>
@@ -134,11 +132,6 @@ export default function Partnerships() {
                                     saveField(c, { agreementRef: e.target.value.trim() || null });
                                 }}
                               />
-                            </td>
-                            <td className={tdCls}>
-                              <span className="text-ivory-dim font-medium text-xs">
-                                {c.commissionPct != null ? `${c.commissionPct}%` : "Fixed"}
-                              </span>
                             </td>
                             <td className={`${tdCls} text-ivory-dim`}>{c.totalBookings}</td>
                             <td className={`${tdCls} text-ivory-dim whitespace-nowrap`}>{inr(c.revenue)}</td>
