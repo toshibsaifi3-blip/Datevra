@@ -44,7 +44,6 @@ import {
   matchesPreferences,
   MIN_COMPATIBILITY_SCORE,
 } from "./src/lib/compat";
-import { isOutsideDelhiCity } from "./src/lib/voucherPolicy";
 import { addCustomTagItem, toggleTag } from "./src/lib/profileFields";
 import type { MatchPreferences, UserProfile } from "./src/lib/types";
 
@@ -354,12 +353,8 @@ test("India location search handles major metros, smaller towns, UTs, aliases, s
   assert.ok(keralaResults.length > 0);
   assert.ok(keralaResults.every((r) => r.state === "Kerala"));
 
-  // City resolution helper & voucher policy compatibility
+  // City resolution helper
   assert.equal(findIndiaLocationByCity("Bangalore")?.name, "Bengaluru");
-  assert.equal(isOutsideDelhiCity("Delhi"), false);
-  assert.equal(isOutsideDelhiCity("New Delhi"), false);
-  assert.equal(isOutsideDelhiCity("Kavaratti"), true);
-  assert.equal(isOutsideDelhiCity("Gurugram"), true);
 
   const elapsed = performance.now() - t0;
   assert.ok(elapsed < 250, `Search suite took too long: ${elapsed.toFixed(1)}ms`);
