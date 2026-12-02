@@ -174,7 +174,7 @@ BEGIN
     'processed_at', v_now
   );
 END;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION public.sync_my_membership_state()
  RETURNS jsonb
@@ -191,7 +191,7 @@ BEGIN
 
   RETURN public.activate_due_scheduled_subscriptions(v_uid);
 END;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION public.admin_verify_payment(p_payment_id uuid)
  RETURNS payments
@@ -472,7 +472,7 @@ BEGIN
 
   RETURN v_payment;
 END;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION public.create_membership_pass(p_plan_id text, p_duration_days integer DEFAULT 30, p_expires_at timestamp with time zone DEFAULT NULL::timestamp with time zone, p_issued_to_user_id uuid DEFAULT NULL::uuid, p_note text DEFAULT NULL::text)
  RETURNS membership_passes
@@ -540,7 +540,7 @@ BEGIN
 
   RETURN v_pass;
 END;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION public.admin_extend_subscription(p_subscription_id uuid, p_extension_days integer, p_reason text DEFAULT NULL::text)
  RETURNS subscriptions
@@ -656,7 +656,7 @@ BEGIN
 
   RETURN v_sub;
 END;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION public.redeem_membership_pass(p_code text)
  RETURNS jsonb
@@ -1012,7 +1012,7 @@ BEGIN
     'subscription_id', v_sub_id
   );
 END;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION public.evaluate_initial_auto_date_offers(p_triggered_by text DEFAULT 'system'::text)
  RETURNS jsonb
@@ -1276,7 +1276,7 @@ BEGIN
     'shortfall', v_shortfall
   );
 END;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION public.respond_to_automatic_date_offer(p_offer_id uuid, p_accept boolean)
  RETURNS automatic_date_offers
@@ -1495,7 +1495,7 @@ BEGIN
 
   RETURN v_offer;
 END;
-$function$
+$function$;
 
 -- Restrict privileged membership operations to authenticated callers; each RPC
 -- performs its own auth/admin authorization check internally.
