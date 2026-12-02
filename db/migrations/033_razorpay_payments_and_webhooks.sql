@@ -73,52 +73,59 @@ BEGIN
     RAISE EXCEPTION 'INVALID_RAZORPAY_PAYMENT_ID';
   END IF;
 
+  SELECT * INTO v_payment FROM public.payments WHERE id=p_payment_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'PAYMENT_NOT_FOUND'; END IF;
+
+  IF v_payment.status='verified' THEN
+    IF v_payment.razorpay_payment_id IS DISTINCT FROM btrim(p_razorpay_payment_id) THEN
+      RAISE EXCEPTION 'VERIFIED_PAYMENT_ID_MISMATCH';
+    END IF;
+    SELECT * INTO v_sub FROM public.subscriptions WHERE payment_id=p_payment_id LIMIT 1;
+    IF NOT FOUND THEN
+      SELECT * INTO v_sub FROM public.subscriptions
+      WHERE user_id=v_payment.user_id AND status='active'
+      ORDER BY started_at DESC,created_at DESC LIMIT 1;
+    END IF;
+    RETURN jsonb_build_object(
+      'already_verified',true,'payment_id',v_payment.id,'subscription_id',v_sub.id,
+      'plan_id',v_payment.plan_id,'verified_at',v_payment.verified_at,
+      'expires_at',v_sub.expires_at,'queued',COALESCE(v_sub.status='scheduled',false)
+    );
+  END IF;
+  IF v_payment.status<>'pending' THEN RAISE EXCEPTION 'INVALID_PAYMENT_STATUS'; END IF;
+
+  -- Stage the gateway ID before invoking the same strict, queue-aware admin
+  -- verifier used by the dashboard. Any error rolls this update back atomically.
+  UPDATE public.payments
+  SET razorpay_payment_id=btrim(p_razorpay_payment_id),
+      method=COALESCE(NULLIF(btrim(p_method),''),'razorpay'),
+      updated_at=now()
+  WHERE id=p_payment_id;
+
   SELECT id INTO v_admin_id FROM public.profiles WHERE is_admin IS TRUE ORDER BY created_at LIMIT 1;
   IF v_admin_id IS NULL THEN RAISE EXCEPTION 'NO_ADMIN_CONFIGURED'; END IF;
 
   v_previous_claim := current_setting('request.jwt.claim.sub', true);
   BEGIN
-    PERFORM set_config('request.jwt.claim.sub', v_admin_id::text, true);
+    PERFORM set_config('request.jwt.claim.sub',v_admin_id::text,true);
     SELECT * INTO v_payment FROM public.admin_verify_payment(p_payment_id);
   EXCEPTION WHEN OTHERS THEN
-    PERFORM set_config('request.jwt.claim.sub', COALESCE(v_previous_claim,''), true);
+    PERFORM set_config('request.jwt.claim.sub',COALESCE(v_previous_claim,''),true);
     RAISE;
   END;
-  PERFORM set_config('request.jwt.claim.sub', COALESCE(v_previous_claim,''), true);
+  PERFORM set_config('request.jwt.claim.sub',COALESCE(v_previous_claim,''),true);
 
-  IF v_payment.razorpay_payment_id IS DISTINCT FROM btrim(p_razorpay_payment_id) THEN
-    -- Admin verification never fabricates a gateway ID. Persist the verified
-    -- ID and method only after the queue-aware admin RPC has validated the order.
-    UPDATE public.payments
-    SET razorpay_payment_id=btrim(p_razorpay_payment_id),
-        method=COALESCE(NULLIF(btrim(p_method),''),'razorpay'),
-        verified_at=COALESCE(verified_at,now()),
-        updated_at=now()
-    WHERE id=p_payment_id
-    RETURNING * INTO v_payment;
-  END IF;
-
-  SELECT * INTO v_sub
-  FROM public.subscriptions
-  WHERE payment_id=p_payment_id
-  LIMIT 1;
-
+  SELECT * INTO v_sub FROM public.subscriptions WHERE payment_id=p_payment_id LIMIT 1;
   IF NOT FOUND THEN
-    SELECT * INTO v_sub
-    FROM public.subscriptions
+    SELECT * INTO v_sub FROM public.subscriptions
     WHERE user_id=v_payment.user_id AND status='active'
-    ORDER BY started_at DESC, created_at DESC
-    LIMIT 1;
+    ORDER BY started_at DESC,created_at DESC LIMIT 1;
   END IF;
 
   RETURN jsonb_build_object(
-    'already_verified', v_payment.status='verified',
-    'payment_id',v_payment.id,
-    'subscription_id',v_sub.id,
-    'plan_id',v_payment.plan_id,
-    'verified_at',v_payment.verified_at,
-    'expires_at',v_sub.expires_at,
-    'queued',COALESCE(v_sub.status='scheduled',false)
+    'already_verified',false,'payment_id',v_payment.id,'subscription_id',v_sub.id,
+    'plan_id',v_payment.plan_id,'verified_at',v_payment.verified_at,
+    'expires_at',v_sub.expires_at,'queued',COALESCE(v_sub.status='scheduled',false)
   );
 END;
 $;
