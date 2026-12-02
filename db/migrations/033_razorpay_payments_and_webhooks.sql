@@ -62,7 +62,7 @@ RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public, datevra_internal, pg_temp
-AS $
+AS $$
 DECLARE
   v_admin_id uuid;
   v_previous_claim text;
@@ -128,7 +128,7 @@ BEGIN
     'expires_at',v_sub.expires_at,'queued',COALESCE(v_sub.status='scheduled',false)
   );
 END;
-$;
+$$;
 
 REVOKE ALL ON FUNCTION public.service_activate_verified_payment(uuid,text,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.service_activate_verified_payment(uuid,text,text) TO service_role;
@@ -142,7 +142,7 @@ RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public, datevra_internal, pg_temp
-AS $
+AS $$
 DECLARE
   v_payment public.payments%ROWTYPE;
   v_sub public.subscriptions%ROWTYPE;
@@ -219,7 +219,7 @@ BEGIN
   RETURN jsonb_build_object('reconciled',true,'already_refunded',false,
     'payment_id',v_payment.id,'manual_review_required',v_manual_review);
 END;
-$;
+$$;
 
 REVOKE ALL ON FUNCTION public.service_reconcile_refunded_payment(text,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.service_reconcile_refunded_payment(text,text) TO service_role;
