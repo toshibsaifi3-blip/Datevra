@@ -162,7 +162,7 @@ export interface Backend {
   cancelSubscription(subscriptionId: string, actorId: string, reason?: string): Promise<void>;
   extendSubscription(subscriptionId: string, extensionDays: number, actorId: string, reason?: string): Promise<Subscription>;
   purchaseMembership(userId: string, planId: PlanId, amount: number): Promise<Payment>;
-  verifyPayment(paymentId: string, actorId: string): Promise<Payment | undefined>;
+  verifyPayment(paymentId: string, actorId: string, razorpayDetails?: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string }): Promise<Payment | undefined>;
   recordCashPayment(userId: string, amount: number, note: string, actorId: string): Promise<Payment>;
   refundPayment(paymentId: string, actorId: string, reason?: string): Promise<void>;
   paymentsFor(userId: string): Promise<Payment[]>;
