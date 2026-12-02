@@ -1,8 +1,6 @@
 # Datevra — Supabase Edge Functions (Razorpay)
 
-Server-side payment endpoints. **Not deployed.** Written against the Razorpay
-REST API + webhook spec; they need secrets and a `supabase functions deploy`
-before they can serve traffic.
+Server-side payment endpoints. `create-order`, `verify-payment`, and `razorpay-webhook` are deployed to the production Supabase project. The frontend now invokes the authenticated checkout and verification endpoints. They fail closed until the required Razorpay secrets are configured.
 
 ## Functions
 
@@ -17,7 +15,7 @@ Shared code lives in `_shared/`:
 - `crypto.ts` — HMAC-SHA256 signature verification (WebCrypto only, no npm deps; unit-testable in Node).
 - `supabase.ts` — member-JWT identification + service-role client + `activateMembership()`.
 
-## Required secrets (NOT SET — do not use live keys during development)
+## Required secrets (must be configured before a real checkout)
 
 ```bash
 supabase secrets set RAZORPAY_KEY_ID=rzp_test_... \
@@ -31,7 +29,9 @@ key (`SUPABASE_SERVICE_ROLE_KEY`) and `SUPABASE_URL` / `SUPABASE_ANON_KEY` are
 provided automatically by the Functions environment — never put them in the
 browser bundle.
 
-## Deploy (NOT DONE)
+## Deployment status
+
+The three Razorpay payment functions are deployed. `expire-stale-date-offers` is handled by the active database cron job, so the optional HTTP endpoint is not required for the current schedule.
 
 ```bash
 supabase functions deploy create-order
@@ -45,19 +45,6 @@ Then register the webhook URL in the Razorpay dashboard:
 
 For `expire-stale-date-offers` secret generation and 5-minute external scheduler setup (not configured or active yet), see `supabase/functions/expire-stale-date-offers/README.md`.
 
-## Client wiring (follow-up, not done)
+## Client wiring
 
-`purchaseMembership` in `src/lib/supabase/db.ts` currently inserts a pending
-payment intent for manual admin verification (test-mode behavior). Once these
-functions are deployed and verified, replace that path with:
-
-```ts
-const { data, error } = await supabase.functions.invoke("create-order", {
-  body: { planId },
-});
-// then open Razorpay checkout with data.orderId / data.keyId,
-// and call verify-payment with the checkout result.
-```
-
-Until then, the app must keep the "pending — awaiting verification" UX and
-must never claim a payment succeeded without server verification.
+`src/lib/supabase/db.ts` now invokes `create-order`; the Membership page opens Razorpay Checkout and calls `verify-payment` with the signed checkout response. The UI only activates a membership after the server confirms the payment. Configure the required secrets and complete a test-mode end-to-end payment before enabling live credentials.
