@@ -1072,47 +1072,72 @@ async function extendSubscription(
 }
 
 /**
- * Creates a PENDING payment intent. Real capture/verification happens
- * server-side (Razorpay order + webhook → Edge Function). The client must
- * never mark a payment verified on its own.
+ * Create the Razorpay order server-side. The Edge Function derives the amount
+ * from membership_plans and creates the pending payment row atomically.
  */
-async function purchaseMembership(userId: string, planId: PlanId, amount: number): Promise<Payment> {
-  const res = await sb()
+async function purchaseMembership(userId: string, planId: PlanId, _amount: number): Promise<Payment> {
+  const orderRes = await sb().functions.invoke("create-order", { body: { planId } });
+  if (orderRes.error) {
+    throw new Error(orderRes.error.message || "Could not create a secure Razorpay order.");
+  }
+  const order = orderRes.data as {
+    paymentId?: string;
+    orderId?: string;
+    amount?: number;
+    currency?: string;
+    keyId?: string;
+  } | null;
+  if (!order?.paymentId || !order.orderId || !order.keyId) {
+    throw new Error("Razorpay did not return a complete checkout order.");
+  }
+  const paymentRes = await sb()
     .from("payments")
-    .insert({
-      user_id: userId,
-      kind: "membership",
-      amount,
-      plan_id: planId,
-      status: "pending",
-      razorpay_order_id: `order_pending_${Date.now().toString(36)}`,
-      method: "razorpay",
-    })
     .select("*")
+    .eq("id", order.paymentId)
+    .eq("user_id", userId)
     .single();
-  if (res.error)
-    throw new Error(
-      `Could not start checkout: ${res.error.message}. The payments Edge Function may not be configured yet.`,
-    );
-  return mapPayment(res.data as Record<string, unknown>);
+  if (paymentRes.error || !paymentRes.data) {
+    throw new Error(paymentRes.error?.message || "Could not load the pending payment record.");
+  }
+  return {
+    ...mapPayment(paymentRes.data as Record<string, unknown>),
+    razorpayKeyId: order.keyId,
+  };
 }
 
-/** Admin/server-side verification. Members cannot call this (RLS).
+/** Admin/server-side verification. Members use the signed Edge Function path. */
+. Members cannot call this (RLS).
  *  TEST MODE ONLY: the production path is the verify-payment Edge
  *  Function. The status guard on the update makes double-verification
  *  a no-op even if two admins click at once. */
-async function verifyPayment(paymentId: string, _actorId: string): Promise<Payment | undefined> {
-  // Call atomic server-side RPC (migration 021)
+async function verifyPayment(
+  paymentId: string,
+  _actorId: string,
+  razorpayDetails?: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string },
+): Promise<Payment | undefined> {
+  if (razorpayDetails) {
+    const edgeRes = await sb().functions.invoke("verify-payment", {
+      body: { paymentId, ...razorpayDetails },
+    });
+    if (edgeRes.error) {
+      throw new Error(edgeRes.error.message || "Razorpay payment verification failed.");
+    }
+    const paymentRes = await sb().from("payments").select("*").eq("id", paymentId).single();
+    if (paymentRes.error || !paymentRes.data) {
+      throw new Error(paymentRes.error?.message || "Could not reload the verified payment.");
+    }
+    return mapPayment(paymentRes.data as Record<string, unknown>);
+  }
+
+  // Admin-only manual verification fallback; it remains protected by is_admin().
   const rpcRes = await sb().rpc("admin_verify_payment", { p_payment_id: paymentId });
   if (rpcRes.error) {
     if (rpcRes.error.code === "PGRST202" || rpcRes.error.code === "42883") {
-      throw new Error("MIGRATION_REQUIRED: admin_verify_payment RPC is not installed. Please apply migration 021.");
+      throw new Error("MIGRATION_REQUIRED: admin_verify_payment RPC is not installed.");
     }
     throw new Error(rpcRes.error.message || `Could not verify payment: ${paymentId}`);
   }
-  if (!rpcRes.data) {
-    throw new Error("Verification RPC returned an empty response.");
-  }
+  if (!rpcRes.data) throw new Error("Verification RPC returned an empty response.");
   return mapPayment(rpcRes.data as Record<string, unknown>);
 }
 
