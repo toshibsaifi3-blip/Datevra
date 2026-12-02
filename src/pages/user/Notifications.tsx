@@ -19,7 +19,6 @@ const KIND_ICON: Record<NotificationKind, string> = {
   pass: "🎟",
   date_offer: "🥂",
   date_invitation: "✉",
-  voucher: "✦",
 };
 
 export default function Notifications() {
