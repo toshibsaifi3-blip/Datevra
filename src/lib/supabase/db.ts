@@ -51,10 +51,6 @@ import type {
   SubmitDateInvitationReservationInput,
   Subscription,
   UserProfile,
-  UserVoucher,
-  VoucherOtpChallengeResponse,
-  VoucherOtpStatusRecord,
-  VoucherSettings,
   RevokeComplimentaryPassResult,
 } from "../types";
 import {
@@ -90,9 +86,6 @@ import {
   mapReport,
   mapSettings,
   mapSubscription,
-  mapUserVoucher,
-  mapVoucherOtpStatus,
-  mapVoucherSettings,
   profileCompleteness,
   type Row,
   unmapCafe,
@@ -1932,182 +1925,6 @@ async function acknowledgeMembershipCelebration(
   return unwrapCelebrationAckRpcResult(res);
 }
 
-/* ---------------- outside-Delhi vouchers & OTP (Req 8) ---------------- */
-
-async function getVoucherSettings(): Promise<VoucherSettings> {
-  const res = await sb().from("voucher_settings").select("*").eq("id", 1).maybeSingle();
-  if (res.error) {
-    if (res.error.code === "PGRST205" || res.error.message.includes("schema cache")) {
-      return {
-        enabled: false,
-        voucherValueInr: null,
-        maxClaimsPerUser: 1,
-        maxTotalVouchers: null,
-        expiryDays: 30,
-        excludedCities: ["delhi", "new delhi"],
-        ncrPolicyNote:
-          "Excludes NCT of Delhi (Delhi, New Delhi). Delhi-NCR cities are treated as outside-Delhi unless explicitly added to excluded cities.",
-        usageRules:
-          "Limited-value, non-cash-withdrawable Datevra credit. Single-use only.",
-      };
-    }
-    throw new Error(res.error.message);
-  }
-  if (!res.data) {
-    return {
-      enabled: false,
-      voucherValueInr: null,
-      maxClaimsPerUser: 1,
-      maxTotalVouchers: null,
-      expiryDays: 30,
-      excludedCities: ["delhi", "new delhi"],
-      ncrPolicyNote:
-        "Excludes NCT of Delhi (Delhi, New Delhi). Delhi-NCR cities are treated as outside-Delhi unless explicitly added to excluded cities.",
-      usageRules:
-        "Limited-value, non-cash-withdrawable Datevra credit. Single-use only.",
-    };
-  }
-  return mapVoucherSettings(res.data as Row);
-}
-
-async function updateVoucherSettings(
-  settings: Partial<VoucherSettings>,
-  _adminId: string,
-): Promise<VoucherSettings> {
-  const res = await sb().rpc("admin_update_voucher_settings", {
-    p_enabled: settings.enabled ?? false,
-    p_voucher_value_inr: settings.voucherValueInr ?? null,
-    p_max_claims_per_user: settings.maxClaimsPerUser ?? 1,
-    p_max_total_vouchers: settings.maxTotalVouchers ?? null,
-    p_expiry_days: settings.expiryDays ?? 30,
-    p_excluded_cities: settings.excludedCities ?? ["delhi", "new delhi"],
-    p_usage_rules: settings.usageRules ?? null,
-  });
-  if (res.error) throw new Error(res.error.message);
-  return mapVoucherSettings(res.data as Row);
-}
-
-async function listAllVouchers(): Promise<UserVoucher[]> {
-  const res = await sb()
-    .from("user_vouchers")
-    .select("*, profiles:user_id(first_name, email)")
-    .order("created_at", { ascending: false });
-  if (res.error) {
-    if (res.error.code === "PGRST205" || res.error.message.includes("schema cache")) {
-      throw new Error("MIGRATION_REQUIRED:032:user_vouchers:Apply db/migrations/032_outside_delhi_vouchers_and_otp.sql.");
-    }
-    throw new Error(res.error.message);
-  }
-  return (res.data as Row[]).map(mapUserVoucher);
-}
-
-async function myVouchers(userId: string): Promise<UserVoucher[]> {
-  const res = await sb()
-    .from("user_vouchers")
-    .select("*")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: false });
-  if (res.error) {
-    if (res.error.code === "PGRST205" || res.error.message.includes("schema cache")) return [];
-    throw new Error(res.error.message);
-  }
-  return (res.data as Row[]).map(mapUserVoucher);
-}
-
-async function callEdgeFunction<T>(name: string, payload: Record<string, unknown>): Promise<T> {
-  const { data: sessionData } = await sb().auth.getSession();
-  const token = sessionData.session?.access_token;
-  if (!token) throw new Error("Authentication required.");
-
-  const resp = await fetch(`${SUPABASE_URL}/functions/v1/${name}`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-      apikey: SUPABASE_ANON_KEY,
-    },
-    body: JSON.stringify(payload),
-  });
-  const body = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!resp.ok) {
-    throw new Error(
-      typeof body.error === "string"
-        ? body.error
-        : `Edge Function ${name} failed with status ${resp.status}.`,
-    );
-  }
-  return body as T;
-}
-
-async function requestVoucherOtp(
-  _userId: string,
-  channel: "email" | "sms",
-  phone?: string,
-): Promise<VoucherOtpChallengeResponse> {
-  const data = await callEdgeFunction<{
-    challenge_id: string;
-    channel: "email" | "sms";
-    destination_masked: string;
-    expires_at: string;
-  }>("voucher-otp-request", { channel, phone });
-  return {
-    challengeId: data.challenge_id,
-    channel: data.channel,
-    destinationMasked: data.destination_masked,
-    expiresAt: data.expires_at,
-  };
-}
-
-async function verifyVoucherOtpAndClaim(
-  _userId: string,
-  challengeId: string,
-  otp: string,
-): Promise<UserVoucher> {
-  const data = await callEdgeFunction<{ verified: boolean; voucher: Row }>(
-    "voucher-otp-verify",
-    { challenge_id: challengeId, otp },
-  );
-  if (!data.verified || !data.voucher) {
-    throw new Error("OTP verification failed.");
-  }
-  return mapUserVoucher(data.voucher);
-}
-
-async function redeemVoucher(
-  code: string,
-  _userId: string,
-  redemptionRef?: string,
-): Promise<UserVoucher> {
-  const res = await sb().rpc("redeem_outside_delhi_voucher", {
-    p_code: code,
-    p_redemption_ref: redemptionRef ?? null,
-  });
-  if (res.error) throw new Error(res.error.message);
-  return mapUserVoucher(res.data as Row);
-}
-
-async function revokeVoucher(
-  voucherId: string,
-  reason: string | null,
-  _adminId: string,
-): Promise<UserVoucher> {
-  const res = await sb().rpc("admin_revoke_voucher", {
-    p_voucher_id: voucherId,
-    p_reason: reason ?? null,
-  });
-  if (res.error) throw new Error(res.error.message);
-  return mapUserVoucher(res.data as Row);
-}
-
-async function listVoucherOtpStatus(): Promise<VoucherOtpStatusRecord[]> {
-  const res = await sb().rpc("admin_list_voucher_otp_status", { p_limit: 50 });
-  if (res.error) {
-    if (res.error.code === "PGRST202" || res.error.code === "42883") return [];
-    throw new Error(res.error.message);
-  }
-  return ((res.data ?? []) as Row[]).map(mapVoucherOtpStatus);
-}
-
 /* ---------------- member date invitations & café reservations (Migration 038) ---------------- */
 
 function isMissingMigration038Error(err: { code?: string; message?: string } | null): boolean {
@@ -2298,7 +2115,6 @@ const EVENT_TABLES: Record<BackendEvent, string[]> = {
   proposals: ["match_proposals"],
   date_offers: ["automatic_date_offers", "manual_date_offers"],
   invitations: ["date_invitations", "date_invitation_recipients"],
-  vouchers: ["voucher_settings", "user_vouchers"],
   member_invitations: ["member_date_invitations"],
   invitation_reservations: ["date_invitation_reservations"],
 };
@@ -2447,15 +2263,6 @@ export const supabaseBackend = {
   respondToDateInvitation,
   acknowledgeMembershipCelebration,
   acknowledgeDateOfferCelebration,
-  getVoucherSettings,
-  updateVoucherSettings,
-  listAllVouchers,
-  myVouchers,
-  requestVoucherOtp,
-  verifyVoucherOtpAndClaim,
-  redeemVoucher,
-  revokeVoucher,
-  listVoucherOtpStatus,
   searchMembersForDateInvitation,
   getMyDateInvitationAllowance,
   sendMemberDateInvitation,
