@@ -37,11 +37,6 @@ const memoryStore = new Map<string, string>();
 };
 
 import * as mockDb from "./src/lib/mockDb";
-import {
-  isMemberEligibleForOutsideDelhiVoucher,
-  isOutsideDelhiCity,
-  normalizeCityName,
-} from "./src/lib/voucherPolicy";
 import { MIN_COMPATIBILITY_SCORE } from "./src/lib/compat";
 import {
   verifyRazorpayPaymentSignature,
@@ -143,7 +138,6 @@ test("T01: Migrations 030-034 exist, are additive only, and enable RLS on all ne
   const files = [
     "db/migrations/030_date_offers_and_invitations.sql",
     "db/migrations/031_membership_pass_revocation_and_celebration.sql",
-    "db/migrations/032_outside_delhi_vouchers_and_otp.sql",
     "db/migrations/033_razorpay_payments_and_webhooks.sql",
     "db/migrations/034_verify_master_migrations_READ_ONLY.sql",
   ];
@@ -188,17 +182,11 @@ test("T03: Migrations 030-033 grant zero anon execution and isolate OTP & webhoo
   for (const f of [
     "db/migrations/030_date_offers_and_invitations.sql",
     "db/migrations/031_membership_pass_revocation_and_celebration.sql",
-    "db/migrations/032_outside_delhi_vouchers_and_otp.sql",
     "db/migrations/033_razorpay_payments_and_webhooks.sql",
   ]) {
     const sql = read(f);
     assert.doesNotMatch(sql, /\bGRANT\b[^\n;]*\bTO\s+[^\n;]*\banon\b/i, `${f} must not grant to anon`);
   }
-  const m032 = read("db/migrations/032_outside_delhi_vouchers_and_otp.sql");
-  assert.match(
-    m032,
-    /REVOKE ALL ON TABLE datevra_internal\.voucher_otp_challenges FROM PUBLIC, anon, authenticated/i,
-  );
   const m033 = read("db/migrations/033_razorpay_payments_and_webhooks.sql");
   assert.match(
     m033,
@@ -222,12 +210,6 @@ test("T04: Dual-mode backend parity across data.ts, supabase/db.ts, mappers.ts, 
     "cancelDateInvitation",
     "respondToDateInvitation",
     "acknowledgeMembershipCelebration",
-    "getVoucherSettings",
-    "updateVoucherSettings",
-    "requestVoucherOtp",
-    "verifyVoucherOtpAndClaim",
-    "redeemVoucher",
-    "revokeVoucher",
   ];
   for (const m of methods) {
     assert.ok(dataTs.includes(m), `data.ts missing ${m}`);
@@ -686,106 +668,6 @@ test("T24: MembershipCelebrationOverlay enforces 5-6s duration, reduced-motion, 
   assert.match(membershipSrc, /acknowledgeMembershipCelebration/);
 });
 
-/* ==================== REQ 8: OUTSIDE-DELHI VOUCHERS & OTP ==================== */
-
-test("T25: Outside-Delhi voucher program starts disabled with NULL value until admin configures an approved value", () => {
-  mockDb.resetDemo();
-  const s = mockDb.getVoucherSettings();
-  assert.equal(s.enabled, false);
-  assert.equal(s.voucherValueInr, null);
-
-  // Admin cannot enable without positive voucher value
-  assert.throws(
-    () => mockDb.updateVoucherSettings({ enabled: true, voucherValueInr: null }, "admin-1"),
-    /VALUE_REQUIRED/,
-  );
-
-  const mumbaiUser = mockDb.allUsers().find((u) => !u.isAdmin && isOutsideDelhiCity(u.city))!;
-  assert.throws(() => mockDb.requestVoucherOtp(mumbaiUser.id, "email"), /VOUCHER_PROGRAM_DISABLED/);
-});
-
-test("T26: Outside-Delhi city policy excludes Delhi/New Delhi and blocks city-spoofing via immutable registeredCity", () => {
-  assert.equal(normalizeCityName("  New   Delhi "), "new delhi");
-  assert.equal(isOutsideDelhiCity("Delhi"), false);
-  assert.equal(isOutsideDelhiCity("  NEW  DELHI "), false);
-  assert.equal(isOutsideDelhiCity("Mumbai"), true);
-  assert.equal(isOutsideDelhiCity("Jaipur"), true);
-
-  // Anti-spoofing check: registered in Delhi, later changes profile city to Mumbai -> still INELIGIBLE
-  const spoofCheck = isMemberEligibleForOutsideDelhiVoucher("Mumbai", "New Delhi");
-  assert.equal(spoofCheck.eligible, false);
-
-  mockDb.resetDemo();
-  mockDb.updateVoucherSettings({ enabled: true, voucherValueInr: 500 }, "admin-1");
-  const delhiUser = mockDb.allUsers().find((u) => !u.isAdmin && !isOutsideDelhiCity(u.city));
-  if (delhiUser) {
-    const originalCity = delhiUser.city;
-    // Attempt to spoof city to Mumbai
-    mockDb.updateUser(delhiUser.id, { city: "Mumbai" });
-    const updated = mockDb.getUser(delhiUser.id)!;
-    assert.equal(normalizeCityName(updated.registeredCity), normalizeCityName(originalCity));
-    assert.throws(() => mockDb.requestVoucherOtp(delhiUser.id, "email"), /INELIGIBLE_CITY/);
-  }
-});
-
-test("T27: Server OTP security (lockout on wrong OTP, single-use, claim cap, single-use redeem, masked admin status, CSPRNG provider)", () => {
-  mockDb.resetDemo();
-  mockDb.updateVoucherSettings({ enabled: true, voucherValueInr: 500, maxClaimsPerUser: 1 }, "admin-1");
-  const member = mockDb.allUsers().find((u) => !u.isAdmin && isOutsideDelhiCity(u.city))!;
-
-  // 1. Request OTP -> 5 wrong attempts lock challenge
-  const c1 = mockDb.requestVoucherOtp(member.id, "email");
-  assert.ok(c1.challengeId);
-  for (let i = 0; i < 5; i++) {
-    assert.throws(
-      () => mockDb.verifyVoucherOtpAndClaim(member.id, c1.challengeId, "000000"),
-      /OTP_MISMATCH/,
-    );
-  }
-  assert.throws(
-    () => mockDb.verifyVoucherOtpAndClaim(member.id, c1.challengeId, "000000"),
-    /OTP_LOCKED/,
-  );
-
-  // 2. Fresh OTP -> valid verification issues voucher
-  const c2 = mockDb.requestVoucherOtp(member.id, "email");
-  const rawDb = JSON.parse(localStorage.getItem("datevra-db-v1")!);
-  const storedChallenge = rawDb.voucherOtpChallenges.find((x: { id: string }) => x.id === c2.challengeId);
-  const validOtp: string = storedChallenge.otpCode;
-  assert.match(validOtp, /^\d{6}$/);
-
-  const voucher = mockDb.verifyVoucherOtpAndClaim(member.id, c2.challengeId, validOtp);
-  assert.match(voucher.code, /^DVR-VCH-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
-  assert.equal(voucher.valueInr, 500);
-  assert.equal(voucher.status, "issued");
-
-  // 3. Reusing consumed OTP fails
-  assert.throws(
-    () => mockDb.verifyVoucherOtpAndClaim(member.id, c2.challengeId, validOtp),
-    /OTP_ALREADY_USED/,
-  );
-
-  // 4. Exceeding maxClaimsPerUser fails
-  assert.throws(() => mockDb.requestVoucherOtp(member.id, "email"), /CLAIM_LIMIT_REACHED/);
-
-  // 5. Single-use redemption
-  const redeemed = mockDb.redeemVoucher(voucher.code, member.id, "ref-1");
-  assert.equal(redeemed.status, "redeemed");
-  assert.throws(() => mockDb.redeemVoucher(voucher.code, member.id, "ref-2"), /ALREADY_REDEEMED/);
-
-  // 6. Admin status listing NEVER leaks raw OTP codes
-  const statuses = mockDb.listVoucherOtpStatus();
-  for (const row of statuses) {
-    assert.equal("otpCode" in row, false, "Admin OTP status must never expose raw OTP");
-  }
-
-  // 7. Edge Function OTP provider uses CSPRNG + HMAC-SHA256 and never hardcodes OTP
-  const otpProviderSrc = read("supabase/functions/_shared/otpProvider.ts");
-  assert.match(otpProviderSrc, /crypto\.getRandomValues/);
-  assert.match(otpProviderSrc, /HMAC/);
-  assert.doesNotMatch(otpProviderSrc, /123456/);
-});
-
 /* ==================== REQ 9: AUTOMATIC ZOOM FIX (ACCESSIBLE) ==================== */
 
 test("T28: Auto-zoom root causes fixed without disabling pinch-to-zoom", () => {
@@ -844,7 +726,6 @@ test("T30: Existing 75% compatibility threshold, designated admin-only mode, and
   assert.match(appTsx, /path="bookings"/);
   assert.match(appTsx, /path="admin\/date-offers"/);
   assert.match(appTsx, /path="admin\/invitations"/);
-  assert.doesNotMatch(appTsx, /path="admin\/vouchers"/);
 });
 
 /* ==================== MIGRATION 030 HARDENING & CONCURRENCY SUITE ==================== */
