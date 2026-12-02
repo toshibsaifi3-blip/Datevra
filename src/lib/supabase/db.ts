@@ -1106,10 +1106,6 @@ async function purchaseMembership(userId: string, planId: PlanId, _amount: numbe
 }
 
 /** Admin/server-side verification. Members use the signed Edge Function path. */
-. Members cannot call this (RLS).
- *  TEST MODE ONLY: the production path is the verify-payment Edge
- *  Function. The status guard on the update makes double-verification
- *  a no-op even if two admins click at once. */
 async function verifyPayment(
   paymentId: string,
   _actorId: string,
