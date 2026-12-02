@@ -126,8 +126,7 @@ export type NotificationKind =
   | "match_proposal"
   | "pass"
   | "date_offer"
-  | "date_invitation"
-  | "voucher";
+  | "date_invitation";
 
 export interface AppNotification {
   id: string;
@@ -568,68 +567,6 @@ export interface CreateDateInvitationInput {
   venue: string;
   message?: string | null;
   expiresAt?: string | null;
-}
-
-/* ---------------- Outside-Delhi Money Vouchers & OTP (Requirement 8) ---------------- */
-
-export type VoucherStatus = "issued" | "redeemed" | "expired" | "revoked";
-
-export interface VoucherSettings {
-  enabled: boolean;
-  voucherValueInr: number | null;
-  maxClaimsPerUser: number;
-  maxTotalVouchers: number | null;
-  expiryDays: number;
-  excludedCities: string[];
-  ncrPolicyNote: string;
-  usageRules: string;
-  updatedByAdminId?: string | null;
-  updatedAt?: string;
-}
-
-export interface UserVoucher {
-  id: string;
-  userId: string;
-  userName?: string | null;
-  userEmail?: string | null;
-  code: string;
-  valueInr: number;
-  nonCashWithdrawable: boolean;
-  status: VoucherStatus;
-  cityAtClaim: string;
-  registeredCityAtClaim: string;
-  otpChallengeId: string | null;
-  otpVerifiedAt: string;
-  expiresAt: string;
-  redeemedAt: string | null;
-  redemptionRef: string | null;
-  revokedAt: string | null;
-  revokedByAdminId?: string | null;
-  revocationReason: string | null;
-  createdAt: string;
-}
-
-export interface VoucherOtpStatusRecord {
-  id: string;
-  userId: string;
-  channel: "email" | "sms";
-  destinationMasked: string;
-  status: "pending" | "verified" | "expired" | "locked" | "consumed";
-  attemptCount: number;
-  maxAttempts: number;
-  expiresAt: string;
-  verifiedAt: string | null;
-  consumedAt: string | null;
-  createdAt: string;
-}
-
-export interface VoucherOtpChallengeResponse {
-  challengeId: string;
-  channel: "email" | "sms";
-  destinationMasked: string;
-  expiresAt: string;
-  /** Demo-mode only helper when running offline without an external OTP provider. Never set in Supabase mode. */
-  demoHint?: string;
 }
 
 /* ---------------- Member-to-Member Date Invitations & Café Reservations ---------------- */
