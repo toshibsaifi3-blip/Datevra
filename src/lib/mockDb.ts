@@ -44,13 +44,7 @@ import type {
 import { DEMO_PROFILES, SEED_CAFES, SEED_EXPERIENCES } from "../data/seed";
 import { sanitizeRealLocation } from "../data/worldLocations";
 import { isExpiryActive, isValidPlanId, resolveActivePlanId } from "./membershipTier";
-import {
-  buildDateInvitationAllowance,
-  computeBillingPeriodWindow,
-  derivePublicMemberCode,
-  selectActiveAuthoritativeSubscription,
-  SIGNATURE_MONTHLY_DATE_INVITATION_LIMIT,
-} from "./subscriptionPlans";
+import { derivePublicMemberCode } from "./subscriptionPlans";
 import {
   computeCompatibility,
   evaluateMatchEligibility,
@@ -3609,5 +3603,50 @@ export function acknowledgeDateOfferCelebration(
     emit("date_offers");
   }
   return offer.userBCelebrationShownAt;
+}
+
+/* Member-to-member invitations are backed by Supabase RPCs.
+ * Demo mode intentionally fails closed rather than simulating membership
+ * quotas, reservations, or private member data in localStorage.
+ */
+export function searchMembersForDateInvitation(
+  _callerId: string, _query: string, _limit?: number,
+): MemberSearchCandidate[] {
+  throw new Error("Member invitations require the connected Datevra backend.");
+}
+export function getMyDateInvitationAllowance(_userId: string): DateInvitationAllowance {
+  throw new Error("Member invitation allowances require the connected Datevra backend.");
+}
+export function sendMemberDateInvitation(
+  _senderId: string, _recipientId: string, _message?: string | null,
+): MemberDateInvitation {
+  throw new Error("Sending member invitations requires the connected Datevra backend.");
+}
+export function listMyMemberDateInvitations(_userId: string): MemberDateInvitation[] {
+  throw new Error("Member invitations require the connected Datevra backend.");
+}
+export function respondToMemberDateInvitation(
+  _invitationId: string, _userId: string, _accept: boolean,
+): MemberDateInvitation {
+  throw new Error("Responding to member invitations requires the connected Datevra backend.");
+}
+export function chooseDateInvitationManageByOwn(
+  _invitationId: string, _userId: string,
+): MemberDateInvitation {
+  throw new Error("Managing a member invitation requires the connected Datevra backend.");
+}
+export function submitDateInvitationReservation(
+  _input: SubmitDateInvitationReservationInput, _userId: string,
+): DateInvitationReservation {
+  throw new Error("Reservation requests require the connected Datevra backend.");
+}
+export function adminListInvitationReservations(_adminId: string): DateInvitationReservation[] {
+  throw new Error("Invitation reservation management requires the connected Datevra backend.");
+}
+export function adminUpdateInvitationReservationStatus(
+  _reservationId: string, _status: DateInvitationReservationStatus,
+  _adminId: string, _adminNote?: string | null,
+): DateInvitationReservation {
+  throw new Error("Invitation reservation management requires the connected Datevra backend.");
 }
 
