@@ -237,6 +237,8 @@ export interface Payment {
   status: PaymentStatus;
   razorpayOrderId: string | null;
   razorpayPaymentId: string | null;
+  /** Transient public Razorpay key returned by create-order; never persisted. */
+  razorpayKeyId?: string;
   method: string;
   verifiedAt?: string | null;
   celebrationShownAt?: string | null;
