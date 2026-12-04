@@ -75,6 +75,8 @@ export function mapProfile(r: Row): UserProfile {
     id: str(r.id),
     email: str(r.email),
     firstName: str(r.first_name, "Member"),
+    lastName: str(r.last_name),
+    phone: str(r.phone),
     age: num(r.age, 18),
     gender: (str(r.gender, "woman") as UserProfile["gender"]),
     interestedIn: (str(r.interested_in, "everyone") as UserProfile["interestedIn"]),
@@ -106,6 +108,8 @@ export function mapProfile(r: Row): UserProfile {
 export function unmapProfilePatch(patch: Partial<UserProfile>): Row {
   const out: Row = {};
   if (patch.firstName !== undefined) out.first_name = patch.firstName;
+  if (patch.lastName !== undefined) out.last_name = patch.lastName;
+  if (patch.phone !== undefined) out.phone = patch.phone;
   if (patch.age !== undefined) out.age = patch.age;
   if (patch.gender !== undefined) out.gender = patch.gender;
   if (patch.interestedIn !== undefined) out.interested_in = patch.interestedIn;
@@ -289,6 +293,12 @@ export function mapBooking(r: Row): DateBooking {
       num(r.amount) === 0 && str(r.payment_status, "pending") === "verified"
         ? "not_required"
         : BOOKING_PAYMENT_STATUS[str(r.payment_status, "pending")] ?? "pending",
+    guestCount: typeof r.guest_count === "number" ? r.guest_count : undefined,
+    contactName: (r.contact_name as string | null) ?? null,
+    contactEmail: (r.contact_email as string | null) ?? null,
+    note: (r.note as string | null) ?? null,
+    paymentId: (r.payment_id as string | null) ?? null,
+    confirmationEmailSentAt: isoNull(r.confirmation_email_sent_at),
     createdAt: iso(r.created_at),
   };
 }
@@ -356,6 +366,12 @@ export function mapPayment(r: Row): Payment {
     kind: str(r.kind, "membership") as Payment["kind"],
     amount: num(r.amount),
     planId: (r.plan_id as PlanId | null) ?? null,
+    experienceId: (r.experience_id as string | null) ?? null,
+    bookingId: (r.booking_id as string | null) ?? null,
+    metadata:
+      r.metadata && typeof r.metadata === "object"
+        ? (r.metadata as Record<string, unknown>)
+        : null,
     status: str(r.status, "pending") as Payment["status"],
     razorpayOrderId: (r.razorpay_order_id as string | null) ?? null,
     razorpayPaymentId: (r.razorpay_payment_id as string | null) ?? null,
@@ -784,4 +800,3 @@ export function mapMemberDateInvitation(r: Row): MemberDateInvitation {
     reservation: reservationRow ? mapDateInvitationReservation(reservationRow) : null,
   };
 }
-
