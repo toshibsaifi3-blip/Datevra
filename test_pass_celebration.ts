@@ -609,3 +609,13 @@ test("10. Video presentation supports 9:16 layout, safe areas, audio/skip contro
   assert.match(myPassesSrc, /<PassCelebrationOverlay/);
   assert.match(myPassesSrc, /isConfirmedComplimentaryPassRedemption/);
 });
+
+
+test("P11: Purchase celebration has a hard autoplay/stalled-media timeout and no purchase dismissal controls", () => {
+  const overlay = read("src/components/PassCelebrationOverlay.tsx");
+  assert.match(overlay, /Hard failsafe[\s\S]*?7200/);
+  assert.match(overlay, /finishPurchaseAuto\(celebration\)/);
+  assert.match(overlay, /\{!isPurchase && \([\s\S]*?Skip celebration/);
+  assert.match(overlay, /Replay control ONLY for redemption[\s\S]*?\{!isPurchase/);
+  assert.match(overlay, /Bottom celebration copy & action bar \(purchase auto-dismisses[\s\S]*?\{!isPurchase/);
+});
