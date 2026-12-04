@@ -3035,7 +3035,7 @@ export function respondToAutomaticDateOffer(
         venue: offer.venue,
         status: "upcoming",
         amount: 0,
-        paymentStatus: "pending",
+        paymentStatus: "not_required",
         createdAt: nowIso,
       };
       db.bookings.unshift(bk);
@@ -3356,7 +3356,7 @@ export function respondToManualDateOffer(
         venue: offer.venue,
         status: "upcoming",
         amount: 0,
-        paymentStatus: "pending",
+        paymentStatus: "not_required",
         createdAt: nowIso,
       };
       db.bookings.unshift(bk);
@@ -3667,7 +3667,7 @@ export function respondToDateInvitation(
         venue: inv.venue,
         status: "upcoming",
         amount: 0,
-        paymentStatus: "pending",
+        paymentStatus: "not_required",
         createdAt: nowIso,
       };
       db.bookings.unshift(bk);
