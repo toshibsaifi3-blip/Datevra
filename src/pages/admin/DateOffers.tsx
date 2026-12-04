@@ -296,7 +296,7 @@ export default function AdminDateOffers() {
                   {summary.totalEligibleMatches} / {summary.thresholdTarget} Eligible Mutual Matches
                 </h2>
                 <p className="text-sm text-mist mt-1 max-w-2xl">
-                  Once Datevra reaches 100 eligible mutual matches (≥ 75% compatibility, non-blocked, active members), the system triggers exactly one initial batch of up to 10 automatic date offers. Both partners must accept before any booking is created.
+                  Once Datevra reaches 100 eligible mutual matches (≥ 60% compatibility, non-blocked, active members), the system triggers exactly one initial batch of up to 10 automatic date offers. Both partners must accept before any booking is created.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -367,7 +367,7 @@ export default function AdminDateOffers() {
           ) : autoOffers.length === 0 ? (
             <EmptyState
               title="No automatic date offers generated yet"
-              body="Automatic date offers are generated once when the platform crosses 100 eligible mutual matches (≥ 75% compatibility)."
+              body="Automatic date offers are generated once when the platform crosses 100 eligible mutual matches (≥ 60% compatibility)."
             />
           ) : (
             <div className="overflow-x-auto rounded-2xl border border-white/10 glass">
