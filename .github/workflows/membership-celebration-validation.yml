@@ -48,6 +48,8 @@ on:
       - "src/components/layout.tsx"
       - "src/context/AuthContext.tsx"
       - "src/lib/supabase/auth.ts"
+      - "supabase/functions/**"
+      - "supabase/functions/**"
       - "src/lib/supabase/auth.ts"
       - "src/App.tsx"
       - "src/lib/types.ts"
