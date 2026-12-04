@@ -16,15 +16,19 @@ import {
   register as mockRegister,
 } from "../lib/mockDb";
 import {
+  supaEnsureProfile,
   supaGetProfile,
   supaGetUserId,
   supaOnAuthChange,
   supaResendSignupOtp,
   supaSendPasswordReset,
+  supaSendPhoneOtp,
   supaSignIn,
+  supaSignInWithOAuth,
   supaSignOut,
   supaSignUp,
   supaUpdatePassword,
+  supaVerifyPhoneOtp,
   supaVerifySignupOtp,
   type SupaSignUpInput,
 } from "../lib/supabase/auth";
@@ -72,6 +76,13 @@ interface AuthContextValue {
   ready: boolean;
   mode: "demo" | "supabase";
   login: (email: string, password: string) => Promise<AuthResult>;
+  loginWithOAuth: (provider: "google" | "apple") => Promise<AuthResult>;
+  sendPhoneOtp: (phoneE164: string) => Promise<AuthResult>;
+  verifyPhoneOtp: (
+    phoneE164: string,
+    token: string,
+    profile?: Partial<SupaSignUpInput>,
+  ) => Promise<AuthResult>;
   register: (input: SupaSignUpInput) => Promise<AuthResult>;
   verifySignupOtp: (
     email: string,
@@ -127,7 +138,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setReady(true);
       return;
     }
-    const [profile, role] = await Promise.all([supaGetProfile(uid), supaRole(uid)]);
+    let [profile, role] = await Promise.all([supaGetProfile(uid), supaRole(uid)]);
+    if (!profile) {
+      profile = await supaEnsureProfile(uid);
+    }
     const finalRole: "user" | "admin" = role === "admin" || Boolean(profile?.isAdmin) ? "admin" : "user";
     setSession({ userId: uid, role: finalRole });
     setUser(profile);
@@ -147,6 +161,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => offs.forEach((off) => off());
   }, [refresh]);
 
+  // Keep authenticated member's profile & membership tier immediately synced across pages
+  useEffect(() => {
+    if (!isSupabaseConfigured || !session?.userId) return;
+    const c = getSupabase();
+    if (!c) return;
+    const uid = session.userId;
+    const ch = c
+      .channel(`dv-auth-sync-${uid}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "profiles", filter: `id=eq.${uid}` },
+        () => void refresh(),
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "subscriptions", filter: `user_id=eq.${uid}` },
+        () => void refresh(),
+      )
+      .subscribe();
+    return () => {
+      void c.removeChannel(ch);
+    };
+  }, [session?.userId, refresh]);
+
   const login = useCallback(
     async (email: string, password: string): Promise<AuthResult> => {
       if (!isSupabaseConfigured) {
@@ -157,6 +195,53 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const r = await supaSignIn(email, password);
       if (r.ok) await refresh();
       return r.ok ? { ok: true } : { ok: false, error: r.error ?? "Sign-in failed." };
+    },
+    [refresh],
+  );
+
+  const loginWithOAuth = useCallback(
+    async (provider: "google" | "apple"): Promise<AuthResult> => {
+      if (!isSupabaseConfigured) {
+        return {
+          ok: false,
+          error: `${provider === "google" ? "Google" : "Apple"} sign-in requires a live Supabase connection.`,
+        };
+      }
+      const r = await supaSignInWithOAuth(provider);
+      return r.ok ? { ok: true } : { ok: false, error: r.error ?? "Social sign-in failed." };
+    },
+    [],
+  );
+
+  const sendPhoneOtp = useCallback(async (phoneE164: string): Promise<AuthResult> => {
+    if (!isSupabaseConfigured) {
+      return {
+        ok: false,
+        error: "Phone OTP sign-in requires a live Supabase connection with SMS enabled.",
+      };
+    }
+    const r = await supaSendPhoneOtp(phoneE164);
+    return r.ok
+      ? { ok: true, notice: "A 6-digit verification code has been sent via SMS." }
+      : { ok: false, error: r.error ?? "Could not send SMS verification code." };
+  }, []);
+
+  const verifyPhoneOtp = useCallback(
+    async (
+      phoneE164: string,
+      token: string,
+      profile?: Partial<SupaSignUpInput>,
+    ): Promise<AuthResult> => {
+      if (!isSupabaseConfigured) {
+        return {
+          ok: false,
+          error: "Phone OTP verification requires a live Supabase connection.",
+        };
+      }
+      const r = await supaVerifyPhoneOtp(phoneE164, token, profile);
+      if (!r.ok) return { ok: false, error: r.error ?? "Phone verification failed." };
+      await refresh();
+      return { ok: true };
     },
     [refresh],
   );
@@ -257,6 +342,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ready,
       mode,
       login,
+      loginWithOAuth,
+      sendPhoneOtp,
+      verifyPhoneOtp,
       register,
       verifySignupOtp,
       resendSignupOtp,
@@ -265,7 +353,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refresh,
       sendPasswordReset,
     }),
-    [session, user, ready, mode, login, register, verifySignupOtp, resendSignupOtp, updatePassword, logout, refresh, sendPasswordReset],
+    [
+      session,
+      user,
+      ready,
+      mode,
+      login,
+      loginWithOAuth,
+      sendPhoneOtp,
+      verifyPhoneOtp,
+      register,
+      verifySignupOtp,
+      resendSignupOtp,
+      updatePassword,
+      logout,
+      refresh,
+      sendPasswordReset,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
