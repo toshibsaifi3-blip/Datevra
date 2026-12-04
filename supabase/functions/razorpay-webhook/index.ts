@@ -6,11 +6,14 @@
  *
  * Handled events:
  *  - payment.captured               → atomically verifies pending payment &
- *                                     activates membership via service_activate_verified_payment.
- *  - payment.failed                 → marks matching pending payment failed.
+ *                                     confirms membership, experience reservation,
+ *                                     or date invitation reservation + sends
+ *                                     idempotent Resend confirmation email.
+ *  - payment.failed                 → marks matching pending payment & linked
+ *                                     unpaid reservation failed (never confirms).
  *  - refund.processed /
- *    payment.refunded               → atomically reconciles refund via
- *                                     service_reconcile_refunded_payment.
+ *    payment.refunded               → atomically reconciles refund across
+ *                                     memberships and reservations.
  *
  * Idempotency:
  *  - Every delivered event is recorded in public.payment_webhook_events using
@@ -20,12 +23,19 @@
 
 import { serve } from "https://deno.land/std@0.208.0/http/server.ts";
 import { verifyRazorpayWebhookSignature } from "../_shared/crypto.ts";
-import { sendExperienceConfirmationEmail } from "../_shared/email.ts";
+import {
+  sendExperienceConfirmationEmail,
+  sendReservationConfirmationEmail,
+} from "../_shared/email.ts";
 import {
   serviceRole,
   activateVerifiedPayment,
   activateVerifiedExperiencePayment,
+  activateVerifiedInvitationReservationPayment,
   markBookingEmailSent,
+  markInvitationReservationEmailSent,
+  recordReservationEmailError,
+  markReservationPaymentFailed,
   reconcileRefundedPayment,
   json,
 } from "../_shared/supabase.ts";
@@ -100,7 +110,7 @@ serve(async (req) => {
 
     const { data: existing } = await db
       .from("payments")
-      .select("id, user_id, kind, status, plan_id, experience_id, amount, metadata")
+      .select("id, user_id, kind, status, plan_id, experience_id, invitation_reservation_id, amount, metadata")
       .eq("razorpay_order_id", orderId)
       .maybeSingle();
 
@@ -134,7 +144,7 @@ serve(async (req) => {
         actor_id: existing.user_id,
         actor_role: "system",
         action: "payment.amount_mismatch",
-        detail: `Captured ${capturedPaise} ${capturedCurrency} for payment ${existing.id}, expected ${expectedPaise} INR. Held for manual review.`,
+        detail: `Captured ${capturedPaise} ${capturedCurrency} for payment ${existing.id}, expected ${expectedPaise} INR. Held for review.`,
       });
       await db
         .from("payment_webhook_events")
@@ -144,6 +154,53 @@ serve(async (req) => {
     }
 
     try {
+      if (existing.kind === "date_invitation_reservation") {
+        const activated = await activateVerifiedInvitationReservationPayment(
+          db,
+          existing.id,
+          paymentRzpId,
+          "razorpay",
+        );
+        if (!activated.confirmation_email_sent_at && activated.reservation_id && activated.contact_email) {
+          const meta = (existing.metadata ?? {}) as Record<string, unknown>;
+          const pairLabel =
+            activated.sender_name && activated.recipient_name
+              ? `Date Invitation · ${activated.sender_name} & ${activated.recipient_name} at ${activated.cafe_name ?? "Partner Café"}`
+              : `Date Invitation · ${activated.cafe_name ?? "Partner Café"}`;
+          const emailRes = await sendReservationConfirmationEmail({
+            to: activated.contact_email,
+            contactName: activated.contact_name ?? "Datevra Member",
+            reservationId: activated.reservation_id,
+            bookingName: pairLabel,
+            venue: activated.cafe_city
+              ? `${activated.cafe_name ?? "Partner Café"}, ${activated.cafe_city}`
+              : activated.cafe_name ?? "Partner Café",
+            date: activated.date ?? "",
+            time: activated.time ?? "",
+            guestCount: activated.guest_count ?? 2,
+            amountInr: activated.amount ?? Number(existing.amount),
+            paymentReference: activated.payment_reference ?? paymentRzpId,
+            note: typeof meta.specialRequests === "string" ? meta.specialRequests : null,
+          });
+          if (emailRes.sent) {
+            await markInvitationReservationEmailSent(db, activated.reservation_id);
+          } else {
+            await recordReservationEmailError(
+              db,
+              "date_invitation_reservation",
+              activated.reservation_id,
+              emailRes.reason || "EMAIL_DISPATCH_FAILED",
+            );
+          }
+        }
+        return json({
+          ok: true,
+          already: Boolean(activated.already_verified),
+          paymentId: activated.payment_id,
+          reservationId: activated.reservation_id,
+        });
+      }
+
       if (existing.kind === "experience") {
         const activated = await activateVerifiedExperiencePayment(
           db,
@@ -163,10 +220,18 @@ serve(async (req) => {
             time: activated.time ?? "",
             guestCount: activated.guest_count ?? 1,
             amountInr: activated.amount ?? Number(existing.amount),
+            paymentReference: activated.payment_reference ?? paymentRzpId,
             note: typeof meta.note === "string" ? meta.note : null,
           });
           if (emailRes.sent) {
             await markBookingEmailSent(db, activated.booking_id);
+          } else {
+            await recordReservationEmailError(
+              db,
+              "experience",
+              activated.booking_id,
+              emailRes.reason || "EMAIL_DISPATCH_FAILED",
+            );
           }
         }
         return json({
@@ -196,11 +261,8 @@ serve(async (req) => {
   }
 
   if (eventType === "payment.failed" && payment) {
-    await db
-      .from("payments")
-      .update({ status: "failed" })
-      .eq("razorpay_order_id", orderId)
-      .eq("status", "pending");
+    const errReason = String(payment.error_description ?? payment.error_reason ?? "Payment failed");
+    await markReservationPaymentFailed(db, orderId, errReason);
     return json({ ok: true });
   }
 

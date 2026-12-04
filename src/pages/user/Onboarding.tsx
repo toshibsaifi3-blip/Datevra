@@ -6,10 +6,10 @@ import { useBackend } from "../../lib/data";
 import { CITIES } from "../../data/seed";
 import { INTEREST_CATEGORIES } from "../../data/interests";
 import { LIFESTYLE_CATEGORIES } from "../../data/lifestyle";
-import { relationshipGoalOptionsWithLegacy } from "../../data/relationshipGoals";
 import { CatalogTagPicker } from "../../components/CatalogTagPicker";
 import { HobbiesPicker } from "../../components/HobbiesPicker";
 import { IndiaLocationPicker } from "../../components/IndiaLocationPicker";
+import { RelationshipIntentionsDropdown } from "../../components/RelationshipIntentionsDropdown";
 import {
   Avatar,
   Badge,
@@ -118,11 +118,6 @@ export default function Onboarding() {
         photos: user?.photos ?? [],
       }),
     [bio, relationshipIntent, city, interests, user?.photos],
-  );
-
-  const relationshipGoalOptions = useMemo(
-    () => relationshipGoalOptionsWithLegacy(relationshipIntent),
-    [relationshipIntent],
   );
 
   if (!user) return null;
@@ -471,29 +466,11 @@ export default function Onboarding() {
                     </div>
                   </Field>
 
-                  <Field label="Relationship intent (optional)">
-                    <div className="space-y-2">
-                      {relationshipGoalOptions.map((intent) => {
-                        const selected = relationshipIntent === intent;
-                        return (
-                          <button
-                            key={intent}
-                            type="button"
-                            onClick={() => setRelationshipIntent(selected ? "" : intent)}
-                            aria-pressed={selected}
-                            className={`w-full text-left min-h-[44px] py-3 px-4 rounded-xl border text-sm transition-all flex items-center justify-between ${
-                              selected
-                                ? "border-champagne bg-champagne/15 text-champagne"
-                                : "border-white/10 bg-white/5 text-ivory hover:border-white/20"
-                            }`}
-                          >
-                            <span>{intent}</span>
-                            {selected && <span aria-hidden>✓</span>}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </Field>
+                  <RelationshipIntentionsDropdown
+                    label="Relationship intentions (optional)"
+                    value={relationshipIntent}
+                    onChange={setRelationshipIntent}
+                  />
                 </div>
               )}
 

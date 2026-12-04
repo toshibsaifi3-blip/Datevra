@@ -19,6 +19,8 @@ import type {
   ComplimentaryPass,
   Conversation,
   CreateDateInvitationInput,
+  CreateDateInvitationReservationOrderInput,
+  CreateDateInvitationReservationOrderResult,
   CreateExperienceOrderInput,
   CreateManualDateOfferInput,
   DailyUsage,
@@ -53,6 +55,7 @@ import type {
   Subscription,
   UserProfile,
   RevokeComplimentaryPassResult,
+  VerifyDateInvitationReservationPaymentResult,
   VerifyExperiencePaymentResult,
 } from "../types";
 import {
@@ -164,16 +167,30 @@ async function getUser(id: string): Promise<UserProfile | undefined> {
     return mapProfile(res.data as Record<string, unknown>);
   }
   // Member-safe lookup via SECURITY DEFINER function (migration 003 / 036).
+  // discovery_profile is intentionally restricted to authenticated members only.
+  if (!uid) return undefined;
   // Maps through mapPublicProfile so phone and email are guaranteed absent.
   const res = await sb().rpc("discovery_profile", { p_id: id });
-  if (res.error) throw new Error(`Could not load profile: ${res.error.message}`);
+  if (res.error) {
+    if (res.error.code === "42501" || /permission denied/i.test(res.error.message)) {
+      return undefined;
+    }
+    throw new Error(`Could not load profile: ${res.error.message}`);
+  }
   const row = (res.data as Record<string, unknown>[] | null)?.[0];
   return row ? mapPublicProfile(row) : undefined;
 }
 
 async function listProfiles(): Promise<UserProfile[]> {
   // Member-safe discovery set via SECURITY DEFINER function (migration 003 / 040).
+  // discovery_profiles is intentionally restricted to authenticated members only (anon revoked).
+  const { data: sessionData } = await sb().auth.getSession();
+  if (!sessionData.session) return [];
+
   const res = await sb().rpc("discovery_profiles");
+  if (res.error && (res.error.code === "42501" || /permission denied/i.test(res.error.message))) {
+    return [];
+  }
   const rows = throwIf(res, "Could not load profiles") as Record<string, unknown>[];
   return rows
     .map((r) => mapPublicProfile(r))
@@ -1227,6 +1244,9 @@ async function verifyExperiencePayment(
     ok?: boolean;
     error?: string;
     bookingId?: string | null;
+    paymentReference?: string | null;
+    confirmedAt?: string | null;
+    confirmationMessage?: string;
     emailSent?: boolean;
     emailReason?: string;
   } | null;
@@ -1241,9 +1261,154 @@ async function verifyExperiencePayment(
   return {
     payment,
     bookingId: data?.bookingId ?? payment.bookingId ?? null,
+    paymentReference: data?.paymentReference ?? payment.razorpayPaymentId ?? null,
+    confirmedAt: data?.confirmedAt ?? payment.verifiedAt ?? new Date().toISOString(),
+    reservationStatus: "CONFIRMED",
+    confirmationMessage: data?.confirmationMessage || "Your reservation is confirmed.",
     emailSent: Boolean(data?.emailSent),
     emailReason: data?.emailReason,
   };
+}
+
+/**
+ * Create a server-priced Razorpay order for an accepted Date Invitation café reservation.
+ * The Edge Function validates invitation ownership, reads `cafes.reservation_fee`
+ * authoritatively from Postgres, creates/reuses a pending reservation, and returns
+ * the Razorpay order details.
+ */
+async function createDateInvitationReservationOrder(
+  userId: string,
+  input: CreateDateInvitationReservationOrderInput,
+): Promise<CreateDateInvitationReservationOrderResult> {
+  const orderRes = await sb().functions.invoke("create-order", {
+    body: {
+      kind: "date_invitation_reservation",
+      invitationId: input.invitationId,
+      cafeId: input.cafeId,
+      reservationDate: input.reservationDate,
+      preferredTime: input.preferredTime,
+      guestCount: input.guestCount,
+      specialRequests: input.specialRequests ?? "",
+      contactName: input.contactName ?? "",
+      contactEmail: input.contactEmail ?? "",
+    },
+  });
+  if (orderRes.error) {
+    throw new Error(orderRes.error.message || "Could not create a secure Razorpay order.");
+  }
+  const order = orderRes.data as {
+    paymentId?: string;
+    reservationId?: string;
+    invitationId?: string;
+    orderId?: string;
+    amount?: number;
+    amountInr?: number;
+    currency?: string;
+    keyId?: string;
+    cafeName?: string;
+    cafeCity?: string | null;
+    error?: string;
+  } | null;
+  if (order?.error) {
+    throw new Error(order.error);
+  }
+  if (!order?.paymentId || !order.reservationId || !order.orderId || !order.keyId) {
+    throw new Error("Razorpay did not return a complete reservation checkout order.");
+  }
+  const paymentRes = await sb()
+    .from("payments")
+    .select("*")
+    .eq("id", order.paymentId)
+    .eq("user_id", userId)
+    .single();
+  if (paymentRes.error || !paymentRes.data) {
+    throw new Error(
+      paymentRes.error?.message || "Could not load the pending reservation payment.",
+    );
+  }
+  const payment: Payment = {
+    ...mapPayment(paymentRes.data as Record<string, unknown>),
+    razorpayKeyId: order.keyId,
+  };
+  return {
+    payment,
+    reservationId: order.reservationId,
+    invitationId: order.invitationId ?? input.invitationId,
+    cafeName: order.cafeName ?? "Partner Café",
+    cafeCity: order.cafeCity ?? null,
+    amountInr: order.amountInr ?? payment.amount,
+  };
+}
+
+/**
+ * Verify a Razorpay Date Invitation reservation payment server-side,
+ * automatically confirm the reservation, and dispatch the Resend confirmation email.
+ */
+async function verifyDateInvitationReservationPayment(
+  paymentId: string,
+  _userId: string,
+  razorpayDetails?: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string },
+): Promise<VerifyDateInvitationReservationPaymentResult> {
+  if (!razorpayDetails) {
+    throw new Error("Missing Razorpay payment signature details for verification.");
+  }
+  const edgeRes = await sb().functions.invoke("verify-payment", {
+    body: { paymentId, ...razorpayDetails },
+  });
+  if (edgeRes.error) {
+    throw new Error(edgeRes.error.message || "Razorpay payment verification failed.");
+  }
+  const data = edgeRes.data as {
+    ok?: boolean;
+    error?: string;
+    reservationId?: string | null;
+    invitationId?: string | null;
+    cafeName?: string | null;
+    date?: string | null;
+    time?: string | null;
+    guestCount?: number;
+    paymentReference?: string | null;
+    confirmedAt?: string | null;
+    confirmationMessage?: string;
+    emailSent?: boolean;
+    emailReason?: string;
+  } | null;
+  if (data?.error) {
+    throw new Error(data.error);
+  }
+  const paymentRes = await sb().from("payments").select("*").eq("id", paymentId).single();
+  if (paymentRes.error || !paymentRes.data) {
+    throw new Error(paymentRes.error?.message || "Could not reload the verified payment.");
+  }
+  const payment = mapPayment(paymentRes.data as Record<string, unknown>);
+  return {
+    payment,
+    reservationId: data?.reservationId ?? payment.invitationReservationId ?? "",
+    invitationId: data?.invitationId ?? null,
+    cafeName: data?.cafeName ?? null,
+    date: data?.date ?? null,
+    time: data?.time ?? null,
+    guestCount: data?.guestCount,
+    paymentReference: data?.paymentReference ?? payment.razorpayPaymentId ?? null,
+    confirmedAt: data?.confirmedAt ?? payment.verifiedAt ?? new Date().toISOString(),
+    reservationStatus: "CONFIRMED",
+    confirmationMessage: data?.confirmationMessage || "Your reservation is confirmed.",
+    emailSent: Boolean(data?.emailSent),
+    emailReason: data?.emailReason,
+  };
+}
+
+/**
+ * Payment failure state is reconciled authoritatively via Razorpay webhook
+ * (`payment.failed` -> `service_mark_reservation_payment_failed`). Client
+ * cancellations do not directly mutate `public.payments` (write-revoked).
+ */
+async function failReservationPayment(
+  _paymentId: string,
+  _userId: string,
+  _reason?: string,
+): Promise<void> {
+  // No-op on client in Supabase mode: server-side webhook handles authoritative failed status.
 }
 
 async function recordCashPayment(
@@ -2364,6 +2529,9 @@ export const supabaseBackend = {
   verifyPayment,
   createExperienceOrder,
   verifyExperiencePayment,
+  createDateInvitationReservationOrder,
+  verifyDateInvitationReservationPayment,
+  failReservationPayment,
   recordCashPayment,
   refundPayment,
   paymentsFor,

@@ -308,7 +308,7 @@ const BOOKING_PAYMENT_STATUS: Record<string, DateBooking["paymentStatus"]> = {
   verified: "paid",
   paid: "paid",
   refunded: "refunded",
-  failed: "pending",
+  failed: "failed",
 };
 
 export function mapBooking(r: Row): DateBooking {
@@ -332,7 +332,11 @@ export function mapBooking(r: Row): DateBooking {
     contactEmail: (r.contact_email as string | null) ?? null,
     note: (r.note as string | null) ?? null,
     paymentId: (r.payment_id as string | null) ?? null,
+    paymentReference: (r.payment_reference as string | null) ?? null,
+    paidAt: isoNull(r.paid_at),
+    confirmedAt: isoNull(r.confirmed_at),
     confirmationEmailSentAt: isoNull(r.confirmation_email_sent_at),
+    confirmationEmailError: (r.confirmation_email_error as string | null) ?? null,
     createdAt: iso(r.created_at),
   };
 }
@@ -365,6 +369,10 @@ export function mapCafe(r: Row): Cafe {
     totalBookings: num(r.total_bookings),
     revenue: num(r.revenue),
     menu: str(r.menu),
+    reservationFee:
+      typeof r.reservation_fee === "number" && r.reservation_fee > 0
+        ? Math.round(r.reservation_fee)
+        : 499,
   };
 }
 
@@ -402,6 +410,7 @@ export function mapPayment(r: Row): Payment {
     planId: (r.plan_id as PlanId | null) ?? null,
     experienceId: (r.experience_id as string | null) ?? null,
     bookingId: (r.booking_id as string | null) ?? null,
+    invitationReservationId: (r.invitation_reservation_id as string | null) ?? null,
     metadata:
       r.metadata && typeof r.metadata === "object"
         ? (r.metadata as Record<string, unknown>)
@@ -776,6 +785,15 @@ export function mapDateInvitationAllowance(r: Row): DateInvitationAllowance {
 }
 
 export function mapDateInvitationReservation(r: Row): DateInvitationReservation {
+  const rawPayStatus = str(r.payment_status, "pending");
+  const paymentStatus: DateInvitationReservation["paymentStatus"] =
+    rawPayStatus === "paid" || rawPayStatus === "verified"
+      ? "paid"
+      : rawPayStatus === "failed"
+        ? "failed"
+        : rawPayStatus === "refunded"
+          ? "refunded"
+          : "pending";
   return {
     id: str(r.id),
     invitationId: str(r.invitation_id),
@@ -783,8 +801,11 @@ export function mapDateInvitationReservation(r: Row): DateInvitationReservation 
     recipientId: str(r.recipient_id),
     requestedByUserId: str(r.requested_by_user_id),
     senderName: (r.sender_name as string | null) ?? null,
+    senderEmail: (r.sender_email as string | null) ?? null,
     recipientName: (r.recipient_name as string | null) ?? null,
+    recipientEmail: (r.recipient_email as string | null) ?? null,
     requestedByName: (r.requested_by_name as string | null) ?? null,
+    requestedByEmail: (r.requested_by_email as string | null) ?? null,
     cafeId: str(r.cafe_id),
     cafeName: str(r.cafe_name),
     cafeCity: (r.cafe_city as string | null) ?? null,
@@ -793,6 +814,16 @@ export function mapDateInvitationReservation(r: Row): DateInvitationReservation 
     guestCount: num(r.guest_count, 2),
     specialRequests: str(r.special_requests),
     status: str(r.status, "pending") as DateInvitationReservation["status"],
+    paymentId: (r.payment_id as string | null) ?? null,
+    paymentStatus,
+    paymentAmount: num(r.payment_amount, 0),
+    paymentReference: (r.payment_reference as string | null) ?? null,
+    paidAt: isoNull(r.paid_at),
+    confirmedAt: isoNull(r.confirmed_at),
+    confirmationEmailSentAt: isoNull(r.confirmation_email_sent_at),
+    confirmationEmailError: (r.confirmation_email_error as string | null) ?? null,
+    contactName: (r.contact_name as string | null) ?? null,
+    contactEmail: (r.contact_email as string | null) ?? null,
     adminNote: str(r.admin_note),
     reviewedByAdminId: (r.reviewed_by_admin_id as string | null) ?? null,
     reviewedAt: isoNull(r.reviewed_at),

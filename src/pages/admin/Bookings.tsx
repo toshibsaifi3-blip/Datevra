@@ -1,601 +1,617 @@
 import { useEffect, useMemo, useState } from "react";
+import { CheckCircle2, CreditCard, Eye, Mail, Search, ShieldCheck } from "lucide-react";
 import type {
-  BookingStatus,
   Cafe,
   DateBooking,
   DateExperience,
   DateInvitationReservation,
-  DateInvitationReservationStatus,
+  Payment,
   UserProfile,
 } from "../../lib/types";
 import { useAsync, useBackend } from "../../lib/data";
 import { useAuth } from "../../context/AuthContext";
-import { Badge, EmptyState, Modal, SectionHead, Skeleton, inputCls, useToast } from "../../components/ui";
+import { Badge, EmptyState, Modal, SectionHead, Skeleton, inputCls } from "../../components/ui";
 import { MigrationAlertBanner } from "../../components/MigrationAlertBanner";
+import {
+  buildUnifiedAdminReservations,
+  filterAndSortAdminReservations,
+  formatPaymentStatusLabel,
+  formatReservationStatusLabel,
+  paymentStatusTone,
+  reservationStatusTone,
+  type AdminReservationSort,
+  type AdminUnifiedReservation,
+  type NormalizedPaymentStatus,
+  type NormalizedReservationStatus,
+} from "../../lib/reservationCheckout";
 import { fmtDate, inr, rowCls, tdCls, thCls } from "./_util";
 
-const STATUS_TONES: Record<BookingStatus, "gold" | "green" | "muted"> = {
-  upcoming: "gold",
-  completed: "green",
-  cancelled: "muted",
-};
-
-const PAY_TONES: Record<DateBooking["paymentStatus"], "gold" | "green" | "muted"> = {
-  pending: "gold",
-  paid: "green",
-  refunded: "muted",
-  not_required: "muted",
-};
-
-const RES_STATUS_TONES: Record<
-  DateInvitationReservationStatus,
-  "gold" | "green" | "muted" | "rose"
-> = {
-  pending: "gold",
-  approved: "green",
-  confirmed: "green",
-  rejected: "rose",
-  cancelled: "muted",
-};
+function fmtDateTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
 
 export default function Bookings() {
   const { session } = useAuth();
-  const { toast } = useToast();
   const db = useBackend();
-  const [activeTab, setActiveTab] = useState<"reservations" | "curated">("reservations");
-
-  // Curated Bookings state
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [cancelTarget, setCancelTarget] = useState<DateBooking | null>(null);
-  const [inFlight, setInFlight] = useState(false);
-
-  // Invitation Reservations state
-  const [resStatusFilter, setResStatusFilter] = useState("all");
-  const [resSearch, setResSearch] = useState("");
-  const [manageTarget, setManageTarget] = useState<DateInvitationReservation | null>(null);
-  const [nextResStatus, setNextResStatus] = useState<DateInvitationReservationStatus>("approved");
-  const [nextAdminNote, setNextAdminNote] = useState("");
-  const [updatingRes, setUpdatingRes] = useState(false);
-
   const actor = session?.userId ?? "admin-1";
 
-  const { data: bookingsRaw, loading, error, refresh } = useAsync(
+  // Search, Filters, Sorting, and Read-Only Detail Modal
+  const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState<"all" | "experience" | "date_invitation">("all");
+  const [reservationStatusFilter, setReservationStatusFilter] = useState<
+    "all" | NormalizedReservationStatus
+  >("all");
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState<
+    "all" | NormalizedPaymentStatus
+  >("all");
+  const [sort, setSort] = useState<AdminReservationSort>("newest");
+  const [selectedItem, setSelectedItem] = useState<AdminUnifiedReservation | null>(null);
+
+  const { data: bookingsRaw, loading: loadingBookings, error: bookingsError, refresh: refreshBookings } = useAsync(
     (b) => b.allBookings(),
     [db],
     [] as DateBooking[],
   );
   const {
-    data: reservationsRaw,
-    loading: loadingRes,
-    error: resError,
-    refresh: refreshRes,
+    data: invitationResRaw,
+    loading: loadingInvRes,
+    error: invResError,
+    refresh: refreshInvRes,
   } = useAsync(
     (b) => b.adminListInvitationReservations(actor),
     [db, actor],
     [] as DateInvitationReservation[],
   );
-  const { data: all } = useAsync((b) => b.allUsers(), [db], [] as UserProfile[]);
+  const { data: paymentsRaw, refresh: refreshPayments } = useAsync(
+    (b) => b.allPayments(),
+    [db],
+    [] as Payment[],
+  );
+  const { data: users } = useAsync((b) => b.allUsers(), [db], [] as UserProfile[]);
   const { data: cafes } = useAsync((b) => b.listCafes(), [db], [] as Cafe[]);
-  const { data: exps } = useAsync((b) => b.listExperiences(), [db], [] as DateExperience[]);
+  const { data: experiences } = useAsync((b) => b.listExperiences(), [db], [] as DateExperience[]);
 
-  useEffect(() => db.subscribe("bookings", refresh), [db, refresh]);
-  useEffect(
-    () => db.subscribe("invitation_reservations", refreshRes),
-    [db, refreshRes],
+  useEffect(() => db.subscribe("bookings", refreshBookings), [db, refreshBookings]);
+  useEffect(() => db.subscribe("invitation_reservations", refreshInvRes), [db, refreshInvRes]);
+  useEffect(() => db.subscribe("payments", refreshPayments), [db, refreshPayments]);
+
+  const unified = useMemo(
+    () =>
+      buildUnifiedAdminReservations({
+        bookings: bookingsRaw,
+        invitationReservations: invitationResRaw,
+        users,
+        experiences,
+        cafes,
+        payments: paymentsRaw,
+      }),
+    [bookingsRaw, invitationResRaw, users, experiences, cafes, paymentsRaw],
   );
 
-  const userMap = useMemo(() => new Map(all.map((u) => [u.id, u])), [all]);
-  const cafeMap = useMemo(() => new Map(cafes.map((c) => [c.id, c])), [cafes]);
-  const expMap = useMemo(() => new Map(exps.map((e) => [e.id, e])), [exps]);
-
-  const bookings = bookingsRaw.filter((b) => statusFilter === "all" || b.status === statusFilter);
-  const pendingResCount = useMemo(
-    () => reservationsRaw.filter((r) => r.status === "pending").length,
-    [reservationsRaw],
+  const filtered = useMemo(
+    () =>
+      filterAndSortAdminReservations(unified, {
+        search,
+        typeFilter,
+        reservationStatus: reservationStatusFilter,
+        paymentStatus: paymentStatusFilter,
+        sort,
+      }),
+    [unified, search, typeFilter, reservationStatusFilter, paymentStatusFilter, sort],
   );
-  const filteredReservations = useMemo(() => {
-    const q = resSearch.trim().toLowerCase();
-    return reservationsRaw.filter((r) => {
-      if (resStatusFilter !== "all" && r.status !== resStatusFilter) return false;
-      if (!q) return true;
-      const sender = (r.senderName || userMap.get(r.senderId)?.firstName || "").toLowerCase();
-      const recipient = (r.recipientName || userMap.get(r.recipientId)?.firstName || "").toLowerCase();
-      return (
-        sender.includes(q) ||
-        recipient.includes(q) ||
-        r.cafeName.toLowerCase().includes(q) ||
-        (r.cafeCity || "").toLowerCase().includes(q) ||
-        r.reservationDate.includes(q)
-      );
-    });
-  }, [reservationsRaw, resStatusFilter, resSearch, userMap]);
 
-  const isMigration038Missing = Boolean(resError && resError.includes("MIGRATION_REQUIRED:038"));
+  const kpis = useMemo(() => {
+    const confirmedCount = unified.filter(
+      (r) => r.reservationStatus === "confirmed" || r.reservationStatus === "completed",
+    ).length;
+    const unpaidCount = unified.filter(
+      (r) => r.paymentStatus === "pending" || r.paymentStatus === "failed",
+    ).length;
+    const paidRevenue = unified
+      .filter((r) => r.paymentStatus === "paid")
+      .reduce((acc, r) => acc + r.paymentAmount, 0);
+    return {
+      total: unified.length,
+      confirmedCount,
+      unpaidCount,
+      paidRevenue,
+    };
+  }, [unified]);
 
-  const setStatus = async (b: DateBooking, status: BookingStatus) => {
-    if (status === "cancelled") {
-      setCancelTarget(b);
-      return;
-    }
-    setInFlight(true);
-    try {
-      await db.setBookingStatus(b.id, status, actor);
-      refresh();
-      toast(`Booking → ${status}`, "gold");
-    } catch (e) {
-      toast(e instanceof Error ? e.message : "Could not update booking", "rose");
-    } finally {
-      setInFlight(false);
-    }
-  };
-
-  const confirmCancel = async () => {
-    if (!cancelTarget) return;
-    setInFlight(true);
-    try {
-      await db.setBookingStatus(cancelTarget.id, "cancelled", actor);
-      refresh();
-      toast(`Booking at ${cancelTarget.venue} cancelled`, "gold");
-      setCancelTarget(null);
-    } catch (e) {
-      toast(e instanceof Error ? e.message : "Could not cancel booking", "rose");
-    } finally {
-      setInFlight(false);
-    }
-  };
-
-  const openManageModal = (r: DateInvitationReservation) => {
-    setManageTarget(r);
-    setNextResStatus(r.status === "pending" ? "approved" : r.status);
-    setNextAdminNote(r.adminNote || "");
-  };
-
-  const submitReservationStatus = async () => {
-    if (!manageTarget || updatingRes) return;
-    setUpdatingRes(true);
-    try {
-      await db.adminUpdateInvitationReservationStatus(
-        manageTarget.id,
-        nextResStatus,
-        actor,
-        nextAdminNote.trim(),
-      );
-      refreshRes();
-      toast(`Reservation at ${manageTarget.cafeName} → ${nextResStatus}`, "gold");
-      setManageTarget(null);
-    } catch (e) {
-      toast(e instanceof Error ? e.message : "Could not update reservation status", "rose");
-    } finally {
-      setUpdatingRes(false);
-    }
-  };
+  const isMigration038Missing = Boolean(
+    invResError && invResError.includes("MIGRATION_REQUIRED:038"),
+  );
+  const loading = loadingBookings || loadingInvRes;
 
   return (
     <div className="px-0 sm:px-5 pb-16 sm:pb-24 pt-4 sm:pt-10 md:pt-14">
-      <div className="max-w-6xl mx-auto">
+      <div className="max-w-7xl mx-auto">
         <SectionHead
-          kicker="Curated dates & reservations"
-          title="Bookings & Reservations"
-          sub="Manage member Date Invitation café reservation requests alongside curated experience bookings. Only authorized staff and participants see these details."
+          kicker="Automated Reservation & Payment Tracking"
+          title="Reservation History"
+          sub="Unified live history of all Experience Reservations and Date Invitation Reservations. Reservations confirm automatically upon verified payment — no manual admin approval required."
           align="left"
         />
 
-        {/* Tab switch */}
-        <div className="mt-6 flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveTab("reservations")}
-            className={`rounded-full px-5 py-2.5 min-h-[44px] text-sm font-medium transition-all flex items-center gap-2 ${
-              activeTab === "reservations"
-                ? "btn-gold"
-                : "btn-ghost text-ivory-dim hover:text-ivory"
-            }`}
-          >
-            <span>Invitation Reservations</span>
-            {pendingResCount > 0 && (
-              <span className="rounded-full bg-obsidian/40 px-2 py-0.5 text-xs font-semibold">
-                {pendingResCount} pending
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("curated")}
-            className={`rounded-full px-5 py-2.5 min-h-[44px] text-sm font-medium transition-all flex items-center gap-2 ${
-              activeTab === "curated"
-                ? "btn-gold"
-                : "btn-ghost text-ivory-dim hover:text-ivory"
-            }`}
-          >
-            <span>Curated Bookings ({bookingsRaw.length})</span>
-          </button>
+        {/* Automated System Status Banner */}
+        <div className="mt-5 rounded-2xl bg-emerald-500/10 border border-emerald-400/25 px-4 py-3 flex flex-wrap items-center gap-3 text-xs text-emerald-100">
+          <ShieldCheck size={16} className="text-emerald-300 shrink-0" />
+          <span>
+            <strong>Automated Confirmation Active:</strong> All paid reservations are verified server-side via Razorpay signature &amp; webhook, confirmed automatically, and emailed immediately via Resend.
+          </span>
         </div>
 
-        {/* TAB 1: Date Invitation Café Reservation Requests */}
-        {activeTab === "reservations" && (
-          <div className="mt-6">
-            {isMigration038Missing ? (
-              <MigrationAlertBanner
-                migrationId="038"
-                migrationFile="db/migrations/038_member_date_invitations_and_reservations.sql"
-                featureName="Date Invitation Reservations"
-                description="Apply Migration 038 in Supabase to enable member-to-member Date Invitations and café reservation request management."
-                onRefresh={refreshRes}
-              />
-            ) : resError ? (
-              <p className="mt-4 text-sm text-rosegold">
-                Couldn&apos;t load reservation requests: {resError}
-              </p>
-            ) : null}
-
-            <div className="glass rounded-2xl p-4 flex flex-wrap items-center gap-3">
-              <div className="relative flex items-center w-full sm:w-72">
-                <svg
-                  aria-hidden
-                  className="pointer-events-none absolute left-4 h-4 w-4 text-champagne/90"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="m20 20-3.5-3.5" strokeLinecap="round" />
-                </svg>
-                <input
-                  type="search"
-                  value={resSearch}
-                  onChange={(e) => setResSearch(e.target.value)}
-                  placeholder="Search by member or café…"
-                  className="search-neon w-full rounded-full pl-10 pr-4 py-2.5 min-h-[44px] text-sm"
-                />
-              </div>
-              <select
-                value={resStatusFilter}
-                onChange={(e) => setResStatusFilter(e.target.value)}
-                className={`${inputCls} w-full sm:w-auto sm:max-w-xs`}
-              >
-                <option value="all">All statuses</option>
-                <option value="pending">Pending</option>
-                <option value="approved">Approved</option>
-                <option value="confirmed">Confirmed</option>
-                <option value="rejected">Rejected</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
-              <span className="text-sm text-mist">
-                {filteredReservations.length} reservation{" "}
-                {filteredReservations.length === 1 ? "request" : "requests"}
-              </span>
-            </div>
-
-            <div className="glass rounded-3xl mt-6 overflow-hidden">
-              {loadingRes ? (
-                <div className="p-6 space-y-3">
-                  {Array.from({ length: 4 }).map((_, i) => (
-                    <Skeleton key={i} className="h-14" />
-                  ))}
-                </div>
-              ) : filteredReservations.length === 0 ? (
-                <div className="p-6">
-                  <EmptyState
-                    title="No reservation requests"
-                    body="Café reservation requests submitted from accepted Date Invitations appear here for review."
-                  />
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm min-w-[1000px]">
-                    <thead>
-                      <tr>
-                        <th className={thCls}>Sender &amp; Recipient</th>
-                        <th className={thCls}>Café</th>
-                        <th className={thCls}>Date &amp; Time</th>
-                        <th className={thCls}>Guests</th>
-                        <th className={thCls}>Special Requests</th>
-                        <th className={thCls}>Submitted</th>
-                        <th className={thCls}>Status</th>
-                        <th className={thCls}>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredReservations.map((r) => {
-                        const senderName =
-                          r.senderName || userMap.get(r.senderId)?.firstName || "Member";
-                        const recipientName =
-                          r.recipientName || userMap.get(r.recipientId)?.firstName || "Member";
-                        const cafe = cafeMap.get(r.cafeId);
-                        return (
-                          <tr key={r.id} className={rowCls}>
-                            <td className={tdCls}>
-                              <p className="text-ivory whitespace-nowrap">
-                                {senderName} <span className="text-rosegold">✦</span>{" "}
-                                {recipientName}
-                              </p>
-                              <p className="text-xs text-mist mt-0.5">
-                                Requested by{" "}
-                                {r.requestedByName ||
-                                  userMap.get(r.requestedByUserId)?.firstName ||
-                                  "Participant"}
-                              </p>
-                            </td>
-                            <td className={`${tdCls} max-w-[200px]`}>
-                              <p className="text-champagne font-medium break-words">{r.cafeName}</p>
-                              {(r.cafeCity || cafe?.city) && (
-                                <p className="text-xs text-mist">{r.cafeCity || cafe?.city}</p>
-                              )}
-                            </td>
-                            <td className={`${tdCls} text-ivory-dim whitespace-nowrap`}>
-                              {r.reservationDate} · {r.preferredTime}
-                            </td>
-                            <td className={`${tdCls} text-ivory-dim whitespace-nowrap`}>
-                              {r.guestCount}
-                            </td>
-                            <td className={`${tdCls} text-ivory-dim max-w-[220px]`}>
-                              <p className="line-clamp-2 break-words text-xs">
-                                {r.specialRequests || "—"}
-                              </p>
-                              {r.adminNote && (
-                                <p className="text-[0.7rem] text-champagne/80 mt-1 line-clamp-1">
-                                  Note: {r.adminNote}
-                                </p>
-                              )}
-                            </td>
-                            <td className={`${tdCls} text-xs text-mist whitespace-nowrap`}>
-                              {fmtDate(r.createdAt)}
-                            </td>
-                            <td className={tdCls}>
-                              <Badge tone={RES_STATUS_TONES[r.status]}>{r.status}</Badge>
-                            </td>
-                            <td className={tdCls}>
-                              <button
-                                type="button"
-                                onClick={() => openManageModal(r)}
-                                className="btn-ghost rounded-full px-3.5 py-1.5 text-xs text-champagne hover:text-ivory whitespace-nowrap"
-                              >
-                                Update status
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
+        {/* Migration Alerts / Errors */}
+        {isMigration038Missing ? (
+          <div className="mt-4">
+            <MigrationAlertBanner
+              migrationId="038"
+              migrationFile="db/migrations/038_member_date_invitations_and_reservations.sql"
+              featureName="Date Invitation Reservations"
+              description="Apply Migrations 038 and 047 in Supabase to track Date Invitation reservation payments alongside Experience bookings."
+              onRefresh={refreshInvRes}
+            />
           </div>
+        ) : invResError && !invResError.includes("connected Datevra backend") ? (
+          <p className="mt-4 text-sm text-rosegold">
+            Couldn&apos;t load Date Invitation reservations: {invResError}
+          </p>
+        ) : null}
+
+        {bookingsError && (
+          <p className="mt-4 text-sm text-rosegold">
+            Couldn&apos;t load experience reservations: {bookingsError}
+          </p>
         )}
 
-        {/* TAB 2: Existing Curated Experience Bookings */}
-        {activeTab === "curated" && (
-          <div className="mt-6">
-            {error && <p className="mb-4 text-sm text-rosegold">Couldn&apos;t load bookings: {error}</p>}
+        {/* KPI Summary Cards */}
+        <div className="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="glass rounded-2xl p-4 border border-white/10">
+            <p className="text-[0.65rem] uppercase tracking-[0.2em] text-mist">
+              Total Reservations
+            </p>
+            <p className="font-display text-2xl sm:text-3xl text-ivory mt-1 tabular-nums">
+              {kpis.total}
+            </p>
+          </div>
+          <div className="glass rounded-2xl p-4 border border-emerald-400/20">
+            <p className="text-[0.65rem] uppercase tracking-[0.2em] text-emerald-300/90">
+              Auto-Confirmed
+            </p>
+            <p className="font-display text-2xl sm:text-3xl text-emerald-300 mt-1 tabular-nums">
+              {kpis.confirmedCount}
+            </p>
+          </div>
+          <div className="glass rounded-2xl p-4 border border-champagne/20">
+            <p className="text-[0.65rem] uppercase tracking-[0.2em] text-champagne/90">
+              Pending / Failed Pay
+            </p>
+            <p className="font-display text-2xl sm:text-3xl text-champagne mt-1 tabular-nums">
+              {kpis.unpaidCount}
+            </p>
+          </div>
+          <div className="glass rounded-2xl p-4 border border-rosegold/25">
+            <p className="text-[0.65rem] uppercase tracking-[0.2em] text-rosegold">
+              Verified Revenue
+            </p>
+            <p className="font-display text-2xl sm:text-3xl text-ivory mt-1 tabular-nums">
+              {inr(kpis.paidRevenue)}
+            </p>
+          </div>
+        </div>
 
-            <div className="glass rounded-2xl p-4 flex flex-wrap items-center gap-3">
+        {/* Search, Filter & Sort Toolbar */}
+        <div className="mt-6 glass rounded-2xl p-4 space-y-3">
+          <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center">
+            <div className="relative flex items-center flex-1 min-w-0">
+              <Search
+                aria-hidden="true"
+                size={16}
+                className="pointer-events-none absolute left-4 text-champagne/90"
+              />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by reservation ID, member name, email, venue, date, or payment reference…"
+                className="search-neon w-full rounded-full pl-10 pr-4 py-2.5 min-h-[44px] text-sm"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0">
               <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className={`${inputCls} w-full sm:w-auto sm:max-w-xs`}
+                aria-label="Filter by reservation type"
+                value={typeFilter}
+                onChange={(e) =>
+                  setTypeFilter(e.target.value as "all" | "experience" | "date_invitation")
+                }
+                className={`${inputCls} !py-2 text-xs`}
               >
-                <option value="all">All statuses</option>
-                <option value="upcoming">Upcoming</option>
+                <option value="all">All Types</option>
+                <option value="experience">Experience</option>
+                <option value="date_invitation">Date Invitation</option>
+              </select>
+
+              <select
+                aria-label="Filter by reservation status"
+                value={reservationStatusFilter}
+                onChange={(e) =>
+                  setReservationStatusFilter(
+                    e.target.value as "all" | NormalizedReservationStatus,
+                  )
+                }
+                className={`${inputCls} !py-2 text-xs`}
+              >
+                <option value="all">All Res. Statuses</option>
+                <option value="confirmed">Confirmed</option>
+                <option value="pending">Payment Pending</option>
                 <option value="completed">Completed</option>
                 <option value="cancelled">Cancelled</option>
               </select>
-              <span className="text-sm text-mist">{bookings.length} bookings</span>
-            </div>
 
-            <div className="glass rounded-3xl mt-6 overflow-hidden">
-              {loading ? (
-                <div className="p-6 space-y-3">
-                  {Array.from({ length: 5 }).map((_, i) => (
-                    <Skeleton key={i} className="h-14" />
-                  ))}
-                </div>
-              ) : bookings.length === 0 ? (
-                <div className="p-6">
-                  <EmptyState title="No bookings" body="Confirmed experience bookings appear here." />
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm min-w-[960px]">
-                    <thead>
-                      <tr>
-                        <th className={thCls}>Pair</th>
-                        <th className={thCls}>Experience</th>
-                        <th className={thCls}>Venue</th>
-                        <th className={thCls}>When</th>
-                        <th className={thCls}>Amount</th>
-                        <th className={thCls}>Payment</th>
-                        <th className={thCls}>Status</th>
-                        <th className={thCls}>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {bookings.map((b) => {
-                        const u = userMap.get(b.userId);
-                        const p = b.partnerId ? userMap.get(b.partnerId) : null;
-                        const exp = expMap.get(b.experienceId);
-                        const cafe = b.cafeId ? cafeMap.get(b.cafeId) : null;
-                        return (
-                          <tr key={b.id} className={rowCls}>
-                            <td className={tdCls}>
-                              <p className="text-ivory whitespace-nowrap">
-                                {u?.firstName} <span className="text-rosegold">✦</span>{" "}
-                                {p?.firstName ?? "—"}
-                              </p>
-                            </td>
-                            <td className={`${tdCls} text-champagne whitespace-nowrap`}>
-                              {exp?.title ?? "—"}
-                            </td>
-                            <td className={`${tdCls} text-ivory-dim max-w-[180px]`}>
-                              <p className="line-clamp-1 break-words">{b.venue}</p>
-                              {cafe && <p className="text-xs text-mist break-words">{cafe.name}</p>}
-                            </td>
-                            <td className={`${tdCls} text-ivory-dim whitespace-nowrap`}>
-                              {b.date} · {b.time}
-                            </td>
-                            <td className={`${tdCls} text-ivory-dim whitespace-nowrap`}>
-                              {inr(b.amount)}
-                            </td>
-                            <td className={tdCls}>
-                              <Badge tone={PAY_TONES[b.paymentStatus]}>{b.paymentStatus === "not_required" ? "No payment required" : b.paymentStatus}</Badge>
-                            </td>
-                            <td className={tdCls}>
-                              <Badge tone={STATUS_TONES[b.status]}>{b.status}</Badge>
-                              <p className="text-xs text-mist mt-1">{fmtDate(b.createdAt)}</p>
-                            </td>
-                            <td className={tdCls}>
-                              <div className="flex flex-wrap gap-2">
-                                {b.status === "upcoming" && (
-                                  <>
-                                    <button
-                                      onClick={() => setStatus(b, "completed")}
-                                      className="text-xs text-emerald-300 hover:text-emerald-200 whitespace-nowrap"
-                                    >
-                                      Complete
-                                    </button>
-                                    <button
-                                      onClick={() => setStatus(b, "cancelled")}
-                                      className="text-xs text-rosegold hover:text-champagne whitespace-nowrap"
-                                    >
-                                      Cancel
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+              <select
+                aria-label="Filter by payment status"
+                value={paymentStatusFilter}
+                onChange={(e) =>
+                  setPaymentStatusFilter(e.target.value as "all" | NormalizedPaymentStatus)
+                }
+                className={`${inputCls} !py-2 text-xs`}
+              >
+                <option value="all">All Pay Statuses</option>
+                <option value="paid">Payment Successful</option>
+                <option value="pending">Payment Pending</option>
+                <option value="failed">Payment Failed</option>
+                <option value="refunded">Refunded</option>
+                <option value="not_required">Complimentary</option>
+              </select>
+
+              <select
+                aria-label="Sort reservations"
+                value={sort}
+                onChange={(e) => setSort(e.target.value as AdminReservationSort)}
+                className={`${inputCls} !py-2 text-xs`}
+              >
+                <option value="newest">Newest Created</option>
+                <option value="oldest">Oldest Created</option>
+                <option value="booking_date">Booking Date</option>
+                <option value="amount_desc">Highest Amount</option>
+              </select>
             </div>
           </div>
-        )}
 
-        {/* Modal: Admin Update Date Invitation Reservation Status */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-mist">
+            <span>
+              Showing <strong className="text-ivory">{filtered.length}</strong> of{" "}
+              <strong className="text-ivory">{unified.length}</strong> reservations
+            </span>
+            {(search ||
+              typeFilter !== "all" ||
+              reservationStatusFilter !== "all" ||
+              paymentStatusFilter !== "all") && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setTypeFilter("all");
+                  setReservationStatusFilter("all");
+                  setPaymentStatusFilter("all");
+                }}
+                className="text-rosegold hover:text-champagne transition-colors"
+              >
+                Reset filters
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Unified Reservation History Table */}
+        <div className="glass rounded-3xl mt-6 overflow-hidden">
+          {loading ? (
+            <div className="p-6 space-y-3">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <Skeleton key={i} className="h-14" />
+              ))}
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="p-6">
+              <EmptyState
+                title="No reservations found"
+                body={
+                  search ||
+                  typeFilter !== "all" ||
+                  reservationStatusFilter !== "all" ||
+                  paymentStatusFilter !== "all"
+                    ? "Try adjusting your search query or filters."
+                    : "Experience reservations and Date Invitation reservations will appear here automatically."
+                }
+              />
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm min-w-[1320px]">
+                <thead>
+                  <tr>
+                    <th className={thCls}>Reservation ID</th>
+                    <th className={thCls}>Member &amp; Email</th>
+                    <th className={thCls}>Type</th>
+                    <th className={thCls}>Experience / Venue Details</th>
+                    <th className={thCls}>Date, Time &amp; Guests</th>
+                    <th className={thCls}>Payment Amount &amp; Ref</th>
+                    <th className={thCls}>Payment Status</th>
+                    <th className={thCls}>Reservation Status</th>
+                    <th className={thCls}>Created / Confirmed</th>
+                    <th className={thCls}>Details</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((item) => (
+                    <tr key={`${item.reservationType}-${item.id}`} className={rowCls}>
+                      {/* 1. Reservation ID */}
+                      <td className={`${tdCls} font-mono text-xs text-champagne whitespace-nowrap`}>
+                        {item.id.length > 14 ? `${item.id.slice(0, 12)}…` : item.id}
+                      </td>
+
+                      {/* 2 & 3. User name & email */}
+                      <td className={tdCls}>
+                        <p className="text-ivory font-medium whitespace-nowrap">{item.userName}</p>
+                        <p className="text-xs text-mist break-all max-w-[200px]">
+                          {item.userEmail}
+                        </p>
+                      </td>
+
+                      {/* 4. Reservation type */}
+                      <td className={tdCls}>
+                        <Badge tone={item.reservationType === "experience" ? "gold" : "rose"}>
+                          {item.reservationType === "experience" ? "Experience" : "Date Invite"}
+                        </Badge>
+                      </td>
+
+                      {/* 5. Experience or Date Invitation details */}
+                      <td className={`${tdCls} max-w-[240px]`}>
+                        <p className="text-ivory font-medium line-clamp-1 break-words">
+                          {item.detailsTitle}
+                        </p>
+                        <p className="text-xs text-mist line-clamp-1 break-words">
+                          {item.venue}
+                          {item.city && !item.venue.toLowerCase().includes(item.city.toLowerCase())
+                            ? `, ${item.city}`
+                            : ""}
+                        </p>
+                      </td>
+
+                      {/* 6, 7, 8. Booking date, time, participants */}
+                      <td className={`${tdCls} text-ivory-dim whitespace-nowrap`}>
+                        <p>{item.bookingDate}</p>
+                        <p className="text-xs text-mist">
+                          {item.bookingTime} · {item.participants}{" "}
+                          {item.participants === 1 ? "participant" : "participants"}
+                        </p>
+                      </td>
+
+                      {/* 10 & 11. Payment amount & reference */}
+                      <td className={`${tdCls} whitespace-nowrap`}>
+                        <p className="text-champagne font-semibold tabular-nums">
+                          {inr(item.paymentAmount)}
+                        </p>
+                        <p className="text-[0.7rem] font-mono text-mist">
+                          {item.paymentReference || "—"}
+                        </p>
+                      </td>
+
+                      {/* 12. Payment status */}
+                      <td className={tdCls}>
+                        <Badge tone={paymentStatusTone(item.paymentStatus)}>
+                          {formatPaymentStatusLabel(item.paymentStatus)}
+                        </Badge>
+                      </td>
+
+                      {/* 13. Reservation status */}
+                      <td className={tdCls}>
+                        <Badge tone={reservationStatusTone(item.reservationStatus)}>
+                          {formatReservationStatusLabel(item.reservationStatus)}
+                        </Badge>
+                        {item.confirmationEmailSentAt && (
+                          <p className="text-[0.68rem] text-emerald-300/85 mt-1 whitespace-nowrap">
+                            ✓ Email sent
+                          </p>
+                        )}
+                        {!item.confirmationEmailSentAt && item.confirmationEmailError && (
+                          <p className="text-[0.68rem] text-rosegold mt-1 whitespace-nowrap">
+                            Email logged error
+                          </p>
+                        )}
+                      </td>
+
+                      {/* 9 & 14. Creation date/time & Confirmation timestamp */}
+                      <td className={`${tdCls} text-xs text-mist whitespace-nowrap`}>
+                        <p>Created: {fmtDate(item.createdAt)}</p>
+                        <p className="text-emerald-300/80 mt-0.5">
+                          Confirmed: {item.confirmedAt ? fmtDate(item.confirmedAt) : "—"}
+                        </p>
+                      </td>
+
+                      {/* Read-only details inspector (NO manual approval buttons) */}
+                      <td className={tdCls}>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedItem(item)}
+                          className="btn-ghost rounded-full px-3 py-1.5 text-xs text-champagne hover:text-ivory inline-flex items-center gap-1.5 whitespace-nowrap"
+                        >
+                          <Eye size={13} />
+                          View
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* Read-Only Full Reservation & Payment Audit Modal */}
         <Modal
-          open={!!manageTarget}
-          title={manageTarget ? `Manage Reservation — ${manageTarget.cafeName}` : ""}
-          onClose={() => !updatingRes && setManageTarget(null)}
+          open={Boolean(selectedItem)}
+          onClose={() => setSelectedItem(null)}
+          title={selectedItem ? `Reservation Details · ${selectedItem.reservationTypeLabel}` : ""}
+          wide
         >
-          {manageTarget && (
-            <div className="space-y-4">
-              <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-4 space-y-1.5 text-sm">
-                <p className="text-ivory font-medium">
-                  {manageTarget.senderName || userMap.get(manageTarget.senderId)?.firstName || "Sender"}{" "}
-                  <span className="text-rosegold">✦</span>{" "}
-                  {manageTarget.recipientName ||
-                    userMap.get(manageTarget.recipientId)?.firstName ||
-                    "Recipient"}
-                </p>
-                <p className="text-xs text-champagne">
-                  {manageTarget.cafeName} · {manageTarget.reservationDate} ·{" "}
-                  {manageTarget.preferredTime} · {manageTarget.guestCount}{" "}
-                  {manageTarget.guestCount === 1 ? "guest" : "guests"}
-                </p>
-                {manageTarget.specialRequests && (
-                  <p className="text-xs text-mist pt-1">
-                    Special requests: {manageTarget.specialRequests}
-                  </p>
+          {selectedItem && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone={reservationStatusTone(selectedItem.reservationStatus)}>
+                  {formatReservationStatusLabel(selectedItem.reservationStatus)}
+                </Badge>
+                <Badge tone={paymentStatusTone(selectedItem.paymentStatus)}>
+                  {formatPaymentStatusLabel(selectedItem.paymentStatus)}
+                </Badge>
+                <Badge tone={selectedItem.reservationType === "experience" ? "gold" : "rose"}>
+                  {selectedItem.reservationTypeLabel}
+                </Badge>
+              </div>
+
+              <div className="glass rounded-2xl p-4 sm:p-5 border border-white/10 space-y-3 text-sm">
+                <div className="flex flex-wrap justify-between gap-2 border-b border-white/5 pb-2.5">
+                  <span className="text-xs uppercase tracking-wider text-mist">Reservation ID</span>
+                  <span className="font-mono text-xs text-champagne break-all">
+                    {selectedItem.id}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap justify-between gap-2 border-b border-white/5 pb-2.5">
+                  <span className="text-xs uppercase tracking-wider text-mist">User Name</span>
+                  <span className="text-ivory font-medium">{selectedItem.userName}</span>
+                </div>
+
+                <div className="flex flex-wrap justify-between gap-2 border-b border-white/5 pb-2.5">
+                  <span className="text-xs uppercase tracking-wider text-mist">User Email</span>
+                  <span className="text-ivory break-all">{selectedItem.userEmail}</span>
+                </div>
+
+                <div className="flex flex-wrap justify-between gap-2 border-b border-white/5 pb-2.5">
+                  <span className="text-xs uppercase tracking-wider text-mist">
+                    Experience / Booking Details
+                  </span>
+                  <span className="text-ivory font-semibold text-right break-words">
+                    {selectedItem.detailsTitle}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap justify-between gap-2 border-b border-white/5 pb-2.5">
+                  <span className="text-xs uppercase tracking-wider text-mist">Venue</span>
+                  <span className="text-ivory text-right break-words">
+                    {selectedItem.venue}
+                    {selectedItem.city ? `, ${selectedItem.city}` : ""}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap justify-between gap-2 border-b border-white/5 pb-2.5">
+                  <span className="text-xs uppercase tracking-wider text-mist">
+                    Booking Date &amp; Time
+                  </span>
+                  <span className="text-ivory font-medium">
+                    {selectedItem.bookingDate} · {selectedItem.bookingTime}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap justify-between gap-2 border-b border-white/5 pb-2.5">
+                  <span className="text-xs uppercase tracking-wider text-mist">Participants</span>
+                  <span className="text-ivory">
+                    {selectedItem.participants}{" "}
+                    {selectedItem.participants === 1 ? "participant" : "participants"}
+                    {selectedItem.partnerName ? ` (with ${selectedItem.partnerName})` : ""}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap justify-between gap-2 border-b border-white/5 pb-2.5">
+                  <span className="text-xs uppercase tracking-wider text-mist inline-flex items-center gap-1.5">
+                    <CreditCard size={13} className="text-champagne" />
+                    Payment Amount
+                  </span>
+                  <span className="text-champagne font-semibold tabular-nums">
+                    {inr(selectedItem.paymentAmount)}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap justify-between gap-2 border-b border-white/5 pb-2.5">
+                  <span className="text-xs uppercase tracking-wider text-mist">
+                    Payment Reference
+                  </span>
+                  <span className="font-mono text-xs text-ivory break-all">
+                    {selectedItem.paymentReference || "Not yet paid"}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap justify-between gap-2 border-b border-white/5 pb-2.5">
+                  <span className="text-xs uppercase tracking-wider text-mist">
+                    Created Timestamp
+                  </span>
+                  <span className="text-xs text-mist">{fmtDateTime(selectedItem.createdAt)}</span>
+                </div>
+
+                <div className="flex flex-wrap justify-between gap-2 border-b border-white/5 pb-2.5">
+                  <span className="text-xs uppercase tracking-wider text-mist inline-flex items-center gap-1.5">
+                    <CheckCircle2 size={13} className="text-emerald-300" />
+                    Confirmed Timestamp
+                  </span>
+                  <span className="text-xs text-emerald-300">
+                    {fmtDateTime(selectedItem.confirmedAt)}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap justify-between gap-2 border-b border-white/5 pb-2.5">
+                  <span className="text-xs uppercase tracking-wider text-mist inline-flex items-center gap-1.5">
+                    <Mail size={13} className="text-rosegold" />
+                    Confirmation Email Status
+                  </span>
+                  <span className="text-xs text-right">
+                    {selectedItem.confirmationEmailSentAt ? (
+                      <span className="text-emerald-300">
+                        Sent {fmtDateTime(selectedItem.confirmationEmailSentAt)}
+                      </span>
+                    ) : selectedItem.confirmationEmailError ? (
+                      <span className="text-rosegold break-words">
+                        Error logged: {selectedItem.confirmationEmailError}
+                      </span>
+                    ) : (
+                      <span className="text-mist">Pending verified payment</span>
+                    )}
+                  </span>
+                </div>
+
+                {selectedItem.specialRequests && (
+                  <div className="pt-1">
+                    <span className="text-xs uppercase tracking-wider text-mist block mb-1">
+                      Special Requests
+                    </span>
+                    <p className="text-xs text-ivory-dim bg-black/25 rounded-xl p-3 break-words">
+                      {selectedItem.specialRequests}
+                    </p>
+                  </div>
                 )}
               </div>
 
-              <div>
-                <label className="block text-xs uppercase tracking-[0.18em] text-mist mb-1.5">
-                  Reservation status
-                </label>
-                <select
-                  value={nextResStatus}
-                  onChange={(e) =>
-                    setNextResStatus(e.target.value as DateInvitationReservationStatus)
-                  }
-                  className={inputCls}
-                >
-                  <option value="pending">Pending</option>
-                  <option value="approved">Approved</option>
-                  <option value="confirmed">Confirmed</option>
-                  <option value="rejected">Rejected</option>
-                  <option value="cancelled">Cancelled</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs uppercase tracking-[0.18em] text-mist mb-1.5">
-                  Admin note to participants (optional)
-                </label>
-                <textarea
-                  rows={3}
-                  maxLength={1000}
-                  value={nextAdminNote}
-                  onChange={(e) => setNextAdminNote(e.target.value)}
-                  placeholder="Table confirmation reference, arrival details, or reason for rejection…"
-                  className={`${inputCls} resize-none`}
-                />
-              </div>
-
-              <p className="text-xs text-mist">
-                Both participants will receive a persistent in-app notification when the status changes.
-              </p>
-
-              <div className="flex flex-wrap justify-end gap-3 pt-2">
+              <div className="flex justify-end">
                 <button
                   type="button"
-                  onClick={() => setManageTarget(null)}
-                  disabled={updatingRes}
-                  className="btn-ghost rounded-full px-5 py-2.5 text-sm min-h-[44px]"
+                  onClick={() => setSelectedItem(null)}
+                  className="btn-ghost rounded-full px-6 py-2.5 min-h-[44px] text-sm"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={submitReservationStatus}
-                  disabled={updatingRes}
-                  className="btn-gold rounded-full px-6 py-2.5 text-sm font-medium min-h-[44px] disabled:opacity-50"
-                >
-                  {updatingRes ? "Updating…" : "Save Status"}
+                  Close
                 </button>
               </div>
             </div>
           )}
         </Modal>
-
-        {/* Modal: Cancel Curated Booking */}
-        {cancelTarget && (
-          <Modal open={!!cancelTarget} title="Cancel Booking" onClose={() => setCancelTarget(null)}>
-            <div className="space-y-4">
-              <p className="text-sm text-ivory-dim">
-                Are you sure you want to cancel the booking at{" "}
-                <span className="text-ivory font-medium">{cancelTarget.venue}</span> on{" "}
-                <span className="text-champagne font-medium">{cancelTarget.date}</span> at{" "}
-                <span className="text-champagne font-medium">{cancelTarget.time}</span>?
-              </p>
-              <p className="text-xs text-mist">
-                Both participants will be notified in-app immediately.
-              </p>
-              <div className="flex flex-wrap justify-end gap-3 pt-3">
-                <button
-                  type="button"
-                  onClick={() => setCancelTarget(null)}
-                  disabled={inFlight}
-                  className="btn-ghost rounded-xl px-5 py-2.5 text-sm min-h-[44px]"
-                >
-                  Keep Booking
-                </button>
-                <button
-                  type="button"
-                  onClick={confirmCancel}
-                  disabled={inFlight}
-                  className="rounded-xl px-5 py-2.5 text-sm font-medium bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 border border-rose-500/30 transition-colors disabled:opacity-50 min-h-[44px]"
-                >
-                  {inFlight ? "Cancelling..." : "Confirm Cancellation"}
-                </button>
-              </div>
-            </div>
-          </Modal>
-        )}
       </div>
     </div>
   );

@@ -15,6 +15,8 @@ import {
   isCompatibilityEligible,
   MIN_COMPATIBILITY_SCORE,
 } from "../../lib/compat";
+import { getRelationshipIntentionOption } from "../../data/relationshipGoals";
+import { RelationshipIntentionIcon } from "../../components/RelationshipIntentionsDropdown";
 import type { Like, MatchPreferences, UserProfile } from "../../lib/types";
 
 type Tab = "received" | "sent";
@@ -326,9 +328,15 @@ export default function Likes() {
                     <div className="mt-2.5 flex flex-wrap items-center gap-2 relative">
                       <MembershipTierBadge profile={profile} size="xs" />
                       {profile.verified && <Badge tone="green">✓ Verified</Badge>}
-                      {profile.relationshipIntent && (
-                        <Badge tone="gold">{profile.relationshipIntent}</Badge>
-                      )}
+                      {profile.relationshipIntent && (() => {
+                        const intentionMeta = getRelationshipIntentionOption(profile.relationshipIntent);
+                        return (
+                          <Badge tone="gold">
+                            {intentionMeta && <RelationshipIntentionIcon icon={intentionMeta.icon} size={13} />}
+                            <span>{profile.relationshipIntent}</span>
+                          </Badge>
+                        );
+                      })()}
                     </div>
                     <div className="flex flex-wrap gap-2 mt-4 relative">
                       {isMatched ? (
@@ -514,9 +522,15 @@ export default function Likes() {
             <div className="flex flex-wrap items-center gap-2">
               <MembershipTierBadge profile={viewing.profile} size="sm" />
               {viewing.profile.verified && <Badge tone="green">✓ Verified</Badge>}
-              {viewing.profile.relationshipIntent && (
-                <Badge tone="gold">{viewing.profile.relationshipIntent}</Badge>
-              )}
+              {viewing.profile.relationshipIntent && (() => {
+                const intentionMeta = getRelationshipIntentionOption(viewing.profile.relationshipIntent);
+                return (
+                  <Badge tone="gold">
+                    {intentionMeta && <RelationshipIntentionIcon icon={intentionMeta.icon} size={14} />}
+                    <span>{viewing.profile.relationshipIntent}</span>
+                  </Badge>
+                );
+              })()}
               {viewingCompat && (
                 <Badge tone={isCompatibilityEligible(viewingCompat.score) ? "green" : "rose"}>
                   ✦ {viewingCompat.score}% ·{" "}

@@ -38,6 +38,7 @@ const Profile = lazy(() => import("./pages/user/Profile"));
 const Likes = lazy(() => import("./pages/user/Likes"));
 const Matches = lazy(() => import("./pages/user/Matches"));
 const Bookings = lazy(() => import("./pages/user/Bookings"));
+const ReservationPayment = lazy(() => import("./pages/user/ReservationPayment"));
 const MyPasses = lazy(() => import("./pages/user/MyPasses"));
 const Chat = lazy(() => import("./pages/user/Chat"));
 const Notifications = lazy(() => import("./pages/user/Notifications"));
@@ -147,6 +148,7 @@ export default function App() {
                   <Route path="app/likes" element={<Likes />} />
                   <Route path="matches" element={<Matches />} />
                   <Route path="bookings" element={<Bookings />} />
+                  <Route path="reservation-payment" element={<ReservationPayment />} />
                   <Route path="passes" element={<MyPasses />} />
                   <Route path="chat" element={<Chat />} />
                   <Route path="notifications" element={<Notifications />} />

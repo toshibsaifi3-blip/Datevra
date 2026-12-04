@@ -6,10 +6,10 @@ import { useAsync, useBackend } from "../../lib/data";
 import { CITIES } from "../../data/seed";
 import { INTEREST_CATEGORIES } from "../../data/interests";
 import { LIFESTYLE_CATEGORIES } from "../../data/lifestyle";
-import { relationshipGoalOptionsWithLegacy } from "../../data/relationshipGoals";
 import { CatalogTagPicker } from "../../components/CatalogTagPicker";
 import { HobbiesPicker } from "../../components/HobbiesPicker";
 import { IndiaLocationPicker } from "../../components/IndiaLocationPicker";
+import { RelationshipIntentionsDropdown } from "../../components/RelationshipIntentionsDropdown";
 import {
   Avatar,
   Badge,
@@ -309,8 +309,6 @@ export default function Profile() {
     await refresh();
     toast("Hobbies saved.");
   };
-
-  const relationshipGoalOptions = relationshipGoalOptionsWithLegacy(relationshipIntent);
 
   const save = async () => {
     const errs = validateBasicIdentity(firstName, Number(age));
@@ -681,14 +679,11 @@ export default function Profile() {
                   ))}
                 </select>
               </Field>
-              <Field label="Relationship intent">
-                <select className={inputCls} value={relationshipIntent} onChange={(e) => setRelationshipIntent(e.target.value)}>
-                  <option value="">Prefer not to say</option>
-                  {relationshipGoalOptions.map((r) => (
-                    <option key={r} value={r}>{r}</option>
-                  ))}
-                </select>
-              </Field>
+              <RelationshipIntentionsDropdown
+                label="Relationship intentions"
+                value={relationshipIntent}
+                onChange={setRelationshipIntent}
+              />
             </div>
           </div>
         </section>

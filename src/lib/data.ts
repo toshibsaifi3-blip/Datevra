@@ -14,6 +14,8 @@ import type {
   ComplimentaryPass,
   Conversation,
   CreateDateInvitationInput,
+  CreateDateInvitationReservationOrderInput,
+  CreateDateInvitationReservationOrderResult,
   CreateExperienceOrderInput,
   CreateManualDateOfferInput,
   DailyUsage,
@@ -49,6 +51,7 @@ import type {
   Subscription,
   UserProfile,
   RevokeComplimentaryPassResult,
+  VerifyDateInvitationReservationPaymentResult,
   VerifyExperiencePaymentResult,
 } from "./types";
 
@@ -171,6 +174,16 @@ export interface Backend {
     userId: string,
     razorpayDetails?: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string },
   ): Promise<VerifyExperiencePaymentResult>;
+  createDateInvitationReservationOrder(
+    userId: string,
+    input: CreateDateInvitationReservationOrderInput,
+  ): Promise<CreateDateInvitationReservationOrderResult>;
+  verifyDateInvitationReservationPayment(
+    paymentId: string,
+    userId: string,
+    razorpayDetails?: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string },
+  ): Promise<VerifyDateInvitationReservationPaymentResult>;
+  failReservationPayment(paymentId: string, userId: string, reason?: string): Promise<void>;
   recordCashPayment(userId: string, amount: number, note: string, actorId: string): Promise<Payment>;
   refundPayment(paymentId: string, actorId: string, reason?: string): Promise<void>;
   paymentsFor(userId: string): Promise<Payment[]>;
@@ -355,6 +368,12 @@ export const demoBackend: Backend = {
   verifyPayment: (id, a) => Promise.resolve(mock.verifyPayment(id, a)),
   createExperienceOrder: (u, i) => Promise.resolve(mock.createExperienceOrder(u, i)),
   verifyExperiencePayment: (pid, uid) => Promise.resolve(mock.verifyExperiencePayment(pid, uid)),
+  createDateInvitationReservationOrder: (u, i) =>
+    Promise.resolve(mock.createDateInvitationReservationOrder(u, i)),
+  verifyDateInvitationReservationPayment: (pid, uid) =>
+    Promise.resolve(mock.verifyDateInvitationReservationPayment(pid, uid)),
+  failReservationPayment: (pid, uid, reason) =>
+    Promise.resolve(mock.failReservationPayment(pid, uid, reason)),
   recordCashPayment: (u, a, n, ac) => Promise.resolve(mock.recordCashPayment(u, a, n, ac)),
   refundPayment: (id, a, r) => Promise.resolve(mock.refundPayment(id, a, r)),
   paymentsFor: (u) => Promise.resolve(mock.paymentsFor(u)),

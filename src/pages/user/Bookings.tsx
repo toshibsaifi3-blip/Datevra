@@ -15,12 +15,21 @@ import type {
   UserProfile,
 } from "../../lib/types";
 
-const PAY_TONE: Record<DateBooking["paymentStatus"], "gold" | "rose" | "muted" | "green"> = {
-  pending: "gold",
-  paid: "green",
-  refunded: "muted",
-  not_required: "muted",
-};
+import {
+  formatPaymentStatusLabel,
+  formatReservationStatusLabel,
+  paymentStatusTone,
+  reservationStatusTone,
+  type NormalizedPaymentStatus,
+  type NormalizedReservationStatus,
+} from "../../lib/reservationCheckout";
+
+function fmtTimestamp(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+}
 
 const OFFER_TONE: Record<string, "gold" | "rose" | "muted" | "green"> = {
   offered: "gold",
@@ -54,17 +63,25 @@ function fmtResponse(r: boolean | null): string {
   return "pending";
 }
 
-function fmtStatusLabel(status: string): string {
-  if (!status) return "";
-  return status.charAt(0).toUpperCase() + status.slice(1);
-}
-
-function fmtPaymentStatusLabel(status: DateBooking["paymentStatus"]): string {
-  if (status === "not_required") return "No payment required";
-  return fmtStatusLabel(status);
-}
-
 function BookingCard({ booking, exp, partner }: BookingRow) {
+  const payStatus: NormalizedPaymentStatus =
+    booking.paymentStatus === "paid"
+      ? "paid"
+      : booking.paymentStatus === "refunded"
+        ? "refunded"
+        : booking.paymentStatus === "not_required"
+          ? "not_required"
+          : "pending";
+
+  const resStatus: NormalizedReservationStatus =
+    booking.status === "cancelled"
+      ? "cancelled"
+      : booking.status === "completed"
+        ? "completed"
+        : payStatus === "paid" || payStatus === "not_required"
+          ? "confirmed"
+          : "pending";
+
   return (
     <article className="glass rounded-3xl p-4 sm:p-6 card-hover overflow-hidden">
       {/* Top header: icon + title never squeezed by status badges on mobile */}
@@ -84,19 +101,11 @@ function BookingCard({ booking, exp, partner }: BookingRow) {
         </div>
 
         <div className="flex flex-wrap items-center sm:justify-end gap-2 shrink-0">
-          <Badge
-            tone={
-              booking.status === "upcoming"
-                ? "gold"
-                : booking.status === "completed"
-                  ? "green"
-                  : "muted"
-            }
-          >
-            {fmtStatusLabel(booking.status)}
+          <Badge tone={reservationStatusTone(resStatus)}>
+            {formatReservationStatusLabel(resStatus)}
           </Badge>
-          <Badge tone={PAY_TONE[booking.paymentStatus]}>
-            {fmtPaymentStatusLabel(booking.paymentStatus)}
+          <Badge tone={paymentStatusTone(payStatus)}>
+            {formatPaymentStatusLabel(payStatus)}
           </Badge>
         </div>
       </div>
@@ -135,20 +144,31 @@ function BookingCard({ booking, exp, partner }: BookingRow) {
           <p className="text-xs text-ivory-dim/85 italic pt-0.5 break-words">“{booking.note}”</p>
         )}
 
-        {(booking.amount > 0 || booking.confirmationEmailSentAt) && (
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            {booking.amount > 0 && (
-              <p className="text-sm text-champagne font-medium tabular-nums">
-                {inr(booking.amount)}
-              </p>
-            )}
-            {booking.confirmationEmailSentAt && (
-              <span className="text-[0.72rem] text-emerald-300/90">
-                ✓ Confirmation email sent
-              </span>
-            )}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-xs">
+          {booking.amount > 0 && (
+            <p className="text-sm text-champagne font-medium tabular-nums">
+              {inr(booking.amount)}
+            </p>
+          )}
+          {booking.paymentReference && (
+            <span className="font-mono text-[0.72rem] text-mist break-all">
+              Ref: {booking.paymentReference}
+            </span>
+          )}
+          {booking.createdAt && (
+            <span className="text-mist/85">Booked {fmtTimestamp(booking.createdAt)}</span>
+          )}
+          {booking.confirmedAt && (
+            <span className="text-emerald-300/85">
+              Confirmed {fmtTimestamp(booking.confirmedAt)}
+            </span>
+          )}
+          {booking.confirmationEmailSentAt && (
+            <span className="text-[0.72rem] text-emerald-300/90">
+              ✓ Confirmation email sent
+            </span>
+          )}
+        </div>
       </div>
     </article>
   );

@@ -5,7 +5,7 @@
  *  - `callerUserId(req)` — anon client carrying the member's JWT, only to
  *    identify WHO is calling. Never trusted for privileged writes.
  *  - `serviceRole()` — service-role client for privileged DB writes
- *    (payments, subscriptions, profiles, notifications, activity logs).
+ *    (payments, subscriptions, reservations, profiles, notifications, activity logs).
  *    The service-role key lives ONLY in Edge Function secrets, never in
  *    the browser bundle.
  */
@@ -53,11 +53,6 @@ export interface ActivatedPaymentResult {
   expires_at: string | null;
 }
 
-/**
- * Atomically verify a pending payment, link subscriptions.payment_id,
- * insert plan_update_intents for protect_profile_fields() compatibility,
- * update profiles.plan_id/plan_expires_at, and notify the member at /membership.
- */
 export async function activateVerifiedPayment(
   db: SupabaseClient,
   paymentId: string,
@@ -86,16 +81,17 @@ export interface ActivatedExperiencePaymentResult {
   time: string | null;
   guest_count: number | null;
   amount: number | null;
+  payment_reference: string | null;
   contact_name: string | null;
   contact_email: string | null;
   verified_at: string | null;
+  paid_at: string | null;
+  confirmed_at: string | null;
+  reservation_status: string | null;
   confirmation_email_sent_at: string | null;
+  confirmation_email_error: string | null;
 }
 
-/**
- * Atomically verify a pending experience reservation payment and create the
- * confirmed date_bookings record (partner-free supported via partner_id = NULL).
- */
 export async function activateVerifiedExperiencePayment(
   db: SupabaseClient,
   paymentId: string,
@@ -113,6 +109,48 @@ export async function activateVerifiedExperiencePayment(
   return (data ?? {}) as ActivatedExperiencePaymentResult;
 }
 
+export interface ActivatedInvitationReservationPaymentResult {
+  already_verified: boolean;
+  payment_id: string;
+  reservation_id: string | null;
+  invitation_id: string | null;
+  cafe_id: string | null;
+  cafe_name: string | null;
+  cafe_city: string | null;
+  date: string | null;
+  time: string | null;
+  guest_count: number | null;
+  amount: number | null;
+  payment_reference: string | null;
+  contact_name: string | null;
+  contact_email: string | null;
+  sender_name: string | null;
+  recipient_name: string | null;
+  verified_at: string | null;
+  paid_at: string | null;
+  confirmed_at: string | null;
+  reservation_status: string | null;
+  confirmation_email_sent_at: string | null;
+  confirmation_email_error: string | null;
+}
+
+export async function activateVerifiedInvitationReservationPayment(
+  db: SupabaseClient,
+  paymentId: string,
+  razorpayPaymentId: string,
+  method = "razorpay",
+): Promise<ActivatedInvitationReservationPaymentResult> {
+  const { data, error } = await db.rpc("service_activate_verified_invitation_reservation_payment", {
+    p_payment_id: paymentId,
+    p_razorpay_payment_id: razorpayPaymentId,
+    p_method: method,
+  });
+  if (error) {
+    throw new Error(`Could not activate verified invitation reservation payment: ${error.message}`);
+  }
+  return (data ?? {}) as ActivatedInvitationReservationPaymentResult;
+}
+
 export async function markBookingEmailSent(
   db: SupabaseClient,
   bookingId: string,
@@ -121,14 +159,57 @@ export async function markBookingEmailSent(
     p_booking_id: bookingId,
   });
   if (error) {
-    console.warn("[email] Could not stamp confirmation_email_sent_at:", error.message);
+    console.warn("[email] Could not stamp booking confirmation_email_sent_at:", error.message);
   }
 }
 
-/**
- * Atomically reconcile a Razorpay refund webhook: marks payment refunded,
- * cancels the linked subscription, and recalculates profile entitlement.
- */
+export async function markInvitationReservationEmailSent(
+  db: SupabaseClient,
+  reservationId: string,
+): Promise<void> {
+  const { error } = await db.rpc("service_mark_invitation_reservation_email_sent", {
+    p_reservation_id: reservationId,
+  });
+  if (error) {
+    console.warn("[email] Could not stamp invitation reservation confirmation_email_sent_at:", error.message);
+  }
+}
+
+export async function recordReservationEmailError(
+  db: SupabaseClient,
+  kind: "experience" | "date_invitation_reservation",
+  recordId: string,
+  reason: string,
+): Promise<void> {
+  const { error } = await db.rpc("service_record_reservation_email_error", {
+    p_kind: kind,
+    p_record_id: recordId,
+    p_error: reason,
+  });
+  if (error) {
+    console.warn("[email] Could not record reservation email error:", error.message);
+  }
+}
+
+export async function markReservationPaymentFailed(
+  db: SupabaseClient,
+  razorpayOrderId: string,
+  reason = "Payment failed",
+): Promise<void> {
+  const { error } = await db.rpc("service_mark_reservation_payment_failed", {
+    p_razorpay_order_id: razorpayOrderId,
+    p_reason: reason,
+  });
+  if (error) {
+    console.warn("[payment] Fallback marking failed payment directly:", error.message);
+    await db
+      .from("payments")
+      .update({ status: "failed" })
+      .eq("razorpay_order_id", razorpayOrderId)
+      .eq("status", "pending");
+  }
+}
+
 export async function reconcileRefundedPayment(
   db: SupabaseClient,
   razorpayPaymentId: string,
@@ -202,7 +283,6 @@ export function corsPreflight(): Response {
   return new Response("ok", { status: 200, headers: CORS_HEADERS });
 }
 
-/** Small JSON response helper with CORS headers for browser-invoked Edge Functions. */
 export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,

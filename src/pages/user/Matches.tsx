@@ -7,6 +7,8 @@ import { Avatar, Badge, EmptyState, Modal, Reveal, Skeleton, useToast } from "..
 import { MembershipTierBadge, TierAccentBar } from "../../components/MembershipTierBadge";
 import { resolveMembershipTier } from "../../lib/membershipTier";
 import { computeCompatibility } from "../../lib/compat";
+import { getRelationshipIntentionOption } from "../../data/relationshipGoals";
+import { RelationshipIntentionIcon } from "../../components/RelationshipIntentionsDropdown";
 import { partnerOf, timeAgo, useDbRefresh } from "./shared";
 import type { Match, MatchPreferences, MatchProposal, UserProfile } from "../../lib/types";
 
@@ -372,9 +374,15 @@ export default function Matches() {
             <div className="flex items-center gap-2 flex-wrap">
               <MembershipTierBadge profile={viewing.profile} size="sm" />
               {viewing.profile.verified && <Badge tone="green">✓ Verified</Badge>}
-              {viewing.profile.relationshipIntent && (
-                <Badge tone="gold">{viewing.profile.relationshipIntent}</Badge>
-              )}
+              {viewing.profile.relationshipIntent && (() => {
+                const intentionMeta = getRelationshipIntentionOption(viewing.profile.relationshipIntent);
+                return (
+                  <Badge tone="gold">
+                    {intentionMeta && <RelationshipIntentionIcon icon={intentionMeta.icon} size={14} />}
+                    <span>{viewing.profile.relationshipIntent}</span>
+                  </Badge>
+                );
+              })()}
               <Badge tone="rose">✦ {viewing.match.compatibility}% compatible</Badge>
             </div>
             {viewing.profile.bio && (

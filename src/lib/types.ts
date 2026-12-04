@@ -191,13 +191,17 @@ export interface DateBooking {
   venue: string;
   status: BookingStatus;
   amount: number;
-  paymentStatus: "pending" | "paid" | "refunded" | "not_required";
+  paymentStatus: "pending" | "paid" | "failed" | "refunded" | "not_required";
   guestCount?: number;
   contactName?: string | null;
   contactEmail?: string | null;
   note?: string | null;
   paymentId?: string | null;
+  paymentReference?: string | null;
+  paidAt?: string | null;
+  confirmedAt?: string | null;
   confirmationEmailSentAt?: string | null;
+  confirmationEmailError?: string | null;
   createdAt: string;
 }
 
@@ -216,6 +220,46 @@ export interface CreateExperienceOrderInput {
 export interface VerifyExperiencePaymentResult {
   payment: Payment;
   bookingId: string | null;
+  paymentReference?: string | null;
+  confirmedAt?: string | null;
+  reservationStatus?: "CONFIRMED";
+  confirmationMessage?: string;
+  emailSent: boolean;
+  emailReason?: string;
+}
+
+export interface CreateDateInvitationReservationOrderInput {
+  invitationId: string;
+  cafeId: string;
+  reservationDate: string;
+  preferredTime: string;
+  guestCount: number;
+  specialRequests?: string;
+  contactName?: string;
+  contactEmail?: string;
+}
+
+export interface CreateDateInvitationReservationOrderResult {
+  payment: Payment;
+  reservationId: string;
+  invitationId: string;
+  cafeName: string;
+  cafeCity?: string | null;
+  amountInr: number;
+}
+
+export interface VerifyDateInvitationReservationPaymentResult {
+  payment: Payment;
+  reservationId: string;
+  invitationId: string | null;
+  cafeName?: string | null;
+  date?: string | null;
+  time?: string | null;
+  guestCount?: number;
+  paymentReference?: string | null;
+  confirmedAt?: string | null;
+  reservationStatus: "CONFIRMED";
+  confirmationMessage: string;
   emailSent: boolean;
   emailReason?: string;
 }
@@ -250,10 +294,12 @@ export interface Cafe {
   priceStatusLabel?: string;
   infoSource?: string;
   infoCheckedAt?: string;
+  /** Authoritative server-side table reservation fee in INR (defaults to ₹499). */
+  reservationFee?: number;
 }
 
 export type PaymentStatus = "pending" | "verified" | "failed" | "refunded";
-export type PaymentKind = "membership" | "experience" | "cash";
+export type PaymentKind = "membership" | "experience" | "date_invitation_reservation" | "cash";
 
 export interface Payment {
   id: string;
@@ -263,6 +309,7 @@ export interface Payment {
   planId: PlanId | null;
   experienceId?: string | null;
   bookingId?: string | null;
+  invitationReservationId?: string | null;
   metadata?: Record<string, unknown> | null;
   status: PaymentStatus;
   razorpayOrderId: string | null;
@@ -696,8 +743,11 @@ export interface DateInvitationReservation {
   recipientId: string;
   requestedByUserId: string;
   senderName?: string | null;
+  senderEmail?: string | null;
   recipientName?: string | null;
+  recipientEmail?: string | null;
   requestedByName?: string | null;
+  requestedByEmail?: string | null;
   cafeId: string;
   cafeName: string;
   cafeCity?: string | null;
@@ -706,6 +756,16 @@ export interface DateInvitationReservation {
   guestCount: number;
   specialRequests: string;
   status: DateInvitationReservationStatus;
+  paymentId?: string | null;
+  paymentStatus?: "pending" | "paid" | "failed" | "refunded";
+  paymentAmount?: number;
+  paymentReference?: string | null;
+  paidAt?: string | null;
+  confirmedAt?: string | null;
+  confirmationEmailSentAt?: string | null;
+  confirmationEmailError?: string | null;
+  contactName?: string | null;
+  contactEmail?: string | null;
   adminNote: string;
   reviewedByAdminId: string | null;
   reviewedAt: string | null;

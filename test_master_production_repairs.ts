@@ -162,10 +162,10 @@ describe("DATEVRA MASTER PRODUCTION REPAIRS (ALL 10 TASKS)", () => {
     assert.match(emailSrc, /RESERVATION_EMAIL_FROM/);
     assert.match(emailSrc, /escapeHtml/, "Email HTML template must escape user-controlled fields");
 
-    // UI preserves both partner-free Reserve & Pay and Apply (Free)
+    // UI uses automated partner-free Reserve & Pay redirecting directly to /reservation-payment (no manual approval)
     const expPublic = read("src/pages/public/ExperiencesPublic.tsx");
     assert.match(expPublic, /Reserve & Pay/);
-    assert.match(expPublic, /Apply \(Free\)/);
+    assert.match(expPublic, /\/reservation-payment/);
     const bookingsPage = read("src/pages/user/Bookings.tsx");
     assert.match(bookingsPage, /Confirmation email sent/);
   });

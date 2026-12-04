@@ -872,7 +872,7 @@ export default function Verification() {
               <div className="space-y-2 p-4 rounded-2xl bg-white/[0.02] border border-white/5">
                 <p className="text-xs uppercase tracking-wider font-semibold text-mist">Intent & Seeking</p>
                 <p className="text-xs text-ivory">
-                  <span className="text-mist">Relationship Goal: </span>
+                  <span className="text-mist">Relationship Intentions: </span>
                   {inspectUser.relationshipIntent || "Not specified"}
                 </p>
                 <p className="text-xs text-ivory">

@@ -5,6 +5,13 @@ import type {
   UserProfile,
 } from "./types";
 import { sameSavedLocation, sanitizeRealLocation } from "../data/worldLocations";
+import { mapLegacyRelationshipGoal } from "../data/relationshipGoals";
+
+function normalizeRelationshipIntentionKey(value: string | null | undefined): string {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return "";
+  return (mapLegacyRelationshipGoal(trimmed) ?? trimmed).toLowerCase();
+}
 
 /**
  * Authoritative minimum compatibility percentage required to form a match.
@@ -105,15 +112,13 @@ export function computeCompatibility(
     factors.push(`You both love ${uniqueShared[0]}`);
   }
 
-  // 2. Relationship intent alignment (max 25)
-  if (
-    me.relationshipIntent &&
-    them.relationshipIntent &&
-    me.relationshipIntent === them.relationshipIntent
-  ) {
+  // 2. Relationship intentions alignment (max 25)
+  const myIntentKey = normalizeRelationshipIntentionKey(me.relationshipIntent);
+  const theirIntentKey = normalizeRelationshipIntentionKey(them.relationshipIntent);
+  if (myIntentKey && theirIntentKey && myIntentKey === theirIntentKey) {
     score += 25;
     factors.push(`Both seeking “${me.relationshipIntent}”`);
-  } else if (me.relationshipIntent && them.relationshipIntent) {
+  } else if (myIntentKey && theirIntentKey) {
     score += 8;
     factors.push("Different but compatible intentions");
   }
@@ -249,9 +254,11 @@ export function evaluatePairwiseCompatibility(
     concerns.push(`${userB.firstName} is seeking ${userB.interestedIn}, but ${userA.firstName} is a ${userA.gender}.`);
   }
 
-  // Check relationship intent
-  if (userA.relationshipIntent && userB.relationshipIntent) {
-    if (userA.relationshipIntent.toLowerCase() !== userB.relationshipIntent.toLowerCase()) {
+  // Check relationship intentions
+  const intentKeyA = normalizeRelationshipIntentionKey(userA.relationshipIntent);
+  const intentKeyB = normalizeRelationshipIntentionKey(userB.relationshipIntent);
+  if (intentKeyA && intentKeyB) {
+    if (intentKeyA !== intentKeyB) {
       concerns.push(`Different intentions: ${userA.firstName} seeks “${userA.relationshipIntent}”, ${userB.firstName} seeks “${userB.relationshipIntent}”.`);
     }
   }
@@ -352,10 +359,15 @@ export function matchesPreferences(
   }
 
   if (prefs.relationshipIntents.length > 0) {
-    const candIntent = candidate.relationshipIntent.trim().toLowerCase();
+    const candRaw = candidate.relationshipIntent.trim().toLowerCase();
+    const candCanon = normalizeRelationshipIntentionKey(candidate.relationshipIntent);
     const ok =
-      !!candIntent &&
-      prefs.relationshipIntents.some((r) => r.trim().toLowerCase() === candIntent);
+      !!candRaw &&
+      prefs.relationshipIntents.some((r) => {
+        const prefRaw = r.trim().toLowerCase();
+        const prefCanon = normalizeRelationshipIntentionKey(r);
+        return prefRaw === candRaw || (!!candCanon && prefCanon === candCanon);
+      });
     if (!ok) return false;
   }
 

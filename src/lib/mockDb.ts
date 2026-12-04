@@ -9,6 +9,8 @@ import type {
   ComplimentaryPass,
   Conversation,
   CreateDateInvitationInput,
+  CreateDateInvitationReservationOrderInput,
+  CreateDateInvitationReservationOrderResult,
   CreateExperienceOrderInput,
   CreateManualDateOfferInput,
   DailyUsage,
@@ -41,6 +43,7 @@ import type {
   Subscription,
   UserProfile,
   RevokeComplimentaryPassResult,
+  VerifyDateInvitationReservationPaymentResult,
   VerifyExperiencePaymentResult,
 } from "./types";
 import { DEMO_PROFILES, SEED_CAFES, SEED_EXPERIENCES } from "../data/seed";
@@ -227,7 +230,7 @@ function seed(): DbShape {
     bio: "Product manager who plans trips around food. Equally happy at a dive bar or a candlelit table — it's the company that matters.",
     interests: ["Travel", "Live music", "Old cinema", "Filter coffee"],
     hobbies: ["Weekend cycling", "Photography", "Cooking"],
-    relationshipIntent: "A serious relationship",
+    relationshipIntent: "Serious Relationship",
     lifestyle: ["Non-smoker", "Social drinker", "Early riser"],
     photos: [],
     verified: true,
@@ -715,6 +718,10 @@ export function resetDemo() {
   currentDb = null;
   localStorage.removeItem(KEY);
   localStorage.removeItem(SESSION_KEY);
+}
+
+export function reloadDemoFromStorage() {
+  currentDb = null;
 }
 
 /* ---------------- profiles ---------------- */
@@ -2387,13 +2394,21 @@ export function verifyExperiencePayment(
     return {
       payment: p,
       bookingId: p.bookingId,
+      paymentReference: p.razorpayPaymentId,
+      confirmedAt: p.verifiedAt ?? p.createdAt,
+      reservationStatus: "CONFIRMED",
+      confirmationMessage: "Your reservation is confirmed.",
       emailSent: false,
       emailReason: "DEMO_MODE",
     };
   }
+  if (p.status !== "pending") {
+    throw new Error(`Payment is ${p.status} and cannot be confirmed.`);
+  }
   const exp = SEED_EXPERIENCES.find((e) => e.id === p.experienceId);
   const meta = (p.metadata ?? {}) as Record<string, unknown>;
   const nowIso = new Date().toISOString();
+  const rzpPaymentId = p.razorpayPaymentId || `pay_exp_demo_${Date.now().toString(36)}`;
 
   const booking: DateBooking = {
     id: uid("bk"),
@@ -2412,13 +2427,17 @@ export function verifyExperiencePayment(
     contactEmail: typeof meta.contactEmail === "string" ? meta.contactEmail : null,
     note: typeof meta.note === "string" && meta.note ? meta.note : null,
     paymentId: p.id,
+    paymentReference: rzpPaymentId,
+    paidAt: nowIso,
+    confirmedAt: nowIso,
     confirmationEmailSentAt: null,
+    confirmationEmailError: null,
     createdAt: nowIso,
   };
 
   p.status = "verified";
   p.verifiedAt = nowIso;
-  p.razorpayPaymentId = p.razorpayPaymentId || `pay_exp_demo_${Date.now().toString(36)}`;
+  p.razorpayPaymentId = rzpPaymentId;
   p.bookingId = booking.id;
 
   db.bookings.push(booking);
@@ -2426,13 +2445,13 @@ export function verifyExperiencePayment(
     id: uid("n"),
     userId,
     kind: "booking",
-    title: "Experience reservation confirmed",
+    title: "Your reservation is confirmed.",
     body: `${exp?.title ?? "Curated Experience"} at ${booking.venue} — ${booking.date} at ${booking.time}`,
     link: "/bookings",
     read: false,
     createdAt: nowIso,
   });
-  logActivity(userId, "experience.booking_confirmed", `Confirmed experience booking ${booking.id} (₹${p.amount})`);
+  logActivity(userId, "experience.booking_confirmed", `Automatically confirmed experience booking ${booking.id} (₹${p.amount}, Ref: ${rzpPaymentId})`);
   save(db);
   emit("payments", p);
   emit("bookings", booking);
@@ -2441,9 +2460,303 @@ export function verifyExperiencePayment(
   return {
     payment: p,
     bookingId: booking.id,
+    paymentReference: rzpPaymentId,
+    confirmedAt: nowIso,
+    reservationStatus: "CONFIRMED",
+    confirmationMessage: "Your reservation is confirmed.",
     emailSent: false,
     emailReason: "DEMO_MODE",
   };
+}
+
+/**
+ * Demo-mode Date Invitation café reservation payment order creation.
+ * Reads authoritative cafe reservation fee (default ₹499), creates or reuses
+ * a pending reservation, and records a pending payment.
+ */
+export function createDateInvitationReservationOrder(
+  userId: string,
+  input: CreateDateInvitationReservationOrderInput,
+): CreateDateInvitationReservationOrderResult {
+  const db = load();
+  const inv = db.memberDateInvitations.find((i) => i.id === input.invitationId);
+  if (!inv) {
+    throw new Error("Date Invitation not found.");
+  }
+  if (inv.senderId !== userId && inv.recipientId !== userId) {
+    throw new Error("PERMISSION_DENIED: You are not a participant in this Date Invitation.");
+  }
+  if (inv.status !== "accepted") {
+    throw new Error("INVITATION_NOT_ACCEPTED: Invitee must accept before reserving.");
+  }
+  if (inv.arrangement === "manage_by_own") {
+    throw new Error("ARRANGEMENT_ALREADY_CHOSEN: Invitation is set to Manage by Own.");
+  }
+
+  const cafe = db.cafes.find((c) => c.id === input.cafeId);
+  if (!cafe) {
+    throw new Error("CAFE_NOT_FOUND: Selected café was not found.");
+  }
+  if (!input.reservationDate || !/^\d{4}-\d{2}-\d{2}$/.test(input.reservationDate)) {
+    throw new Error("INVALID_DATE: Please choose a valid reservation date.");
+  }
+  const todayIso = new Date().toISOString().slice(0, 10);
+  if (input.reservationDate < todayIso) {
+    throw new Error("INVALID_DATE: Past dates cannot be selected.");
+  }
+  if (!input.preferredTime?.trim()) {
+    throw new Error("Please select a preferred time.");
+  }
+  const guestCount = Math.max(1, Math.min(10, Math.round(Number(input.guestCount || 2))));
+  const fee =
+    typeof cafe.reservationFee === "number" && cafe.reservationFee > 0
+      ? Math.round(cafe.reservationFee)
+      : 499;
+  const nowIso = new Date().toISOString();
+  const member = db.users.find((u) => u.id === userId);
+  const sender = db.users.find((u) => u.id === inv.senderId);
+  const recipient = db.users.find((u) => u.id === inv.recipientId);
+
+  let existingRes = db.dateInvitationReservations.find((r) => r.invitationId === inv.id);
+  if (existingRes) {
+    if (existingRes.status === "confirmed" || existingRes.paymentStatus === "paid") {
+      throw new Error("RESERVATION_ALREADY_EXISTS: This invitation already has a confirmed reservation.");
+    }
+    existingRes.requestedByUserId = userId;
+    existingRes.requestedByName = member?.firstName ?? null;
+    existingRes.requestedByEmail = member?.email ?? null;
+    existingRes.cafeId = cafe.id;
+    existingRes.cafeName = cafe.name;
+    existingRes.cafeCity = cafe.city;
+    existingRes.reservationDate = input.reservationDate;
+    existingRes.preferredTime = input.preferredTime.trim();
+    existingRes.guestCount = guestCount;
+    existingRes.specialRequests = (input.specialRequests ?? "").trim().slice(0, 1000);
+    existingRes.status = "pending";
+    existingRes.paymentStatus = "pending";
+    existingRes.paymentAmount = fee;
+    existingRes.contactName = input.contactName?.trim() || member?.firstName || "Datevra Member";
+    existingRes.contactEmail = input.contactEmail?.trim() || member?.email || "";
+    existingRes.updatedAt = nowIso;
+  } else {
+    existingRes = {
+      id: uid("invres"),
+      invitationId: inv.id,
+      senderId: inv.senderId,
+      recipientId: inv.recipientId,
+      requestedByUserId: userId,
+      senderName: sender?.firstName ?? null,
+      senderEmail: sender?.email ?? null,
+      recipientName: recipient?.firstName ?? null,
+      recipientEmail: recipient?.email ?? null,
+      requestedByName: member?.firstName ?? null,
+      requestedByEmail: member?.email ?? null,
+      cafeId: cafe.id,
+      cafeName: cafe.name,
+      cafeCity: cafe.city,
+      reservationDate: input.reservationDate,
+      preferredTime: input.preferredTime.trim(),
+      guestCount,
+      specialRequests: (input.specialRequests ?? "").trim().slice(0, 1000),
+      status: "pending",
+      paymentId: null,
+      paymentStatus: "pending",
+      paymentAmount: fee,
+      paymentReference: null,
+      paidAt: null,
+      confirmedAt: null,
+      confirmationEmailSentAt: null,
+      confirmationEmailError: null,
+      contactName: input.contactName?.trim() || member?.firstName || "Datevra Member",
+      contactEmail: input.contactEmail?.trim() || member?.email || "",
+      adminNote: "",
+      reviewedByAdminId: null,
+      reviewedAt: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    db.dateInvitationReservations.push(existingRes);
+  }
+
+  const payment: Payment = {
+    id: uid("pay"),
+    userId,
+    kind: "date_invitation_reservation",
+    amount: fee,
+    planId: null,
+    experienceId: null,
+    bookingId: null,
+    invitationReservationId: existingRes.id,
+    metadata: {
+      invitationId: inv.id,
+      reservationId: existingRes.id,
+      cafeId: cafe.id,
+      cafeName: cafe.name,
+      cafeCity: cafe.city,
+      reservationDate: existingRes.reservationDate,
+      preferredTime: existingRes.preferredTime,
+      guestCount,
+      specialRequests: existingRes.specialRequests,
+      contactName: existingRes.contactName,
+      contactEmail: existingRes.contactEmail,
+    },
+    status: "pending",
+    razorpayOrderId: `order_inv_demo_${Date.now().toString(36)}`,
+    razorpayPaymentId: null,
+    method: "razorpay_test",
+    createdAt: nowIso,
+  };
+
+  existingRes.paymentId = payment.id;
+  db.payments.push(payment);
+  save(db);
+  emit("payments", payment);
+  emit("invitation_reservations", existingRes);
+
+  return {
+    payment,
+    reservationId: existingRes.id,
+    invitationId: inv.id,
+    cafeName: cafe.name,
+    cafeCity: cafe.city,
+    amountInr: fee,
+  };
+}
+
+/**
+ * Demo-mode atomic verification for Date Invitation reservation payment.
+ * Idempotent on repeat calls; confirms reservation automatically without manual admin approval.
+ */
+export function verifyDateInvitationReservationPayment(
+  paymentId: string,
+  userId: string,
+): VerifyDateInvitationReservationPaymentResult {
+  const db = load();
+  const p = db.payments.find((x) => x.id === paymentId && x.userId === userId);
+  if (!p || p.kind !== "date_invitation_reservation" || !p.invitationReservationId) {
+    throw new Error("Reservation payment not found.");
+  }
+  const res = db.dateInvitationReservations.find((r) => r.id === p.invitationReservationId);
+  if (!res) {
+    throw new Error("Reservation record not found.");
+  }
+
+  if (p.status === "verified") {
+    return {
+      payment: p,
+      reservationId: res.id,
+      invitationId: res.invitationId,
+      cafeName: res.cafeName,
+      date: res.reservationDate,
+      time: res.preferredTime,
+      guestCount: res.guestCount,
+      paymentReference: res.paymentReference ?? p.razorpayPaymentId,
+      confirmedAt: res.confirmedAt ?? p.verifiedAt ?? p.createdAt,
+      reservationStatus: "CONFIRMED",
+      confirmationMessage: "Your reservation is confirmed.",
+      emailSent: Boolean(res.confirmationEmailSentAt),
+      emailReason: res.confirmationEmailSentAt ? "ALREADY_SENT" : "DEMO_MODE",
+    };
+  }
+
+  if (p.status !== "pending") {
+    throw new Error(`Payment is ${p.status} and cannot be confirmed.`);
+  }
+
+  const nowIso = new Date().toISOString();
+  const rzpPaymentId = p.razorpayPaymentId || `pay_inv_demo_${Date.now().toString(36)}`;
+
+  p.status = "verified";
+  p.verifiedAt = nowIso;
+  p.razorpayPaymentId = rzpPaymentId;
+
+  res.status = "confirmed";
+  res.paymentId = p.id;
+  res.paymentStatus = "paid";
+  res.paymentAmount = p.amount;
+  res.paymentReference = rzpPaymentId;
+  res.paidAt = nowIso;
+  res.confirmedAt = nowIso;
+  res.updatedAt = nowIso;
+
+  const inv = db.memberDateInvitations.find((i) => i.id === res.invitationId);
+  if (inv) {
+    inv.arrangement = "reservation_requested";
+    inv.arrangementSelectedBy = inv.arrangementSelectedBy ?? userId;
+    inv.arrangementSelectedAt = inv.arrangementSelectedAt ?? nowIso;
+    inv.updatedAt = nowIso;
+  }
+
+  for (const participantId of [res.senderId, res.recipientId]) {
+    db.notifications.push({
+      id: uid("n"),
+      userId: participantId,
+      kind: "booking",
+      title: "Your reservation is confirmed.",
+      body: `Your Datevra reservation at ${res.cafeName} on ${res.reservationDate} at ${res.preferredTime} is confirmed (Ref: ${rzpPaymentId}).`,
+      link: `/bookings?memberInvite=${res.invitationId}`,
+      read: false,
+      createdAt: nowIso,
+    });
+  }
+
+  logActivity(
+    userId,
+    "invitation_reservation.payment_confirmed",
+    `Automatically confirmed date invitation reservation ${res.id} at ${res.cafeName} (₹${p.amount}, Ref: ${rzpPaymentId})`,
+  );
+  save(db);
+  emit("payments", p);
+  emit("invitation_reservations", res);
+  emit("member_invitations");
+  emit("notifications");
+
+  return {
+    payment: p,
+    reservationId: res.id,
+    invitationId: res.invitationId,
+    cafeName: res.cafeName,
+    date: res.reservationDate,
+    time: res.preferredTime,
+    guestCount: res.guestCount,
+    paymentReference: rzpPaymentId,
+    confirmedAt: nowIso,
+    reservationStatus: "CONFIRMED",
+    confirmationMessage: "Your reservation is confirmed.",
+    emailSent: false,
+    emailReason: "DEMO_MODE",
+  };
+}
+
+/**
+ * Demo-mode payment failure simulation: marks pending payment failed and
+ * keeps the reservation unconfirmed so the user can retry payment safely.
+ */
+export function failReservationPayment(
+  paymentId: string,
+  userId: string,
+  reason = "Payment failed",
+): void {
+  const db = load();
+  const p = db.payments.find((x) => x.id === paymentId);
+  if (!p) return;
+  if (p.userId !== userId) {
+    throw new Error("PERMISSION_DENIED: You cannot modify another member's payment.");
+  }
+  if (p.status !== "pending") return;
+
+  p.status = "failed";
+  if (p.kind === "date_invitation_reservation" && p.invitationReservationId) {
+    const res = db.dateInvitationReservations.find((r) => r.id === p.invitationReservationId);
+    if (res && res.status === "pending" && res.paymentStatus !== "paid") {
+      res.paymentStatus = "failed";
+      res.updatedAt = new Date().toISOString();
+    }
+  }
+  logActivity(userId, "payment.failed", `Payment ${p.id} (${p.kind}) failed: ${reason}`);
+  save(db);
+  emit("payments", p);
+  emit("invitation_reservations");
 }
 
 export function recordCashPayment(
@@ -3781,12 +4094,28 @@ export function submitDateInvitationReservation(
 ): DateInvitationReservation {
   throw new Error("Reservation requests require the connected Datevra backend.");
 }
-export function adminListInvitationReservations(_adminId: string): DateInvitationReservation[] {
-  throw new Error("Invitation reservation management requires the connected Datevra backend.");
+export function adminListInvitationReservations(adminId: string): DateInvitationReservation[] {
+  const db = load();
+  const adminUser = db.users.find((u) => u.id === adminId);
+  if (!adminId || (adminId !== "admin-1" && !adminUser?.isAdmin)) {
+    throw new Error("PERMISSION_DENIED: Admin privileges required.");
+  }
+  return [...db.dateInvitationReservations].sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+  );
 }
 export function adminUpdateInvitationReservationStatus(
-  _reservationId: string, _status: DateInvitationReservationStatus,
-  _adminId: string, _adminNote?: string | null,
+  _reservationId: string,
+  _status: DateInvitationReservationStatus,
+  adminId: string,
+  _adminNote?: string | null,
 ): DateInvitationReservation {
-  throw new Error("Invitation reservation management requires the connected Datevra backend.");
+  const db = load();
+  const adminUser = db.users.find((u) => u.id === adminId);
+  if (!adminId || (adminId !== "admin-1" && !adminUser?.isAdmin)) {
+    throw new Error("PERMISSION_DENIED: Admin privileges required.");
+  }
+  throw new Error(
+    "MANUAL_APPROVAL_DISABLED: Reservations are confirmed automatically after verified payment.",
+  );
 }

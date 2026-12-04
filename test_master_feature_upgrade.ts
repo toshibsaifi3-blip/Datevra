@@ -220,14 +220,24 @@ test("Interests catalogue has 400+ distinct interests across 30+ categories with
  * 3. RELATIONSHIP GOALS — EXACT 6 OPTIONS + LEGACY COMPATIBILITY (Check 7)
  * ============================================================================ */
 
-test("Relationship goals use exact 6 Tinder labels and preserve legacy saved values", () => {
+test("Relationship intentions use exact 16 canonical labels and preserve legacy saved values", () => {
   assert.deepEqual([...RELATIONSHIP_GOALS], [
-    "Long-term partner",
-    "Long-term, open to short",
-    "Short-term, open to long",
-    "Short-term fun",
-    "New friends",
-    "Still figuring it out",
+    "Marriage-Minded",
+    "Life Partner",
+    "Serious Relationship",
+    "Long-Term Relationship",
+    "Meaningful Connection",
+    "Romantic Relationship",
+    "Companionship",
+    "Casual Dating",
+    "Open to Exploring",
+    "Getting to Know Someone",
+    "Exclusive Dating",
+    "New Experiences",
+    "Emotional Connection",
+    "Dating with Purpose",
+    "Taking It Slow",
+    "Still Figuring It Out",
   ]);
   assert.deepEqual(RELATIONSHIP_INTENTS, [...RELATIONSHIP_GOALS]);
 
@@ -241,12 +251,14 @@ test("Relationship goals use exact 6 Tinder labels and preserve legacy saved val
     "Open to something meaningful",
     "A serious relationship",
     "Marriage-minded",
+    "Long-term partner",
+    "Short-term fun",
   ];
   for (const legacy of legacyValues) {
     assert.equal(isCanonicalRelationshipGoal(legacy), false);
     const opts = relationshipGoalOptionsWithLegacy(legacy);
     assert.equal(opts[0], legacy, `Legacy value "${legacy}" must be preserved`);
-    assert.equal(opts.length, 7);
+    assert.equal(opts.length, 17);
     assert.ok(mapLegacyRelationshipGoal(legacy) !== null);
   }
 });
@@ -596,7 +608,11 @@ test("Rendered shared pickers and profile mapper round-trip work end-to-end with
     }),
   );
   assert.ok(htmlInterests.includes("All (36)"), "Interests picker must expose all 36 categories");
-  assert.ok(htmlInterests.includes("of 421 options"), "Interests picker must expose all 421 options");
+  assert.ok(
+    htmlInterests.includes("Showing all 421 options"),
+    "Interests picker must expose all 421 options immediately",
+  );
+  assert.ok(!htmlInterests.includes("Show more"), "Interests picker must not have a Show more button");
   assert.ok(htmlInterests.includes("Legacy Custom Interest"), "Interests picker must preserve legacy custom items");
 
   // 3. Render CatalogTagPicker for Lifestyle (216 options / 34 categories)
@@ -609,7 +625,11 @@ test("Rendered shared pickers and profile mapper round-trip work end-to-end with
     }),
   );
   assert.ok(htmlLifestyle.includes("All (34)"), "Lifestyle picker must expose all 34 categories");
-  assert.ok(htmlLifestyle.includes("of 216 options"), "Lifestyle picker must expose all 216 options");
+  assert.ok(
+    htmlLifestyle.includes("Showing all 216 options"),
+    "Lifestyle picker must expose all 216 options immediately",
+  );
+  assert.ok(!htmlLifestyle.includes("Show more"), "Lifestyle picker must not have a Show more button");
   assert.ok(htmlLifestyle.includes("Legacy Lifestyle Note"), "Lifestyle picker must preserve legacy lifestyle items");
 
   // 4. Verify Supabase profile mapper save/reload round-trip keeps hobbies strictly separate
@@ -656,13 +676,13 @@ test("Active UI screens have zero old controls, zero fabricated cafe pricing, an
     assert.equal(forbiddenCopy.test(content), false, `Forbidden outdated cafe copy in ${f}`);
   }
 
-  // Verify Profile.tsx & Onboarding.tsx directly mount IndiaLocationPicker, CatalogTagPicker, and relationshipGoalOptionsWithLegacy
+  // Verify Profile.tsx & Onboarding.tsx directly mount IndiaLocationPicker, CatalogTagPicker, and RelationshipIntentionsDropdown
   for (const screenPath of ["src/pages/user/Profile.tsx", "src/pages/user/Onboarding.tsx"]) {
     const src = fs.readFileSync(path.resolve(screenPath), "utf8");
     assert.ok(src.includes("<IndiaLocationPicker"), `${screenPath} must render IndiaLocationPicker`);
     assert.ok(src.includes("categories={INTEREST_CATEGORIES}"), `${screenPath} must wire INTEREST_CATEGORIES`);
     assert.ok(src.includes("categories={LIFESTYLE_CATEGORIES}"), `${screenPath} must wire LIFESTYLE_CATEGORIES`);
-    assert.ok(src.includes("relationshipGoalOptionsWithLegacy"), `${screenPath} must wire relationshipGoalOptionsWithLegacy`);
+    assert.ok(src.includes("<RelationshipIntentionsDropdown"), `${screenPath} must mount RelationshipIntentionsDropdown`);
     assert.ok(src.includes("Hobbies"), `${screenPath} must preserve separate Hobbies field`);
   }
 

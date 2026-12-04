@@ -574,9 +574,14 @@ function SuggestedCard({ profile }: { profile: UserProfile }) {
 export default function Home() {
   const db = useBackend();
   const { user } = useAuth();
-  const { data: profiles, loading } = useAsync((b) => b.listProfiles(), [db], [] as UserProfile[], {
-    cacheKey: "profiles",
-  });
+  const { data: profiles, loading } = useAsync(
+    (b) => (user ? b.listProfiles() : Promise.resolve([] as UserProfile[])),
+    [db, user?.id],
+    [] as UserProfile[],
+    {
+      cacheKey: user ? `profiles:${user.id}` : undefined,
+    },
+  );
   const suggested = profiles.filter((p) => p.id !== user?.id).slice(0, 3);
 
   return (
@@ -664,13 +669,13 @@ export default function Home() {
             </Link>
           </div>
         </Reveal>
-        {loading ? (
+        {loading && user ? (
           <div className="grid grid-cols-1 min-[480px]:grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
             {[0, 1, 2].map((i) => (
               <Skeleton key={i} className="h-64 rounded-3xl" />
             ))}
           </div>
-        ) : (
+        ) : suggested.length > 0 ? (
           <div className="grid grid-cols-1 min-[480px]:grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
             {suggested.map((p, i) => (
               <Reveal key={p.id} delay={i * 0.1}>
@@ -678,6 +683,38 @@ export default function Home() {
               </Reveal>
             ))}
           </div>
+        ) : (
+          <Reveal>
+            <div className="glass glow-border rounded-[2rem] p-6 sm:p-8 flex flex-col sm:flex-row items-center justify-between gap-5">
+              <div className="text-center sm:text-left max-w-xl">
+                <p className="text-[0.68rem] uppercase tracking-[0.28em] text-rosegold">
+                  Private Member Circle
+                </p>
+                <h3 className="font-display text-2xl text-ivory mt-1.5">
+                  Verified profiles are reserved for Datevra members
+                </h3>
+                <p className="text-sm text-mist mt-2 leading-relaxed">
+                  Sign in or create your profile to explore curated matches, compatibility insights, and real-world café experiences.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-3 shrink-0">
+                <Link
+                  to={user ? "/discover" : "/register"}
+                  className="btn-gold rounded-full px-6 py-3 min-h-[44px] text-sm font-semibold inline-flex items-center justify-center"
+                >
+                  {user ? "Open Discover" : "Join Datevra"}
+                </Link>
+                {!user && (
+                  <Link
+                    to="/login"
+                    className="btn-ghost rounded-full px-6 py-3 min-h-[44px] text-sm inline-flex items-center justify-center"
+                  >
+                    Sign In
+                  </Link>
+                )}
+              </div>
+            </div>
+          </Reveal>
         )}
       </section>
 

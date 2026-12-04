@@ -18,6 +18,8 @@ import {
   rankCandidates,
 } from "../../lib/compat";
 import { RELATIONSHIP_INTENTS } from "../../data/seed";
+import { getRelationshipIntentionOption } from "../../data/relationshipGoals";
+import { RelationshipIntentionIcon } from "../../components/RelationshipIntentionsDropdown";
 import { IndiaCityMultiPicker } from "../../components/IndiaLocationPicker";
 import {
   Avatar,
@@ -984,9 +986,15 @@ export default function Discover() {
             <div className="flex flex-wrap items-center gap-2">
               <MembershipTierBadge profile={viewing} size="sm" />
               {viewing.verified && <Badge tone="green">✓ Verified</Badge>}
-              {viewing.relationshipIntent && (
-                <Badge tone="gold">{viewing.relationshipIntent}</Badge>
-              )}
+              {viewing.relationshipIntent && (() => {
+                const intentionMeta = getRelationshipIntentionOption(viewing.relationshipIntent);
+                return (
+                  <Badge tone="gold">
+                    {intentionMeta && <RelationshipIntentionIcon icon={intentionMeta.icon} size={14} />}
+                    <span>{viewing.relationshipIntent}</span>
+                  </Badge>
+                );
+              })()}
             </div>
             {viewing.bio && <p className="text-ivory-dim leading-relaxed">{viewing.bio}</p>}
             {viewing.photos.length > 0 && (
@@ -1269,6 +1277,7 @@ export default function Discover() {
                   ]),
                 ).map((r) => {
                   const on = prefsDraft.relationshipIntents.includes(r);
+                  const meta = getRelationshipIntentionOption(r);
                   return (
                     <button
                       key={r}
@@ -1281,13 +1290,14 @@ export default function Discover() {
                             : [...prefsDraft.relationshipIntents, r],
                         })
                       }
-                      className={`rounded-full border px-3.5 py-1.5 min-h-[38px] text-sm transition-colors ${
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 min-h-[38px] text-sm transition-colors ${
                         on
                           ? "border-rosegold/60 bg-rosegold/10 text-rosegold shadow-[0_0_14px_rgba(255,61,154,0.25)]"
                           : "border-white/15 text-mist hover:text-ivory"
                       }`}
                     >
-                      {r}
+                      {meta && <RelationshipIntentionIcon icon={meta.icon} size={15} />}
+                      <span>{r}</span>
                     </button>
                   );
                 })}

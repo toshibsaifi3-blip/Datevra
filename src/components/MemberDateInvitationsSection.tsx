@@ -1,18 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { ArrowRight, ScanLine, Search, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useAsync, useBackend } from "../lib/data";
 import { Badge, HeartDivider, Modal, Skeleton, inputCls, useToast } from "./ui";
 import { MembershipTierBadge } from "./MembershipTierBadge";
 import { derivePublicMemberCode, SIGNATURE_MONTHLY_DATE_INVITATION_LIMIT } from "../lib/subscriptionPlans";
+import {
+  formatPaymentStatusLabel,
+  formatReservationStatusLabel,
+  paymentStatusTone,
+  RESERVATION_CONFIRMED_MESSAGE,
+  reservationStatusTone,
+  resolveCafeReservationFee,
+  savePendingReservationCheckout,
+  type NormalizedPaymentStatus,
+  type NormalizedReservationStatus,
+  type ReservationCheckoutPayload,
+} from "../lib/reservationCheckout";
 import { timeAgo, useDbRefresh } from "../pages/user/shared";
 import type {
   Cafe,
   DateInvitationAllowance,
-  DateInvitationReservationStatus,
   MemberDateInvitation,
   MemberSearchCandidate,
 } from "../lib/types";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const INVITE_STATUS_TONE: Record<MemberDateInvitation["status"], "gold" | "green" | "muted" | "rose"> = {
   pending: "gold",
@@ -22,24 +36,18 @@ const INVITE_STATUS_TONE: Record<MemberDateInvitation["status"], "gold" | "green
   expired: "muted",
 };
 
-const RESERVATION_STATUS_TONE: Record<
-  DateInvitationReservationStatus,
-  "gold" | "green" | "muted" | "rose"
-> = {
-  pending: "gold",
-  approved: "green",
-  confirmed: "green",
-  rejected: "rose",
-  cancelled: "muted",
-};
+function normalizeInvResStatus(status: string): NormalizedReservationStatus {
+  if (status === "confirmed" || status === "approved") return "confirmed";
+  if (status === "cancelled" || status === "rejected") return "cancelled";
+  return "pending";
+}
 
-const RESERVATION_STATUS_LABEL: Record<DateInvitationReservationStatus, string> = {
-  pending: "Pending review",
-  approved: "Approved",
-  confirmed: "Confirmed",
-  rejected: "Rejected",
-  cancelled: "Cancelled",
-};
+function normalizeInvPayStatus(status?: string | null): NormalizedPaymentStatus {
+  if (status === "paid") return "paid";
+  if (status === "failed") return "failed";
+  if (status === "refunded") return "refunded";
+  return "pending";
+}
 
 const PREFERRED_TIME_SLOTS = [
   "11:30 AM",
@@ -89,6 +97,7 @@ export function MemberDateInvitationsSection({
 }: MemberDateInvitationsSectionProps) {
   const { user } = useAuth();
   const db = useBackend();
+  const navigate = useNavigate();
   const { toast } = useToast();
   const tick = useDbRefresh("member_invitations", "invitation_reservations", "subscriptions", "blocks");
 
@@ -119,6 +128,7 @@ export function MemberDateInvitationsSection({
   const [resDate, setResDate] = useState("");
   const [resTime, setResTime] = useState("7:30 PM");
   const [resGuests, setResGuests] = useState(2);
+  const [resEmail, setResEmail] = useState("");
   const [resNotes, setResNotes] = useState("");
   const [submittingRes, setSubmittingRes] = useState(false);
 
@@ -356,10 +366,63 @@ export function MemberDateInvitationsSection({
     setReserveInvite(inv);
     setSelectedCafe(null);
     setCafeSearch("");
-    setResDate(todayIsoDate());
-    setResTime("7:30 PM");
-    setResGuests(2);
-    setResNotes("");
+    setResDate(inv.reservation?.reservationDate || todayIsoDate());
+    setResTime(inv.reservation?.preferredTime || "7:30 PM");
+    setResGuests(inv.reservation?.guestCount || 2);
+    setResEmail(inv.reservation?.contactEmail || user?.email || "");
+    setResNotes(inv.reservation?.specialRequests || "");
+  };
+
+  const handleCompletePendingPayment = async (inv: MemberDateInvitation) => {
+    if (!user || !inv.reservation || busyId) return;
+    setBusyId(inv.id);
+    try {
+      const other = inv.senderId === user.id ? inv.recipient : inv.sender;
+      const cleanName = [user.firstName, user.lastName].filter(Boolean).join(" ").trim() || user.firstName;
+      const cleanEmail = (inv.reservation.contactEmail || user.email || "").trim();
+      const orderRes = await db.createDateInvitationReservationOrder(user.id, {
+        invitationId: inv.id,
+        cafeId: inv.reservation.cafeId,
+        reservationDate: inv.reservation.reservationDate,
+        preferredTime: inv.reservation.preferredTime,
+        guestCount: inv.reservation.guestCount,
+        specialRequests: inv.reservation.specialRequests,
+        contactName: cleanName,
+        contactEmail: cleanEmail,
+      });
+
+      const checkoutPayload: ReservationCheckoutPayload = {
+        kind: "date_invitation_reservation",
+        paymentId: orderRes.payment.id,
+        reservationId: orderRes.reservationId,
+        invitationId: inv.id,
+        orderId: orderRes.payment.razorpayOrderId,
+        razorpayKeyId: orderRes.payment.razorpayKeyId,
+        amountInr: orderRes.amountInr,
+        currency: "INR",
+        title: `Date Reservation with ${other.firstName}`,
+        venue: orderRes.cafeName || inv.reservation.cafeName,
+        city: orderRes.cafeCity ?? inv.reservation.cafeCity,
+        date: inv.reservation.reservationDate,
+        time: inv.reservation.preferredTime,
+        participants: inv.reservation.guestCount,
+        contactName: cleanName,
+        contactEmail: cleanEmail,
+        partnerName: other.firstName,
+        note: inv.reservation.specialRequests || null,
+        returnTo: "/bookings",
+      };
+
+      savePendingReservationCheckout(checkoutPayload);
+      navigate("/reservation-payment", { state: checkoutPayload });
+    } catch (err) {
+      toast(
+        err instanceof Error ? err.message : "Could not initialize reservation payment.",
+        "rose",
+      );
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const handleSubmitReservation = async (e: React.FormEvent) => {
@@ -373,27 +436,58 @@ export function MemberDateInvitationsSection({
       toast("Please choose a preferred time.", "rose");
       return;
     }
+    const cleanEmail = resEmail.trim();
+    if (!cleanEmail || !EMAIL_RE.test(cleanEmail)) {
+      toast("Please enter a valid confirmation email address.", "rose");
+      return;
+    }
+    const other =
+      reserveInvite.senderId === user.id ? reserveInvite.recipient : reserveInvite.sender;
+    const cleanName = [user.firstName, user.lastName].filter(Boolean).join(" ").trim() || user.firstName;
+
     setSubmittingRes(true);
     try {
-      await db.submitDateInvitationReservation(
-        {
-          invitationId: reserveInvite.id,
-          cafeId: selectedCafe.id,
-          reservationDate: resDate,
-          preferredTime: resTime.trim(),
-          guestCount: resGuests,
-          specialRequests: resNotes.trim(),
-        },
-        user.id,
-      );
-      toast(
-        `Reservation request submitted for ${selectedCafe.name} (Pending review).`,
-        "gold",
-      );
+      const orderRes = await db.createDateInvitationReservationOrder(user.id, {
+        invitationId: reserveInvite.id,
+        cafeId: selectedCafe.id,
+        reservationDate: resDate,
+        preferredTime: resTime.trim(),
+        guestCount: resGuests,
+        specialRequests: resNotes.trim(),
+        contactName: cleanName,
+        contactEmail: cleanEmail,
+      });
+
+      const checkoutPayload: ReservationCheckoutPayload = {
+        kind: "date_invitation_reservation",
+        paymentId: orderRes.payment.id,
+        reservationId: orderRes.reservationId,
+        invitationId: reserveInvite.id,
+        orderId: orderRes.payment.razorpayOrderId,
+        razorpayKeyId: orderRes.payment.razorpayKeyId,
+        amountInr: orderRes.amountInr,
+        currency: "INR",
+        title: `Date Reservation with ${other.firstName}`,
+        venue: selectedCafe.name,
+        city: selectedCafe.city,
+        date: resDate,
+        time: resTime.trim(),
+        participants: resGuests,
+        contactName: cleanName,
+        contactEmail: cleanEmail,
+        partnerName: other.firstName,
+        note: resNotes.trim() || null,
+        returnTo: "/bookings",
+      };
+
+      savePendingReservationCheckout(checkoutPayload);
       setReserveInvite(null);
-      refresh();
+      navigate("/reservation-payment", { state: checkoutPayload });
     } catch (err) {
-      toast(err instanceof Error ? err.message : "Could not submit reservation request", "rose");
+      toast(
+        err instanceof Error ? err.message : "Could not proceed to reservation payment",
+        "rose",
+      );
     } finally {
       setSubmittingRes(false);
     }
@@ -523,45 +617,100 @@ export function MemberDateInvitationsSection({
           </div>
         )}
 
-        {/* Accepted invitation — Café Reservation submitted */}
-        {inv.reservation && (
-          <div className="mt-4 pt-4 border-t border-white/10">
-            <div className="rounded-2xl bg-white/[0.03] border border-champagne/25 p-4 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs uppercase tracking-[0.18em] text-rosegold">
-                  Café Reservation Request
-                </p>
-                <Badge tone={RESERVATION_STATUS_TONE[inv.reservation.status]}>
-                  {RESERVATION_STATUS_LABEL[inv.reservation.status]}
-                </Badge>
+        {/* Accepted invitation — Café Reservation */}
+        {inv.reservation && (() => {
+          const resStatus = normalizeInvResStatus(inv.reservation.status);
+          const payStatus = normalizeInvPayStatus(inv.reservation.paymentStatus);
+          const needsPayment = resStatus === "pending" && (payStatus === "pending" || payStatus === "failed");
+
+          return (
+            <div className="mt-4 pt-4 border-t border-white/10">
+              <div className="rounded-2xl bg-white/[0.03] border border-champagne/25 p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs uppercase tracking-[0.18em] text-rosegold">
+                    Café Reservation
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge tone={reservationStatusTone(resStatus)}>
+                      {formatReservationStatusLabel(resStatus)}
+                    </Badge>
+                    <Badge tone={paymentStatusTone(payStatus)}>
+                      {formatPaymentStatusLabel(payStatus)}
+                    </Badge>
+                  </div>
+                </div>
+                <p className="font-display text-lg text-ivory">{inv.reservation.cafeName}</p>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs sm:text-sm text-ivory-dim">
+                  <span>📅 {inv.reservation.reservationDate}</span>
+                  <span>🕰 {inv.reservation.preferredTime}</span>
+                  <span>
+                    👥 {inv.reservation.guestCount}{" "}
+                    {inv.reservation.guestCount === 1 ? "participant" : "participants"}
+                  </span>
+                  {typeof inv.reservation.paymentAmount === "number" &&
+                    inv.reservation.paymentAmount > 0 && (
+                      <span className="text-champagne font-medium">
+                        ₹{inv.reservation.paymentAmount.toLocaleString("en-IN")}
+                      </span>
+                    )}
+                </div>
+
+                {inv.reservation.paymentReference && (
+                  <p className="text-[0.72rem] text-mist font-mono break-all">
+                    Payment Ref: {inv.reservation.paymentReference}
+                  </p>
+                )}
+
+                {inv.reservation.specialRequests && (
+                  <p className="text-xs text-mist break-words">
+                    Special requests: {inv.reservation.specialRequests}
+                  </p>
+                )}
+
+                {resStatus === "confirmed" && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs pt-0.5">
+                    <span className="text-emerald-300 font-medium">
+                      ✓ {RESERVATION_CONFIRMED_MESSAGE}
+                    </span>
+                    {inv.reservation.confirmationEmailSentAt && (
+                      <span className="text-emerald-300/80">
+                        · Confirmation email sent
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {needsPayment && (
+                  <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-champagne/85">
+                      {payStatus === "failed"
+                        ? "Payment failed. Retry payment to automatically confirm your reservation."
+                        : "Complete payment to automatically confirm this reservation."}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleCompletePendingPayment(inv)}
+                      className="btn-gold rounded-full px-4 py-2 min-h-[38px] text-xs font-semibold disabled:opacity-50"
+                    >
+                      {isBusy
+                        ? "Opening Payment…"
+                        : payStatus === "failed"
+                          ? "Retry Payment →"
+                          : "Complete Payment →"}
+                    </button>
+                  </div>
+                )}
+
+                {inv.reservation.adminNote && (
+                  <p className="text-xs text-ivory-dim bg-white/[0.03] border border-white/10 rounded-xl px-3 py-2 break-words">
+                    Datevra note: {inv.reservation.adminNote}
+                  </p>
+                )}
               </div>
-              <p className="font-display text-lg text-ivory">{inv.reservation.cafeName}</p>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs sm:text-sm text-ivory-dim">
-                <span>📅 {inv.reservation.reservationDate}</span>
-                <span>🕰 {inv.reservation.preferredTime}</span>
-                <span>
-                  👥 {inv.reservation.guestCount}{" "}
-                  {inv.reservation.guestCount === 1 ? "guest" : "guests"}
-                </span>
-              </div>
-              {inv.reservation.specialRequests && (
-                <p className="text-xs text-mist break-words">
-                  Special requests: {inv.reservation.specialRequests}
-                </p>
-              )}
-              {inv.reservation.status === "pending" && (
-                <p className="text-xs text-champagne/85">
-                  Your reservation request is pending review by the Datevra team. You&apos;ll be notified as soon as its status updates.
-                </p>
-              )}
-              {inv.reservation.adminNote && (
-                <p className="text-xs text-ivory-dim bg-white/[0.03] border border-white/10 rounded-xl px-3 py-2 break-words">
-                  Datevra note: {inv.reservation.adminNote}
-                </p>
-              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
     );
   };
@@ -835,13 +984,14 @@ export function MemberDateInvitationsSection({
         {reserveInvite && (
           <div className="space-y-4">
             <p className="text-xs text-mist leading-relaxed">
-              Choose a real Datevra partner café for your date with{" "}
+              Choose a partner café for your date with{" "}
               <span className="text-ivory font-medium">
                 {reserveInvite.senderId === user.id
                   ? reserveInvite.recipient.firstName
                   : reserveInvite.sender.firstName}
               </span>
-              . Your request will be saved as <span className="text-champagne">Pending review</span> until confirmed by our team.
+              . Next, you&apos;ll complete secure payment for{" "}
+              <span className="text-champagne">instant automatic confirmation</span> and email receipt.
             </p>
 
             {!selectedCafe ? (
@@ -899,7 +1049,12 @@ export function MemberDateInvitationsSection({
                             {cafe.address}
                           </p>
                         </div>
-                        <span className="text-xs text-champagne shrink-0">Select →</span>
+                        <div className="text-right shrink-0">
+                          <span className="text-xs font-semibold text-champagne block">
+                            ₹{resolveCafeReservationFee(cafe).toLocaleString("en-IN")}
+                          </span>
+                          <span className="text-[0.7rem] text-mist">Select →</span>
+                        </div>
                       </button>
                     ))}
                   </div>
@@ -992,6 +1147,25 @@ export function MemberDateInvitationsSection({
 
                 <div>
                   <label
+                    htmlFor="res-email"
+                    className="block text-xs uppercase tracking-[0.18em] text-mist mb-1.5"
+                  >
+                    Confirmation Email
+                  </label>
+                  <input
+                    id="res-email"
+                    type="email"
+                    required
+                    maxLength={180}
+                    value={resEmail}
+                    onChange={(e) => setResEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className={inputCls}
+                  />
+                </div>
+
+                <div>
+                  <label
                     htmlFor="res-notes"
                     className="block text-xs uppercase tracking-[0.18em] text-mist mb-1.5"
                   >
@@ -1008,6 +1182,20 @@ export function MemberDateInvitationsSection({
                   />
                 </div>
 
+                <div className="rounded-2xl bg-white/[0.03] border border-champagne/25 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[0.65rem] uppercase tracking-[0.2em] text-mist">
+                      Reservation Fee
+                    </p>
+                    <p className="text-xs text-ivory-dim">
+                      Confirmed instantly after payment verification
+                    </p>
+                  </div>
+                  <span className="font-display text-xl text-champagne font-semibold tabular-nums">
+                    ₹{resolveCafeReservationFee(selectedCafe).toLocaleString("en-IN")}
+                  </span>
+                </div>
+
                 <div className="flex flex-wrap justify-end gap-2.5 pt-1">
                   <button
                     type="button"
@@ -1022,7 +1210,9 @@ export function MemberDateInvitationsSection({
                     disabled={submittingRes}
                     className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm font-medium disabled:opacity-50"
                   >
-                    {submittingRes ? "Submitting…" : "Submit Reservation Request"}
+                    {submittingRes
+                      ? "Preparing Payment…"
+                      : `Proceed to Payment · ₹${resolveCafeReservationFee(selectedCafe).toLocaleString("en-IN")} →`}
                   </button>
                 </div>
               </form>

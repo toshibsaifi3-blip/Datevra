@@ -13,10 +13,7 @@ interface CatalogTagPickerProps {
   emptySelectedText?: string;
   allowCustom?: boolean;
   maxCustomLength?: number;
-  initialVisibleCount?: number;
 }
-
-const DEFAULT_VISIBLE = 24;
 
 export function CatalogTagPicker({
   categories,
@@ -28,11 +25,9 @@ export function CatalogTagPicker({
   emptySelectedText = "None selected yet — optional, pick any that fit you.",
   allowCustom = true,
   maxCustomLength = 48,
-  initialVisibleCount = DEFAULT_VISIBLE,
 }: CatalogTagPickerProps) {
   const [query, setQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState<string>("all");
-  const [visibleLimit, setVisibleLimit] = useState<number>(initialVisibleCount);
   const [customInput, setCustomInput] = useState("");
 
   const selectedLowerSet = useMemo(
@@ -68,9 +63,6 @@ export function CatalogTagPicker({
     return out;
   }, [categories, activeCategory, query]);
 
-  const visibleItems = filteredItems.slice(0, visibleLimit);
-  const remainingCount = Math.max(0, filteredItems.length - visibleItems.length);
-
   const toggleItem = (item: string) => {
     const key = item.trim().toLowerCase();
     if (selectedLowerSet.has(key)) {
@@ -104,7 +96,7 @@ export function CatalogTagPicker({
       : "border-champagne/60 bg-champagne/15 text-champagne";
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 min-w-0">
       {/* Selected items (order preserved, including legacy saved values) */}
       <div>
         {selected.length > 0 ? (
@@ -112,14 +104,14 @@ export function CatalogTagPicker({
             {selected.map((item) => (
               <span
                 key={item}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${activeChipCls}`}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs max-w-full ${activeChipCls}`}
               >
                 <span className="break-words">{item}</span>
                 <button
                   type="button"
                   onClick={() => removeItem(item)}
                   aria-label={`Remove ${item}`}
-                  className="hover:text-ivory leading-none pl-0.5 min-w-[20px] min-h-[20px] inline-flex items-center justify-center"
+                  className="hover:text-ivory leading-none pl-0.5 min-w-[20px] min-h-[20px] inline-flex items-center justify-center shrink-0"
                 >
                   ×
                 </button>
@@ -137,19 +129,13 @@ export function CatalogTagPicker({
           type="text"
           className={inputCls}
           value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setVisibleLimit(initialVisibleCount);
-          }}
+          onChange={(e) => setQuery(e.target.value)}
           placeholder={searchPlaceholder}
         />
         {query && (
           <button
             type="button"
-            onClick={() => {
-              setQuery("");
-              setVisibleLimit(initialVisibleCount);
-            }}
+            onClick={() => setQuery("")}
             aria-label="Clear search"
             className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-mist hover:text-ivory px-2 py-1"
           >
@@ -168,10 +154,7 @@ export function CatalogTagPicker({
           type="button"
           role="tab"
           aria-selected={activeCategory === "all"}
-          onClick={() => {
-            setActiveCategory("all");
-            setVisibleLimit(initialVisibleCount);
-          }}
+          onClick={() => setActiveCategory("all")}
           className={`shrink-0 rounded-full border px-3 py-1.5 min-h-[34px] text-xs transition-colors whitespace-nowrap ${
             activeCategory === "all"
               ? activeCategoryCls
@@ -189,10 +172,7 @@ export function CatalogTagPicker({
               type="button"
               role="tab"
               aria-selected={isActive}
-              onClick={() => {
-                setActiveCategory(cat.id);
-                setVisibleLimit(60);
-              }}
+              onClick={() => setActiveCategory(cat.id)}
               className={`shrink-0 rounded-full border px-3 py-1.5 min-h-[34px] text-xs transition-colors whitespace-nowrap ${
                 isActive
                   ? activeCategoryCls
@@ -206,15 +186,15 @@ export function CatalogTagPicker({
         })}
       </div>
 
-      {/* Options list */}
+      {/* Complete options list — all matching predefined options rendered immediately */}
       {filteredItems.length === 0 ? (
         <p className="text-xs text-mist/80 py-2">
           No matching options found. Try another keyword or add a custom tag below.
         </p>
       ) : (
         <div className="space-y-2">
-          <div className="flex flex-wrap gap-1.5 max-h-56 overflow-y-auto pr-1">
-            {visibleItems.map(({ item }) => {
+          <div className="flex flex-wrap gap-1.5 max-h-72 sm:max-h-80 overflow-y-auto overscroll-contain pr-1">
+            {filteredItems.map(({ item }) => {
               const isSelected = selectedLowerSet.has(item.toLowerCase());
               return (
                 <button
@@ -222,7 +202,7 @@ export function CatalogTagPicker({
                   type="button"
                   onClick={() => toggleItem(item)}
                   aria-pressed={isSelected}
-                  className={`rounded-full border px-3 py-1.5 min-h-[34px] text-xs transition-colors text-left ${
+                  className={`rounded-full border px-3 py-1.5 min-h-[34px] text-xs transition-colors text-left break-words max-w-full ${
                     isSelected
                       ? activeChipCls
                       : "border-white/15 text-ivory-dim hover:border-white/35 hover:text-ivory"
@@ -233,20 +213,10 @@ export function CatalogTagPicker({
               );
             })}
           </div>
-          {remainingCount > 0 && (
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <span className="text-[11px] text-mist/80">
-                Showing {visibleItems.length} of {filteredItems.length} options
-              </span>
-              <button
-                type="button"
-                onClick={() => setVisibleLimit((n) => n + 40)}
-                className="text-xs text-champagne hover:text-rosegold underline underline-offset-4 py-1"
-              >
-                Show more ({Math.min(40, remainingCount)} more)
-              </button>
-            </div>
-          )}
+          <p className="text-[11px] text-mist/80">
+            Showing all {filteredItems.length}{" "}
+            {filteredItems.length === 1 ? "option" : "options"}
+          </p>
         </div>
       )}
 

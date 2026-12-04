@@ -26,8 +26,6 @@ export interface HobbiesPickerProps {
   defaultOpen?: boolean;
 }
 
-const INITIAL_ALL_VISIBLE = 48;
-
 /**
  * Tinder-inspired Hobbies selection experience styled with Datevra's exact
  * champagne, rose-gold, ivory, and burgundy glass design system.
@@ -48,7 +46,6 @@ export function HobbiesPicker({ value, onSave, defaultOpen = false }: HobbiesPic
   );
   const [query, setQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState<string>("all");
-  const [visibleLimit, setVisibleLimit] = useState<number>(INITIAL_ALL_VISIBLE);
   const [showCustomForm, setShowCustomForm] = useState(false);
   const [customInput, setCustomInput] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -74,7 +71,6 @@ export function HobbiesPicker({ value, onSave, defaultOpen = false }: HobbiesPic
     });
     setQuery("");
     setActiveCategory("all");
-    setVisibleLimit(INITIAL_ALL_VISIBLE);
     setShowCustomForm(false);
     setCustomInput("");
     setFeedback(null);
@@ -196,8 +192,8 @@ export function HobbiesPicker({ value, onSave, defaultOpen = false }: HobbiesPic
     }
   };
 
-  // Build visible sections respecting search query and category filter
-  const { visibleSections, totalMatchedCount, remainingCount } = useMemo(() => {
+  // Build visible sections respecting search query and category filter (all matching hobbies displayed immediately)
+  const { visibleSections, totalMatchedCount } = useMemo(() => {
     const q = normalizeHobbyValue(query).toLowerCase();
     const sections: { id: string; label: string; items: string[] }[] = [];
 
@@ -226,33 +222,11 @@ export function HobbiesPicker({ value, onSave, defaultOpen = false }: HobbiesPic
 
     const total = sections.reduce((acc, s) => acc + s.items.length, 0);
 
-    // When viewing "all" without an active search query, paginate smoothly so users
-    // never face an overwhelming unfiltered wall of 350+ buttons at once.
-    if (activeCategory === "all" && !q) {
-      let budget = visibleLimit;
-      const limited: { id: string; label: string; items: string[] }[] = [];
-      for (const sec of sections) {
-        if (budget <= 0) break;
-        const slice = sec.items.slice(0, budget);
-        if (slice.length > 0) {
-          limited.push({ ...sec, items: slice });
-          budget -= slice.length;
-        }
-      }
-      const shown = limited.reduce((acc, s) => acc + s.items.length, 0);
-      return {
-        visibleSections: limited,
-        totalMatchedCount: total,
-        remainingCount: Math.max(0, total - shown),
-      };
-    }
-
     return {
       visibleSections: sections,
       totalMatchedCount: total,
-      remainingCount: 0,
     };
-  }, [query, activeCategory, customPool, visibleLimit]);
+  }, [query, activeCategory, customPool]);
 
   const atLimit = draft.length >= HOBBY_MAX_SELECTION;
 
@@ -395,20 +369,14 @@ export function HobbiesPicker({ value, onSave, defaultOpen = false }: HobbiesPic
                     type="search"
                     className="search-neon w-full rounded-full pl-10 pr-16 py-2.5 min-h-[44px] text-base touch-manipulation"
                     value={query}
-                    onChange={(e) => {
-                      setQuery(e.target.value);
-                      setVisibleLimit(INITIAL_ALL_VISIBLE);
-                    }}
+                    onChange={(e) => setQuery(e.target.value)}
                     placeholder="Search hobbies..."
                     aria-label="Search hobbies"
                   />
                   {query && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setQuery("");
-                        setVisibleLimit(INITIAL_ALL_VISIBLE);
-                      }}
+                      onClick={() => setQuery("")}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-mist hover:text-ivory px-2 py-1"
                     >
                       Clear
@@ -426,10 +394,7 @@ export function HobbiesPicker({ value, onSave, defaultOpen = false }: HobbiesPic
                     type="button"
                     role="tab"
                     aria-selected={activeCategory === "all"}
-                    onClick={() => {
-                      setActiveCategory("all");
-                      setVisibleLimit(INITIAL_ALL_VISIBLE);
-                    }}
+                    onClick={() => setActiveCategory("all")}
                     className={`shrink-0 rounded-full border px-3 py-1.5 min-h-[34px] text-xs transition-colors whitespace-nowrap ${
                       activeCategory === "all"
                         ? "border-champagne/60 bg-champagne/15 text-champagne"
@@ -520,21 +485,6 @@ export function HobbiesPicker({ value, onSave, defaultOpen = false }: HobbiesPic
                         </div>
                       </div>
                     ))}
-
-                    {remainingCount > 0 && (
-                      <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-2 border-t hairline">
-                        <span className="text-xs text-mist">
-                          Showing {totalMatchedCount - remainingCount} of {totalMatchedCount} hobbies
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setVisibleLimit((n) => n + 72)}
-                          className="btn-ghost rounded-full px-4 py-2 min-h-[40px] text-xs text-champagne"
-                        >
-                          Show more hobbies ({Math.min(72, remainingCount)} more)
-                        </button>
-                      </div>
-                    )}
                   </>
                 )}
 

@@ -590,7 +590,7 @@ export default function Users() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t hairline text-xs">
                     <div>
-                      <span className="text-mist">Relationship Intent:</span>
+                      <span className="text-mist">Relationship Intentions:</span>
                       <p className="text-ivory font-medium mt-0.5">
                         {detailUser.relationshipIntent || "Not specified"}
                       </p>

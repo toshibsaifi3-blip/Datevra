@@ -8,9 +8,25 @@
  * Security & reliability:
  *  - Never hardcodes API keys or credentials.
  *  - Escapes all dynamic text before rendering HTML.
- *  - Returns a structured status without breaking verified bookings when email
- *    secrets are not yet configured.
+ *  - Returns a structured status without rolling back verified reservations when email
+ *    delivery fails or secrets are not yet configured.
  */
+
+export const RESERVATION_EMAIL_SUBJECT = "Your Datevra Reservation Is Confirmed!";
+
+export interface ReservationConfirmationEmailInput {
+  to: string;
+  contactName?: string | null;
+  reservationId: string;
+  bookingName: string;
+  venue: string;
+  date: string;
+  time: string;
+  guestCount: number;
+  amountInr: number;
+  paymentReference: string;
+  note?: string | null;
+}
 
 export interface ExperienceConfirmationEmailInput {
   to: string;
@@ -22,6 +38,7 @@ export interface ExperienceConfirmationEmailInput {
   time: string;
   guestCount: number;
   amountInr: number;
+  paymentReference?: string;
   note?: string | null;
 }
 
@@ -44,8 +61,8 @@ function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 }
 
-export async function sendExperienceConfirmationEmail(
-  input: ExperienceConfirmationEmailInput,
+export async function sendReservationConfirmationEmail(
+  input: ReservationConfirmationEmailInput,
 ): Promise<EmailSendResult> {
   const apiKey = Deno.env.get("RESEND_API_KEY")?.trim();
   const from = Deno.env.get("RESERVATION_EMAIL_FROM")?.trim();
@@ -62,58 +79,74 @@ export async function sendExperienceConfirmationEmail(
     return { sent: false, reason: "INVALID_RECIPIENT_EMAIL" };
   }
 
-  const safeName = escapeHtml(input.contactName || "Datevra Member");
-  const safeTitle = escapeHtml(input.experienceTitle);
+  const safeId = escapeHtml(input.reservationId);
+  const safeTitle = escapeHtml(input.bookingName);
   const safeVenue = escapeHtml(input.venue);
   const safeDate = escapeHtml(input.date);
   const safeTime = escapeHtml(input.time);
-  const safeBookingId = escapeHtml(input.bookingId);
+  const safeRef = escapeHtml(input.paymentReference || "Verified Payment");
   const safeNote = input.note ? escapeHtml(input.note) : "";
   const formattedAmount = `₹${Number(input.amountInr).toLocaleString("en-IN")}`;
-  const guestLabel = `${input.guestCount} ${input.guestCount === 1 ? "guest" : "guests"}`;
+  const participantsLabel = `${input.guestCount} ${input.guestCount === 1 ? "participant" : "participants"}`;
 
   const html = `
-  <div style="background:#10091f;color:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:32px 16px;">
-    <div style="max-width:560px;margin:0 auto;background:#1a0f33;border:1px solid rgba(197,164,255,0.28);border-radius:20px;padding:28px;">
-      <p style="margin:0 0 8px;font-size:11px;letter-spacing:0.24em;text-transform:uppercase;color:#ff3d9a;">DATEVRA · CURATED EXPERIENCES</p>
-      <h1 style="margin:0 0 14px;font-size:24px;font-weight:600;color:#ffffff;">Your Experience Reservation is Confirmed</h1>
-      <p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#e3d9f5;">
-        Hi ${safeName}, thank you for reserving with Datevra. Your payment has been verified and your booking is confirmed.
+  <div style="background:#0B0612;color:#F8F2FA;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:32px 16px;">
+    <div style="max-width:560px;margin:0 auto;background:#160B20;border:1px solid rgba(232,74,168,0.34);border-radius:20px;padding:28px;">
+      <p style="margin:0 0 8px;font-size:11px;letter-spacing:0.24em;text-transform:uppercase;color:#E84AA8;">DATEVRA · RESERVATION CONFIRMATION</p>
+      <h1 style="margin:0 0 14px;font-size:24px;font-weight:600;color:#FFFFFF;">${RESERVATION_EMAIL_SUBJECT}</h1>
+      <p style="margin:0 0 12px;font-size:14px;line-height:1.6;color:#E6DCEB;">Hello,</p>
+      <p style="margin:0 0 12px;font-size:14px;line-height:1.6;color:#F8F2FA;font-weight:500;">
+        Congratulations! Your reservation has been successfully confirmed.
       </p>
-      <div style="background:rgba(16,9,31,0.72);border:1px solid rgba(197,164,255,0.22);border-radius:14px;padding:18px;margin-bottom:20px;">
-        <p style="margin:0 0 6px;font-size:16px;font-weight:600;color:#c5a4ff;">${safeTitle}</p>
-        <p style="margin:0 0 12px;font-size:13px;color:#e3d9f5;">${safeVenue}</p>
-        <table style="width:100%;border-collapse:collapse;font-size:13px;color:#e3d9f5;">
-          <tr><td style="padding:5px 0;color:#9a8fb8;">Reservation ID</td><td style="padding:5px 0;text-align:right;font-family:monospace;">${safeBookingId}</td></tr>
-          <tr><td style="padding:5px 0;color:#9a8fb8;">Date</td><td style="padding:5px 0;text-align:right;">${safeDate}</td></tr>
-          <tr><td style="padding:5px 0;color:#9a8fb8;">Time</td><td style="padding:5px 0;text-align:right;">${safeTime}</td></tr>
-          <tr><td style="padding:5px 0;color:#9a8fb8;">Party Size</td><td style="padding:5px 0;text-align:right;">${guestLabel}</td></tr>
-          <tr><td style="padding:5px 0;color:#9a8fb8;">Amount Paid</td><td style="padding:5px 0;text-align:right;color:#ffb5d5;font-weight:600;">${formattedAmount}</td></tr>
+      <p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#E6DCEB;">
+        Your payment has been received, and your Datevra reservation is confirmed.
+      </p>
+      <div style="background:rgba(11,6,18,0.82);border:1px solid rgba(198,138,219,0.28);border-radius:14px;padding:18px;margin-bottom:20px;">
+        <p style="margin:0 0 12px;font-size:12px;letter-spacing:0.18em;text-transform:uppercase;color:#E84AA8;font-weight:600;">Your Reservation Details:</p>
+        <table style="width:100%;border-collapse:collapse;font-size:13px;color:#E6DCEB;">
+          <tr><td style="padding:6px 0;color:#B9A8C6;">Reservation ID</td><td style="padding:6px 0;text-align:right;font-family:monospace;color:#F8F2FA;">${safeId}</td></tr>
+          <tr><td style="padding:6px 0;color:#B9A8C6;">Experience / Booking</td><td style="padding:6px 0;text-align:right;color:#F8F2FA;font-weight:600;">${safeTitle}</td></tr>
+          ${safeVenue && safeVenue !== safeTitle ? `<tr><td style="padding:6px 0;color:#B9A8C6;">Venue</td><td style="padding:6px 0;text-align:right;color:#F8F2FA;">${safeVenue}</td></tr>` : ""}
+          <tr><td style="padding:6px 0;color:#B9A8C6;">Reservation Date</td><td style="padding:6px 0;text-align:right;color:#F8F2FA;">${safeDate}</td></tr>
+          <tr><td style="padding:6px 0;color:#B9A8C6;">Reservation Time</td><td style="padding:6px 0;text-align:right;color:#F8F2FA;">${safeTime}</td></tr>
+          <tr><td style="padding:6px 0;color:#B9A8C6;">Participants</td><td style="padding:6px 0;text-align:right;color:#F8F2FA;">${participantsLabel}</td></tr>
+          <tr><td style="padding:6px 0;color:#B9A8C6;">Payment Amount</td><td style="padding:6px 0;text-align:right;color:#F0DCAE;font-weight:600;">${formattedAmount}</td></tr>
+          <tr><td style="padding:6px 0;color:#B9A8C6;">Payment Reference</td><td style="padding:6px 0;text-align:right;font-family:monospace;color:#F8F2FA;">${safeRef}</td></tr>
+          <tr><td style="padding:6px 0;color:#B9A8C6;">Reservation Status</td><td style="padding:6px 0;text-align:right;color:#6EE7B7;font-weight:700;">CONFIRMED</td></tr>
         </table>
-        ${safeNote ? `<p style="margin:12px 0 0;padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);font-size:12px;color:#9a8fb8;"><strong>Notes:</strong> ${safeNote}</p>` : ""}
+        ${safeNote ? `<p style="margin:12px 0 0;padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);font-size:12px;color:#B9A8C6;"><strong>Special Requests:</strong> ${safeNote}</p>` : ""}
       </div>
-      <p style="margin:0;font-size:12px;line-height:1.6;color:#9a8fb8;">
-        You can view this reservation anytime in your Datevra Bookings page. We look forward to hosting you.
-      </p>
+      <p style="margin:0 0 10px;font-size:13px;line-height:1.6;color:#E6DCEB;">Thank you for choosing Datevra.</p>
+      <p style="margin:0 0 16px;font-size:13px;line-height:1.6;color:#E6DCEB;">We look forward to making your experience special.</p>
+      <p style="margin:0;font-size:13px;line-height:1.6;color:#C68ADB;">Warm regards,<br/><strong style="color:#F8F2FA;">Team Datevra</strong></p>
     </div>
   </div>`;
 
   const text = [
-    `Datevra — Experience Reservation Confirmed`,
+    `Hello,`,
     ``,
-    `Hi ${input.contactName || "Datevra Member"},`,
-    `Your payment has been verified and your reservation is confirmed.`,
+    `Congratulations! Your reservation has been successfully confirmed.`,
     ``,
-    `Experience: ${input.experienceTitle}`,
-    `Venue: ${input.venue}`,
-    `Reservation ID: ${input.bookingId}`,
-    `Date: ${input.date}`,
-    `Time: ${input.time}`,
-    `Party Size: ${guestLabel}`,
-    `Amount Paid: ${formattedAmount}`,
-    ...(input.note ? [`Notes: ${input.note}`] : []),
+    `Your payment has been received, and your Datevra reservation is confirmed.`,
     ``,
-    `View your booking anytime in Datevra -> Bookings.`,
+    `Your Reservation Details:`,
+    `- Reservation ID: ${input.reservationId}`,
+    `- Experience / Booking: ${input.bookingName}`,
+    ...(input.venue && input.venue !== input.bookingName ? [`- Venue: ${input.venue}`] : []),
+    `- Reservation Date: ${input.date}`,
+    `- Reservation Time: ${input.time}`,
+    `- Participants: ${participantsLabel}`,
+    `- Payment Amount: ${formattedAmount}`,
+    `- Payment Reference: ${input.paymentReference || "Verified Payment"}`,
+    `- Reservation status: CONFIRMED`,
+    ...(input.note ? [`- Special Requests: ${input.note}`] : []),
+    ``,
+    `Thank you for choosing Datevra.`,
+    ``,
+    `We look forward to making your experience special.`,
+    ``,
+    `Warm regards,`,
+    `Team Datevra`,
   ].join("\n");
 
   try {
@@ -126,7 +159,7 @@ export async function sendExperienceConfirmationEmail(
       body: JSON.stringify({
         from,
         to: [recipient],
-        subject: `Reservation Confirmed: ${input.experienceTitle} (${input.date})`,
+        subject: RESERVATION_EMAIL_SUBJECT,
         html,
         text,
       }),
@@ -144,4 +177,23 @@ export async function sendExperienceConfirmationEmail(
     console.error("[email] Failed to dispatch reservation email:", err);
     return { sent: false, reason: "EMAIL_DISPATCH_ERROR" };
   }
+}
+
+/** Backward-compatible alias for Experience confirmation email callers. */
+export async function sendExperienceConfirmationEmail(
+  input: ExperienceConfirmationEmailInput,
+): Promise<EmailSendResult> {
+  return sendReservationConfirmationEmail({
+    to: input.to,
+    contactName: input.contactName,
+    reservationId: input.bookingId,
+    bookingName: input.experienceTitle,
+    venue: input.venue,
+    date: input.date,
+    time: input.time,
+    guestCount: input.guestCount,
+    amountInr: input.amountInr,
+    paymentReference: input.paymentReference || input.bookingId,
+    note: input.note,
+  });
 }
