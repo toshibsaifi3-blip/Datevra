@@ -379,3 +379,28 @@ test("C6: Membership.tsx removes localStorage permanent suppression and wires Pa
   assert.match(overlaySrc, /bg-midnight\/95/);
   assert.match(overlaySrc, /text-gradient-gold/);
 });
+
+
+test("C9: Membership activation refreshes profile surfaces and anchors the Select keychain after the full member name", () => {
+  const dashboard = read("src/pages/user/Dashboard.tsx");
+  const profile = read("src/pages/user/Profile.tsx");
+  const keychain = read("src/components/SelectMugKeychain.tsx");
+
+  // Same-user auth refreshes must re-run the dashboard/profile data loaders,
+  // not leave a stale profile object captured behind a stable user ID.
+  assert.match(dashboard, /\[user, tick\]/);
+  assert.match(profile, /\[user, tick\]/);
+
+  // Display the full saved name before mounting the keychain anchor so it
+  // hangs from the final letter of the member's displayed name.
+  assert.match(dashboard, /const displayName = \[me\.firstName, me\.lastName\]/);
+  assert.match(dashboard, /<span>\{displayName\}<\/span>[\s\S]*?<SelectMugKeychain/);
+  assert.match(profile, /const displayName = \[firstName \|\| user\.firstName, lastName\]/);
+  assert.match(profile, /<span>\{displayName\}<\/span>[\s\S]*?<SelectMugKeychain/);
+
+  // The fresh activation is queued, transformed, then permanently marked seen.
+  assert.match(keychain, /markSelectKeychainPending/);
+  assert.match(keychain, /setPhase\("large"\)/);
+  assert.match(keychain, /setPhase\("flying"\)/);
+  assert.match(keychain, /markSelectKeychainSeen\(userId, activeKey\)/);
+});
