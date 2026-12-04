@@ -7,7 +7,7 @@ import {
 
 /**
  * CompatibilityBlockedModal — displayed when a mutual like is attempted
- * with someone whose compatibility score is below MIN_COMPATIBILITY_SCORE (75%).
+ * with someone whose compatibility score is below MIN_COMPATIBILITY_SCORE (60%).
  * Styled to match Datevra's luxury purple glassmorphic design.
  */
 export function CompatibilityBlockedModal({

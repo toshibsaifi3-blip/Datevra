@@ -280,7 +280,7 @@ test("9. Laptop and desktop display gives full unclipped width for all 18 charac
 
   // New generous laptop/desktop layout & sizing must be present
   assert.match(membershipSrc, /flex flex-col lg:flex-row lg:items-center justify-between gap-5/);
-  assert.match(membershipSrc, /lg:w-\[19rem\] xl:w-\[20rem\]/);
+  assert.match(membershipSrc, /lg:w-\[22\.5rem\] xl:w-\[24rem\]/);
   assert.match(membershipSrc, /placeholder="MEM-XXXX-XXXX-XXXX"/);
   assert.match(membershipSrc, /onPaste=\{handlePassCodePaste\}/);
   assert.match(membershipSrc, /onChange=\{handlePassCodeChange\}/);
@@ -290,10 +290,10 @@ test("9. Laptop and desktop display gives full unclipped width for all 18 charac
 test("10. Mobile and tablet display preserves full-width fluid input and 44px touch targets", () => {
   const membershipSrc = read("src/pages/user/Membership.tsx");
 
-  // Full width on mobile, fluid flex-1 on sm/md tablet before switching to lg:w-[19rem]
+  // Full width on mobile, fluid flex-1 on sm/md tablet before switching to lg:w-[22.5rem]
   assert.match(membershipSrc, /className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2\.5 w-full lg:w-auto lg:shrink-0"/);
-  assert.match(membershipSrc, /className="relative flex-1 min-w-0 lg:flex-none"/);
-  assert.match(membershipSrc, /min-h-\[44px\].*w-full sm:min-w-\[18\.5rem\]/);
+  assert.match(membershipSrc, /className="relative flex-1 min-w-0 sm:min-w-\[20\.5rem\] lg:flex-none lg:w-\[22\.5rem\] xl:w-\[24rem\]"/);
+  assert.match(membershipSrc, /min-h-\[44px\][\s\S]*w-full/);
   assert.match(membershipSrc, /autoComplete="off"/);
   assert.match(membershipSrc, /spellCheck=\{false\}/);
 });

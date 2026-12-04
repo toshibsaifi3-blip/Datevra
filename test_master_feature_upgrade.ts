@@ -365,7 +365,7 @@ test("India location search handles major metros, smaller towns, UTs, aliases, s
  * 5. PROFILE, ONBOARDING, LEGACY PRESERVATION & MATCHING REGRESSION (Checks 16–18, 22)
  * ============================================================================ */
 
-test("Profile & onboarding helpers prevent duplicates, preserve order, and preserve 75% compatibility threshold", () => {
+test("Profile & onboarding helpers prevent duplicates, preserve order, and preserve 60% compatibility threshold", () => {
   // Tag order preservation & case-insensitive deduplication
   let tags: string[] = [];
   tags = toggleTag(tags, "Chai");
@@ -374,8 +374,8 @@ test("Profile & onboarding helpers prevent duplicates, preserve order, and prese
   tags = addCustomTagItem(tags, "Vintage Vinyl");
   assert.deepEqual(tags, ["Chai", "Himalayan Treks", "Vintage Vinyl"]);
 
-  // Compatibility threshold remains strictly 75%
-  assert.equal(MIN_COMPATIBILITY_SCORE, 75);
+  // Compatibility threshold is centralized at 60%
+  assert.equal(MIN_COMPATIBILITY_SCORE, 60);
 
   const mkProfile = (overrides: Partial<UserProfile>): UserProfile => ({
     id: "u-1",

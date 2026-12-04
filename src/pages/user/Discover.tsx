@@ -323,7 +323,7 @@ interface DeckData {
 }
 
 export default function Discover() {
-  const { user } = useAuth();
+  const { user, refresh: refreshAuth } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
   const { key: locationKey } = useLocation();
@@ -640,6 +640,14 @@ export default function Discover() {
           minSharedInterests: Math.max(0, Math.min(10, prefsDraft.minSharedInterests)),
         };
         await db.savePrefs(me.id, sanitized);
+        if (sanitized.interestedIn !== me.interestedIn) {
+          try {
+            await db.updateUser(me.id, { interestedIn: sanitized.interestedIn });
+            await refreshAuth();
+          } catch {
+            /* non-blocking profile sync */
+          }
+        }
         refresh();
         toast("Discovery preferences updated.");
       } catch (e) {
@@ -654,11 +662,15 @@ export default function Discover() {
 
   const resetFilters = async () => {
     try {
-      await db.savePrefs(me.id, BROAD_DEFAULT_PREFS);
-      setPrefsDraft(BROAD_DEFAULT_PREFS);
+      const nextPrefs: MatchPreferences = {
+        ...BROAD_DEFAULT_PREFS,
+        interestedIn: me.interestedIn ?? "everyone",
+      };
+      await db.savePrefs(me.id, nextPrefs);
+      setPrefsDraft(nextPrefs);
       setFiltersOpen(false);
       refresh();
-      toast("Filters reset — showing everyone eligible.");
+      toast("Filters reset — showing everyone matching your preference.");
     } catch (e) {
       toast(
         e instanceof Error ? e.message : "Couldn't reset filters.",

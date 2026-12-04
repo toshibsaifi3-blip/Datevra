@@ -13,8 +13,11 @@ import {
 } from "../../components/ui";
 import { useBackend, useAsync } from "../../lib/data";
 import { useAuth } from "../../context/AuthContext";
-import type { Cafe } from "../../lib/types";
+import { openRazorpayCheckout, RazorpayCheckoutError } from "../../lib/razorpay";
+import type { Cafe, DateExperience, Payment } from "../../lib/types";
 import { CafePhotoSlider } from "../../components/CafePhotoSlider";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 interface CafeExperienceConfig {
   cafeId: string;
@@ -24,6 +27,7 @@ interface CafeExperienceConfig {
   experiences: {
     id: string;
     title: string;
+    fallbackPrice: number;
   }[];
 }
 
@@ -34,9 +38,9 @@ const EXPERIENCES_CONFIG: CafeExperienceConfig[] = [
     minBudget: 3200,
     maxBudget: 13000,
     experiences: [
-      { id: "e-hotstag-premium-date", title: "Premium Date" },
-      { id: "e-hotstag-coffee-date", title: "Premium Coffee Date" },
-      { id: "e-hotstag-italian", title: "Italian Cuisine Date with Premium Experience" },
+      { id: "e-hotstag-premium-date", title: "Premium Date", fallbackPrice: 3200 },
+      { id: "e-hotstag-coffee-date", title: "Premium Coffee Date", fallbackPrice: 3200 },
+      { id: "e-hotstag-italian", title: "Italian Cuisine Date with Premium Experience", fallbackPrice: 3200 },
     ],
   },
   {
@@ -45,7 +49,7 @@ const EXPERIENCES_CONFIG: CafeExperienceConfig[] = [
     minBudget: 4500,
     maxBudget: 25000,
     experiences: [
-      { id: "e-karmala-karaoke", title: "Premium Date with Live Karaoke" },
+      { id: "e-karmala-karaoke", title: "Premium Date with Live Karaoke", fallbackPrice: 4500 },
     ],
   },
 ];
@@ -67,24 +71,53 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
   const { toast } = useToast();
   const db = useBackend();
 
-  // Load cafes
+  // Load cafes and experiences (for authoritative DB pricing)
   const { data: allCafes, loading: loadingCafes, error: cafesError } = useAsync(
     (b) => b.listCafes(),
     [db],
     [] as Cafe[],
   );
+  const { data: allExperiences } = useAsync(
+    (b) => b.listExperiences(),
+    [db],
+    [] as DateExperience[],
+  );
 
-  // Application booking form state
+  const experiencePriceMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const exp of allExperiences) {
+      if (exp.id && exp.priceFrom > 0) map.set(exp.id, exp.priceFrom);
+    }
+    return map;
+  }, [allExperiences]);
+
+  // Modal state (supports both Direct Reserve & Pay without a partner AND Free Application)
+  const [modalMode, setModalMode] = useState<"reserve" | "apply">("reserve");
   const [activeCafeConfig, setActiveCafeConfig] = useState<CafeExperienceConfig | null>(null);
   const [selectedCafe, setSelectedCafe] = useState<Cafe | null>(null);
   const [selectedExperience, setSelectedExperience] = useState<string>("");
   const [selectedDate, setSelectedDate] = useState<string>("");
   const [preferredTime, setPreferredTime] = useState<string>("7:30 PM");
-  const [guestCount, setGuestCount] = useState<number>(2);
+  const [guestCount, setGuestCount] = useState<number>(1);
+  const [contactName, setContactName] = useState<string>("");
+  const [contactEmail, setContactEmail] = useState<string>("");
   const [formBudgetRange, setFormBudgetRange] = useState<[number, number]>([3200, 13000]);
   const [note, setNote] = useState<string>("");
   const [isReviewStep, setIsReviewStep] = useState<boolean>(false);
   const [busy, setBusy] = useState<boolean>(false);
+  const [pendingDemoOrder, setPendingDemoOrder] = useState<Payment | null>(null);
+  const [confirmedReservation, setConfirmedReservation] = useState<{
+    bookingId: string | null;
+    cafeName: string;
+    expTitle: string;
+    date: string;
+    time: string;
+    guests: number;
+    amount: number;
+    contactEmail: string;
+    emailSent: boolean;
+    emailReason?: string;
+  } | null>(null);
   const [submittedApp, setSubmittedApp] = useState<{
     cafeName: string;
     expTitle: string;
@@ -149,22 +182,33 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
     });
   }, [allCafes]);
 
-  // Open Application Form with cafe-specific budget initialization
-  const openApplication = (cfg: CafeExperienceConfig, cafe: Cafe) => {
+  const resolvePrice = (expId: string, cfg?: CafeExperienceConfig | null): number => {
+    const live = experiencePriceMap.get(expId);
+    if (live && live > 0) return live;
+    const found = cfg?.experiences.find((e) => e.id === expId);
+    return found?.fallbackPrice ?? cfg?.minBudget ?? 3200;
+  };
+
+  // Open Modal in either Direct Reserve (partner-free) or Apply mode
+  const openModal = (cfg: CafeExperienceConfig, cafe: Cafe, mode: "reserve" | "apply") => {
     if (!session || !user) {
       navigate("/login");
       return;
     }
+    setModalMode(mode);
     setActiveCafeConfig(cfg);
     setSelectedCafe(cafe);
     setSelectedExperience(cfg.experiences[0]?.id ?? "");
     setSelectedDate("");
     setPreferredTime("7:30 PM");
-    setGuestCount(2);
-    // Initialize dedicated café-specific budget slider limits
+    setGuestCount(mode === "reserve" ? 1 : 2);
+    setContactName([user.firstName, user.lastName].filter(Boolean).join(" ").trim());
+    setContactEmail(user.email || "");
     setFormBudgetRange([cfg.minBudget, cfg.maxBudget]);
     setNote("");
     setIsReviewStep(false);
+    setPendingDemoOrder(null);
+    setConfirmedReservation(null);
     setSubmittedApp(null);
   };
 
@@ -172,6 +216,142 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
     setActiveCafeConfig(null);
     setSelectedCafe(null);
     setIsReviewStep(false);
+    setPendingDemoOrder(null);
+    setConfirmedReservation(null);
+    setSubmittedApp(null);
+  };
+
+  // Direct Partner-Free Experience Checkout (Razorpay + Server Verification + Email Confirmation)
+  const startExperienceCheckout = async () => {
+    if (!user || !activeCafeConfig || !selectedCafe) return;
+    if (!selectedDate) {
+      toast("Please choose a reservation date", "rose");
+      return;
+    }
+    if (selectedDate < todayStr) {
+      toast("Past dates cannot be selected", "rose");
+      return;
+    }
+    const cleanEmail = contactEmail.trim();
+    if (!cleanEmail || !EMAIL_RE.test(cleanEmail)) {
+      toast("Please enter a valid email address for your booking confirmation.", "rose");
+      return;
+    }
+    const cleanName = contactName.trim() || user.firstName;
+    const expObj = activeCafeConfig.experiences.find((e) => e.id === selectedExperience);
+    const expTitle = expObj?.title || "Curated Date Experience";
+    const venueLabel = `${activeCafeConfig.displayName}, ${selectedCafe.city || "Delhi"}`;
+
+    setBusy(true);
+    try {
+      const order = await db.createExperienceOrder(user.id, {
+        experienceId: selectedExperience,
+        slotDate: selectedDate,
+        slotTime: preferredTime,
+        cafeId: selectedCafe.id,
+        venue: venueLabel,
+        guestCount,
+        contactName: cleanName,
+        contactEmail: cleanEmail,
+        note: note.trim(),
+      });
+
+      if (db.mode === "demo") {
+        setPendingDemoOrder(order);
+        setBusy(false);
+        return;
+      }
+
+      if (!order.razorpayOrderId || !order.razorpayKeyId) {
+        throw new Error("Razorpay checkout is not configured yet. Please contact support.");
+      }
+
+      const checkout = await openRazorpayCheckout({
+        keyId: order.razorpayKeyId,
+        orderId: order.razorpayOrderId,
+        amount: Math.round(order.amount * 100),
+        currency: "INR",
+        name: "Datevra Experiences",
+        description: `${expTitle} · ${activeCafeConfig.displayName}`,
+        prefill: {
+          name: cleanName,
+          email: cleanEmail,
+        },
+        notes: {
+          kind: "experience",
+          experience_id: selectedExperience,
+          payment_id: order.id,
+        },
+      });
+
+      const verified = await db.verifyExperiencePayment(order.id, user.id, {
+        razorpayOrderId: checkout.razorpay_order_id,
+        razorpayPaymentId: checkout.razorpay_payment_id,
+        razorpaySignature: checkout.razorpay_signature,
+      });
+
+      setConfirmedReservation({
+        bookingId: verified.bookingId,
+        cafeName: activeCafeConfig.displayName,
+        expTitle,
+        date: selectedDate,
+        time: preferredTime,
+        guests: guestCount,
+        amount: verified.payment.amount,
+        contactEmail: cleanEmail,
+        emailSent: verified.emailSent,
+        emailReason: verified.emailReason,
+      });
+      setIsReviewStep(false);
+      toast(
+        verified.emailSent
+          ? "Reservation confirmed! Confirmation email sent."
+          : "Reservation confirmed! View your booking details anytime.",
+        "gold",
+      );
+    } catch (e) {
+      if (e instanceof RazorpayCheckoutError && e.code === "DISMISSED") {
+        toast("Payment cancelled. No reservation was charged.", "rose");
+      } else {
+        toast(
+          e instanceof Error
+            ? e.message
+            : "Could not complete experience checkout. Please try again.",
+          "rose",
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const completeDemoExperiencePayment = async () => {
+    if (!user || !pendingDemoOrder || !activeCafeConfig) return;
+    const expObj = activeCafeConfig.experiences.find((e) => e.id === selectedExperience);
+    const expTitle = expObj?.title || "Curated Date Experience";
+    setBusy(true);
+    try {
+      const verified = await db.verifyExperiencePayment(pendingDemoOrder.id, user.id);
+      setPendingDemoOrder(null);
+      setConfirmedReservation({
+        bookingId: verified.bookingId,
+        cafeName: activeCafeConfig.displayName,
+        expTitle,
+        date: selectedDate,
+        time: preferredTime,
+        guests: guestCount,
+        amount: verified.payment.amount,
+        contactEmail: contactEmail.trim(),
+        emailSent: verified.emailSent,
+        emailReason: verified.emailReason,
+      });
+      setIsReviewStep(false);
+      toast("Demo reservation confirmed!", "gold");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not verify demo payment.", "rose");
+    } finally {
+      setBusy(false);
+    }
   };
 
   // Submit Application
@@ -340,22 +520,28 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
                     </div>
 
                     {/* Card Actions */}
-                    <div className="mt-7 pt-5 border-t border-white/10 flex flex-col sm:flex-row items-center gap-3">
+                    <div className="mt-7 pt-5 border-t border-white/10 flex flex-col sm:flex-row items-center gap-2.5">
                       <button
-                        onClick={() => openApplication(cfg, cafe)}
-                        className="btn-gold rounded-full px-7 py-3 min-h-[44px] inline-flex items-center justify-center text-sm font-semibold w-full sm:flex-1 touch-manipulation"
+                        onClick={() => openModal(cfg, cafe, "reserve")}
+                        className="btn-gold rounded-full px-6 py-3 min-h-[44px] inline-flex items-center justify-center text-sm font-semibold w-full sm:flex-1 touch-manipulation"
                       >
-                        Apply for Experience
+                        Reserve & Pay
+                      </button>
+                      <button
+                        onClick={() => openModal(cfg, cafe, "apply")}
+                        className="btn-ghost rounded-full px-5 py-3 min-h-[44px] inline-flex items-center justify-center text-xs font-medium text-ivory hover:text-champagne w-full sm:w-auto text-center touch-manipulation"
+                      >
+                        Apply (Free)
                       </button>
                       <Link
                         to={`/cafes/${cfg.cafeId}`}
-                        className="btn-ghost rounded-full px-5 py-3 min-h-[44px] inline-flex items-center justify-center text-xs text-mist hover:text-ivory w-full sm:w-auto text-center touch-manipulation"
+                        className="btn-ghost rounded-full px-4 py-3 min-h-[44px] inline-flex items-center justify-center text-xs text-mist hover:text-ivory w-full sm:w-auto text-center touch-manipulation"
                       >
-                        View café details
+                        Café details
                       </Link>
                     </div>
                     <p className="text-[0.7rem] text-mist/70 text-center mt-2.5">
-                      Applying is free · selection is manual and subject to admin review
+                      Book solo or for a group — no matched partner required · Instant Razorpay reservation or free concierge application
                     </p>
                   </div>
                 </motion.article>
@@ -378,21 +564,133 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
       </section>
 
       {/* ============================================================== */}
-      {/* APPLICATION BOOKING FORM MODAL                                 */}
+      {/* EXPERIENCE RESERVATION & APPLICATION MODAL                     */}
       {/* ============================================================== */}
       <Modal
         open={Boolean(activeCafeConfig && selectedCafe)}
         onClose={closeApplication}
         title={
-          submittedApp
+          confirmedReservation
+            ? "Reservation Confirmed"
+            : submittedApp
             ? "Application Submitted"
+            : pendingDemoOrder
+            ? "Complete Demo Checkout"
             : isReviewStep
-            ? "Review Your Application"
-            : `Apply for Experience · ${activeCafeConfig?.displayName || ""}`
+            ? modalMode === "reserve"
+              ? "Review & Pay"
+              : "Review Your Application"
+            : `${modalMode === "reserve" ? "Reserve Experience" : "Apply for Experience"} · ${activeCafeConfig?.displayName || ""}`
         }
         wide
       >
-        {submittedApp ? (
+        {confirmedReservation ? (
+          <div className="space-y-6 text-center py-4">
+            <div className="w-16 h-16 rounded-full bg-gradient-to-br from-emerald-500/20 to-champagne/20 border border-emerald-400/40 flex items-center justify-center text-3xl mx-auto">
+              ✓
+            </div>
+            <div>
+              <h4 className="font-display text-2xl text-ivory">Reservation Confirmed</h4>
+              <p className="text-sm text-mist mt-2 max-w-md mx-auto leading-relaxed">
+                Your direct booking for{" "}
+                <strong className="text-champagne">{confirmedReservation.expTitle}</strong> at{" "}
+                <strong className="text-ivory">{confirmedReservation.cafeName}</strong> is confirmed — no partner required.
+              </p>
+            </div>
+
+            <div className="glass rounded-2xl p-4 text-left max-w-md mx-auto space-y-2.5 text-sm border border-white/10">
+              {confirmedReservation.bookingId && (
+                <div className="flex flex-wrap justify-between gap-2">
+                  <span className="text-mist">Booking Reference:</span>
+                  <span className="text-champagne font-mono text-xs">{confirmedReservation.bookingId}</span>
+                </div>
+              )}
+              <div className="flex flex-wrap justify-between gap-2">
+                <span className="text-mist">Reservation Date:</span>
+                <span className="text-ivory font-medium">{confirmedReservation.date}</span>
+              </div>
+              <div className="flex flex-wrap justify-between gap-2">
+                <span className="text-mist">Time:</span>
+                <span className="text-ivory font-medium">{confirmedReservation.time}</span>
+              </div>
+              <div className="flex flex-wrap justify-between gap-2">
+                <span className="text-mist">Guests:</span>
+                <span className="text-ivory font-medium">
+                  {confirmedReservation.guests === 1
+                    ? "1 Guest (Solo)"
+                    : `${confirmedReservation.guests} Guests`}
+                </span>
+              </div>
+              <div className="flex flex-wrap justify-between gap-2">
+                <span className="text-mist">Amount Paid:</span>
+                <span className="text-champagne font-semibold">
+                  ₹{confirmedReservation.amount.toLocaleString("en-IN")}
+                </span>
+              </div>
+              <div className="flex flex-wrap justify-between items-center gap-2 pt-1.5 border-t border-white/5">
+                <span className="text-mist">Confirmation Email:</span>
+                {confirmedReservation.emailSent ? (
+                  <Badge tone="green">Sent to {confirmedReservation.contactEmail}</Badge>
+                ) : (
+                  <Badge tone="gold">
+                    {confirmedReservation.emailReason === "DEMO_MODE"
+                      ? "Preview mode (email disabled)"
+                      : "Saved · Email dispatch pending config"}
+                  </Badge>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-center gap-3">
+              <Link
+                to="/bookings"
+                onClick={closeApplication}
+                className="btn-gold rounded-full px-7 py-3 text-sm font-semibold"
+              >
+                View My Bookings
+              </Link>
+              <button
+                type="button"
+                onClick={closeApplication}
+                className="btn-ghost rounded-full px-6 py-3 text-sm"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        ) : pendingDemoOrder ? (
+          <div className="space-y-5 py-2">
+            <div className="glass rounded-2xl p-4 border border-white/10 space-y-2 text-sm">
+              <p className="text-xs uppercase tracking-wider text-champagne">Demo Razorpay Checkout</p>
+              <p className="text-ivory">
+                Order <span className="font-mono text-xs text-mist">{pendingDemoOrder.razorpayOrderId}</span>
+              </p>
+              <p className="font-display text-2xl text-champagne">
+                ₹{pendingDemoOrder.amount.toLocaleString("en-IN")}
+              </p>
+              <p className="text-xs text-mist">
+                In production, this opens Razorpay Checkout and verifies the payment signature on the server before confirming your booking and emailing your receipt.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => setPendingDemoOrder(null)}
+                className="btn-ghost rounded-full px-5 py-3 min-h-[44px] text-sm flex-1"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={completeDemoExperiencePayment}
+                className="btn-gold rounded-full px-6 py-3 min-h-[44px] text-sm font-semibold flex-1 disabled:opacity-60"
+              >
+                {busy ? "Verifying…" : "Complete Demo Payment"}
+              </button>
+            </div>
+          </div>
+        ) : submittedApp ? (
           <div className="space-y-6 text-center py-4">
             <div className="w-16 h-16 rounded-full bg-gradient-to-br from-emerald-500/20 to-champagne/20 border border-emerald-400/40 flex items-center justify-center text-3xl mx-auto">
               ✓
@@ -446,10 +744,12 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
             </button>
           </div>
         ) : isReviewStep ? (
-          /* Step 2: Application Summary Review */
+          /* Step 2: Review Summary (Reserve & Pay OR Apply) */
           <div className="space-y-6">
             <p className="text-sm text-ivory-dim/90">
-              Please review your application details before submitting to our curation team.
+              {modalMode === "reserve"
+                ? "Review your direct reservation details before proceeding to secure Razorpay payment. No matched partner is required."
+                : "Please review your application details before submitting to our curation team."}
             </p>
 
             <div className="glass rounded-2xl p-4 sm:p-5 space-y-3.5 border border-white/10">
@@ -470,22 +770,45 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
                 <span className="text-sm text-ivory font-medium text-right min-w-0 break-words">{selectedDate}</span>
               </div>
               <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-                <span className="text-xs uppercase tracking-wider text-mist shrink-0">Preferred Timing</span>
+                <span className="text-xs uppercase tracking-wider text-mist shrink-0">
+                  {modalMode === "reserve" ? "Reservation Time" : "Preferred Timing"}
+                </span>
                 <span className="text-sm text-ivory font-medium text-right min-w-0 break-words">
-                  {preferredTime}{" "}
-                  <span className="text-xs text-mist block font-normal">(Subject to confirmation)</span>
+                  {preferredTime}
+                  {modalMode === "apply" && (
+                    <span className="text-xs text-mist block font-normal">(Subject to confirmation)</span>
+                  )}
                 </span>
               </div>
               <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
                 <span className="text-xs uppercase tracking-wider text-mist shrink-0">Guest Count</span>
-                <span className="text-sm text-ivory font-medium text-right min-w-0 break-words">{guestCount} Guests</span>
-              </div>
-              <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-                <span className="text-xs uppercase tracking-wider text-mist shrink-0">Comfortable Budget</span>
-                <span className="text-sm text-champagne font-semibold text-right min-w-0 break-words">
-                  ₹{formBudgetRange[0].toLocaleString("en-IN")} – ₹{formBudgetRange[1].toLocaleString("en-IN")}
+                <span className="text-sm text-ivory font-medium text-right min-w-0 break-words">
+                  {guestCount === 1 ? "1 Guest (Solo)" : `${guestCount} Guests`}
                 </span>
               </div>
+              {modalMode === "reserve" ? (
+                <>
+                  <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+                    <span className="text-xs uppercase tracking-wider text-mist shrink-0">Confirmation Email</span>
+                    <span className="text-sm text-ivory font-medium text-right min-w-0 break-words">
+                      {contactEmail.trim()}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 pt-2 border-t border-white/10">
+                    <span className="text-xs uppercase tracking-wider text-mist shrink-0">Total Payable</span>
+                    <span className="font-display text-xl text-champagne font-semibold text-right">
+                      ₹{resolvePrice(selectedExperience, activeCafeConfig).toLocaleString("en-IN")}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+                  <span className="text-xs uppercase tracking-wider text-mist shrink-0">Comfortable Budget</span>
+                  <span className="text-sm text-champagne font-semibold text-right min-w-0 break-words">
+                    ₹{formBudgetRange[0].toLocaleString("en-IN")} – ₹{formBudgetRange[1].toLocaleString("en-IN")}
+                  </span>
+                </div>
+              )}
               {note.trim() && (
                 <div className="pt-2 border-t border-white/10">
                   <span className="text-xs uppercase tracking-wider text-mist block mb-1">
@@ -508,17 +831,54 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
               </button>
               <button
                 type="button"
-                onClick={submitApplication}
+                onClick={modalMode === "reserve" ? startExperienceCheckout : submitApplication}
                 disabled={busy}
                 className="btn-gold rounded-full px-6 py-3 min-h-[44px] text-sm font-semibold flex-1 min-w-[160px] disabled:opacity-60 touch-manipulation"
               >
-                {busy ? "Submitting…" : "Confirm & Submit Application"}
+                {busy
+                  ? modalMode === "reserve"
+                    ? "Opening Razorpay…"
+                    : "Submitting…"
+                  : modalMode === "reserve"
+                  ? `Pay ₹${resolvePrice(selectedExperience, activeCafeConfig).toLocaleString("en-IN")} & Confirm`
+                  : "Confirm & Submit Application"}
               </button>
             </div>
           </div>
         ) : (
-          /* Step 1: Application Form Input */
+          /* Step 1: Reservation / Application Form Input */
           <div className="space-y-5">
+            {/* Mode Switcher: Direct Reserve & Pay (No Partner Required) vs Free Application */}
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-white/[0.04] border border-white/10">
+              <button
+                type="button"
+                onClick={() => {
+                  setModalMode("reserve");
+                  setGuestCount(1);
+                }}
+                className={`rounded-xl py-2.5 px-3 text-xs sm:text-sm font-semibold transition-all ${
+                  modalMode === "reserve"
+                    ? "bg-gradient-to-r from-rosegold/30 to-champagne/25 text-ivory border border-champagne/40"
+                    : "text-mist hover:text-ivory"
+                }`}
+              >
+                ✦ Reserve & Pay Now
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setModalMode("apply");
+                  setGuestCount((g) => Math.max(2, g));
+                }}
+                className={`rounded-xl py-2.5 px-3 text-xs sm:text-sm font-semibold transition-all ${
+                  modalMode === "apply"
+                    ? "bg-gradient-to-r from-rosegold/30 to-champagne/25 text-ivory border border-champagne/40"
+                    : "text-mist hover:text-ivory"
+                }`}
+              >
+                Free Concierge Application
+              </button>
+            </div>
             {/* Field A: Selected Café (Read-only banner) */}
             <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/10 flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
@@ -555,14 +915,19 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
                       onChange={() => setSelectedExperience(exp.id)}
                       className="accent-rosegold h-4 w-4"
                     />
-                    <span className="text-sm font-medium">{exp.title}</span>
+                    <span className="text-sm font-medium flex-1">{exp.title}</span>
+                    {modalMode === "reserve" && (
+                      <span className="text-sm font-semibold text-champagne whitespace-nowrap">
+                        ₹{resolvePrice(exp.id, activeCafeConfig).toLocaleString("en-IN")}
+                      </span>
+                    )}
                   </label>
                 ))}
               </div>
             </Field>
 
-            {/* Field C: Dedicated Café-Specific Budget Slider */}
-            {activeCafeConfig && (
+            {/* Field C: Dedicated Café-Specific Budget Slider (Apply mode only) */}
+            {modalMode === "apply" && activeCafeConfig && (
               <Field
                 label={`Preferred Budget Range (${activeCafeConfig.displayName})`}
                 hint={`Indicative range: ₹${activeCafeConfig.minBudget.toLocaleString("en-IN")} – ₹${activeCafeConfig.maxBudget.toLocaleString("en-IN")}`}
@@ -681,18 +1046,62 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
               </Field>
             </div>
 
-            {/* Field F: Guest Count */}
-            <Field label="Guest Count" hint="Table seating party size">
+            {/* Field F: Guest Count (Solo allowed in direct Reserve mode — no partner required) */}
+            <Field
+              label="Guest Count"
+              hint={
+                modalMode === "reserve"
+                  ? "Reserve solo or with guests — no matched partner required."
+                  : "Table seating party size"
+              }
+            >
               <select
                 value={guestCount}
                 onChange={(e) => setGuestCount(Number(e.target.value))}
                 className={inputCls}
               >
-                <option value={2} className="bg-onyx text-ivory">2 Guests (Couple / Date)</option>
+                {modalMode === "reserve" && (
+                  <option value={1} className="bg-onyx text-ivory">1 Guest (Solo Reservation)</option>
+                )}
+                <option value={2} className="bg-onyx text-ivory">2 Guests</option>
                 <option value={3} className="bg-onyx text-ivory">3 Guests</option>
-                <option value={4} className="bg-onyx text-ivory">4 Guests (Double Date)</option>
+                <option value={4} className="bg-onyx text-ivory">4 Guests</option>
+                {modalMode === "reserve" && (
+                  <>
+                    <option value={5} className="bg-onyx text-ivory">5 Guests</option>
+                    <option value={6} className="bg-onyx text-ivory">6 Guests</option>
+                  </>
+                )}
               </select>
             </Field>
+
+            {/* Contact Name & Confirmation Email (Reserve & Pay mode) */}
+            {modalMode === "reserve" && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Field label="Reservation Name" hint="Name on the venue booking">
+                  <input
+                    type="text"
+                    value={contactName}
+                    onChange={(e) => setContactName(e.target.value)}
+                    placeholder="Your name"
+                    maxLength={120}
+                    className={inputCls}
+                    required
+                  />
+                </Field>
+                <Field label="Confirmation Email" hint="Booking receipt & details will be emailed here">
+                  <input
+                    type="email"
+                    value={contactEmail}
+                    onChange={(e) => setContactEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    maxLength={180}
+                    className={inputCls}
+                    required
+                  />
+                </Field>
+              </div>
+            )}
 
             {/* Field G: Additional Note */}
             <Field
@@ -728,11 +1137,20 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
                     toast("Past dates cannot be selected", "rose");
                     return;
                   }
+                  if (modalMode === "reserve") {
+                    const cleanEmail = contactEmail.trim();
+                    if (!cleanEmail || !EMAIL_RE.test(cleanEmail)) {
+                      toast("Please enter a valid confirmation email address", "rose");
+                      return;
+                    }
+                  }
                   setIsReviewStep(true);
                 }}
                 className="btn-gold rounded-full px-6 py-3 min-h-[44px] text-sm font-semibold flex-1 min-w-[160px] touch-manipulation"
               >
-                Review Application →
+                {modalMode === "reserve"
+                  ? `Review & Pay ₹${resolvePrice(selectedExperience, activeCafeConfig).toLocaleString("en-IN")} →`
+                  : "Review Application →"}
               </button>
             </div>
           </div>

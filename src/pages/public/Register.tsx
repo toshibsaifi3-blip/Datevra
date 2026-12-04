@@ -5,11 +5,19 @@ import { Field, Logo, inputCls } from "../../components/ui";
 import { IndiaLocationPicker } from "../../components/IndiaLocationPicker";
 import { CITIES } from "../../data/seed";
 import { hasStoredAuthHint, useAuth } from "../../context/AuthContext";
+import {
+  COUNTRY_CODES,
+  DEFAULT_COUNTRY_CODE,
+  validatePhoneNumber,
+} from "../../lib/phone";
 import type { Gender, InterestedIn } from "../../lib/types";
 
 export default function Register() {
   const {
     register,
+    loginWithOAuth,
+    sendPhoneOtp,
+    verifyPhoneOtp,
     verifySignupOtp,
     resendSignupOtp,
     isDesignatedAdminOnly,
@@ -23,8 +31,13 @@ export default function Register() {
     }
   }, [ready, isDesignatedAdminOnly, navigate]);
 
-  const [step, setStep] = useState<"details" | "otp">("details");
+  const [authMethod, setAuthMethod] = useState<"email" | "phone">("email");
+  const [step, setStep] = useState<"details" | "otp" | "phone_otp">("details");
   const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [countryCode, setCountryCode] = useState(DEFAULT_COUNTRY_CODE);
+  const [phoneDigits, setPhoneDigits] = useState("");
+  const [verifiedPhoneE164, setVerifiedPhoneE164] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [age, setAge] = useState("");
@@ -34,8 +47,9 @@ export default function Register() {
   const [terms, setTerms] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [oauthBusy, setOauthBusy] = useState<"google" | "apple" | null>(null);
 
-  // OTP step state
+  // OTP step state (Email & Phone)
   const [code, setCode] = useState("");
   const [otpError, setOtpError] = useState("");
   const [otpBusy, setOtpBusy] = useState(false);
@@ -53,17 +67,57 @@ export default function Register() {
     return null;
   }
 
+  const handleOAuth = async (provider: "google" | "apple") => {
+    setError("");
+    setOauthBusy(provider);
+    try {
+      const r = await loginWithOAuth(provider);
+      if (!r.ok) {
+        setError(r.error);
+      }
+    } finally {
+      setOauthBusy(null);
+    }
+  };
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!firstName.trim()) return setError("Please tell us your first name.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
-      return setError("Please enter a valid email address.");
-    if (password.length < 8)
-      return setError("Your password needs at least 8 characters.");
+    if (!lastName.trim()) return setError("Please tell us your last name.");
+
+    const phoneCheck = validatePhoneNumber(countryCode, phoneDigits);
+    if (!phoneCheck.ok) return setError(phoneCheck.error);
+
     const ageNum = Number(age);
     if (!age || Number.isNaN(ageNum)) return setError("Please enter your age.");
     if (ageNum < 18 || ageNum > 100) return setError("You must be between 18 and 100 to join Datevra.");
     if (!terms) return setError("Please accept the Terms of Service to continue.");
+
+    if (authMethod === "phone") {
+      setBusy(true);
+      setError("");
+      try {
+        const r = await sendPhoneOtp(phoneCheck.e164);
+        if (!r.ok) {
+          setError(r.error);
+          return;
+        }
+        setVerifiedPhoneE164(phoneCheck.e164);
+        setCode("");
+        setOtpError("");
+        setResendNotice("");
+        setResendCooldown(30);
+        setStep("phone_otp");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
+      return setError("Please enter a valid email address.");
+    if (password.length < 8)
+      return setError("Your password needs at least 8 characters.");
 
     setBusy(true);
     setError("");
@@ -71,6 +125,8 @@ export default function Register() {
     try {
       const r = await register({
         firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        phone: phoneCheck.e164,
         email: normalizedEmail,
         password,
         age: ageNum,
@@ -84,7 +140,9 @@ export default function Register() {
       }
       if (r.notice) {
         // Email OTP required — move to the verification step.
+        setVerifiedPhoneE164(phoneCheck.e164);
         setStep("otp");
+        setCode("");
         setOtpError("");
         setResendNotice("");
         setResendCooldown(30);
@@ -100,19 +158,29 @@ export default function Register() {
     e.preventDefault();
     const token = code.replace(/\D/g, "");
     if (token.length !== 6) {
-      setOtpError("Please enter the 6-digit code from your email.");
+      setOtpError(
+        step === "phone_otp"
+          ? "Please enter the 6-digit SMS code sent to your phone."
+          : "Please enter the 6-digit code from your email.",
+      );
       return;
     }
     setOtpBusy(true);
     setOtpError("");
     try {
-      const r = await verifySignupOtp(email.trim().toLowerCase(), token, {
+      const profilePayload = {
         firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        phone: verifiedPhoneE164 || undefined,
         age: Number(age),
         gender,
         interestedIn,
         city,
-      });
+      };
+      const r =
+        step === "phone_otp"
+          ? await verifyPhoneOtp(verifiedPhoneE164, token, profilePayload)
+          : await verifySignupOtp(email.trim().toLowerCase(), token, profilePayload);
       if (!r.ok) {
         setOtpError(r.error);
         return;
@@ -129,12 +197,19 @@ export default function Register() {
     setOtpError("");
     setResendNotice("");
     try {
-      const r = await resendSignupOtp(email.trim().toLowerCase());
+      const r =
+        step === "phone_otp"
+          ? await sendPhoneOtp(verifiedPhoneE164)
+          : await resendSignupOtp(email.trim().toLowerCase());
       if (!r.ok) {
         setOtpError(r.error);
         return;
       }
-      setResendNotice("A new code is on its way — check your inbox.");
+      setResendNotice(
+        step === "phone_otp"
+          ? "A new SMS code is on its way."
+          : "A new code is on its way — check your inbox.",
+      );
       setResendCooldown(60);
     } finally {
       setResendBusy(false);
@@ -153,16 +228,22 @@ export default function Register() {
         <div className="text-center mb-8">
           <Logo size={52} />
           <h1 className="font-display text-3xl text-ivory mt-6">
-            {step === "otp" ? "Check your inbox" : "Begin your story"}
+            {step === "otp"
+              ? "Check your inbox"
+              : step === "phone_otp"
+                ? "Verify your phone"
+                : "Begin your story"}
           </h1>
           <p className="text-sm text-ivory-dim/80 mt-2 break-words">
             {step === "otp"
               ? `We sent a 6-digit code to ${email.trim()}. It expires soon.`
-              : "Free to join · 18+ only · takes two minutes"}
+              : step === "phone_otp"
+                ? `We sent a 6-digit SMS code to ${verifiedPhoneE164}.`
+                : "Free to join · 18+ only · takes two minutes"}
           </p>
         </div>
 
-        {step === "otp" ? (
+        {step === "otp" || step === "phone_otp" ? (
           <form onSubmit={submitOtp} className="glass-strong rounded-[1.75rem] p-5 sm:p-8 space-y-5">
             <Field label="Verification code" hint="6 digits">
               <input
@@ -202,7 +283,7 @@ export default function Register() {
                 onClick={() => setStep("details")}
                 className="text-mist hover:text-ivory transition-colors py-1"
               >
-                ← Wrong email? Go back
+                ← {step === "phone_otp" ? "Wrong phone? Go back" : "Wrong email? Go back"}
               </button>
               <button
                 type="button"
@@ -220,6 +301,66 @@ export default function Register() {
           </form>
         ) : (
         <form onSubmit={submit} className="glass-strong rounded-[1.75rem] p-5 sm:p-8 space-y-5">
+          {/* Quick Social Sign-Up (Google & Apple via Supabase Auth) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              type="button"
+              disabled={busy || oauthBusy !== null}
+              onClick={() => handleOAuth("google")}
+              className="btn-ghost rounded-full px-4 py-3 min-h-[44px] text-sm font-medium text-ivory hover:text-champagne flex items-center justify-center gap-2.5 disabled:opacity-60 touch-manipulation"
+            >
+              <span aria-hidden className="text-base font-bold text-champagne">G</span>
+              <span>{oauthBusy === "google" ? "Redirecting…" : "Continue with Google"}</span>
+            </button>
+            <button
+              type="button"
+              disabled={busy || oauthBusy !== null}
+              onClick={() => handleOAuth("apple")}
+              className="btn-ghost rounded-full px-4 py-3 min-h-[44px] text-sm font-medium text-ivory hover:text-champagne flex items-center justify-center gap-2.5 disabled:opacity-60 touch-manipulation"
+            >
+              <span aria-hidden className="text-base"></span>
+              <span>{oauthBusy === "apple" ? "Redirecting…" : "Continue with Apple"}</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-3 text-xs text-mist/70">
+            <div className="h-px flex-1 bg-white/10" />
+            <span className="uppercase tracking-[0.22em]">or register with</span>
+            <div className="h-px flex-1 bg-white/10" />
+          </div>
+
+          {/* Method switcher: Email vs Phone OTP */}
+          <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-white/[0.04] border border-white/10">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMethod("email");
+                setError("");
+              }}
+              className={`rounded-xl py-2.5 px-3 text-xs sm:text-sm font-semibold transition-all ${
+                authMethod === "email"
+                  ? "bg-gradient-to-r from-rosegold/30 to-champagne/25 text-ivory border border-champagne/40"
+                  : "text-mist hover:text-ivory"
+              }`}
+            >
+              Email & Password
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMethod("phone");
+                setError("");
+              }}
+              className={`rounded-xl py-2.5 px-3 text-xs sm:text-sm font-semibold transition-all ${
+                authMethod === "phone"
+                  ? "bg-gradient-to-r from-rosegold/30 to-champagne/25 text-ivory border border-champagne/40"
+                  : "text-mist hover:text-ivory"
+              }`}
+            >
+              Phone Number OTP
+            </button>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <Field label="First name">
               <input
@@ -227,10 +368,83 @@ export default function Register() {
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
                 placeholder="Aarav"
+                maxLength={40}
                 autoComplete="given-name"
               />
             </Field>
-            <Field label="Age" hint="Must be 18 or older">
+            <Field label="Last name">
+              <input
+                className={inputCls}
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                placeholder="Sharma"
+                maxLength={40}
+                autoComplete="family-name"
+              />
+            </Field>
+          </div>
+
+          <Field
+            label="Phone number"
+            hint={
+              authMethod === "phone"
+                ? "We'll send a 6-digit SMS code to verify your account"
+                : "Used for account security & reservation updates"
+            }
+          >
+            <div className="grid grid-cols-[minmax(125px,150px)_1fr] gap-2.5">
+              <select
+                aria-label="Country dial code"
+                className={inputCls}
+                value={countryCode}
+                onChange={(e) => setCountryCode(e.target.value)}
+              >
+                {COUNTRY_CODES.map((c) => (
+                  <option key={c.code} value={c.code} className="bg-onyx text-ivory">
+                    {c.iso} {c.code}
+                  </option>
+                ))}
+              </select>
+              <input
+                className={inputCls}
+                type="tel"
+                inputMode="numeric"
+                value={phoneDigits}
+                onChange={(e) => setPhoneDigits(e.target.value.replace(/[^\d\s-]/g, "").slice(0, 15))}
+                placeholder="98765 43210"
+                autoComplete="tel-national"
+              />
+            </div>
+          </Field>
+
+          {authMethod === "email" && (
+            <>
+              <Field label="Email address">
+                <input
+                  className={inputCls}
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  autoComplete="email"
+                />
+              </Field>
+
+              <Field label="Password" hint="Minimum 8 characters">
+                <input
+                  className={inputCls}
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Create a strong password"
+                  autoComplete="new-password"
+                />
+              </Field>
+            </>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <Field label="Age" hint="18+ only">
               <input
                 className={inputCls}
                 type="number"
@@ -241,31 +455,6 @@ export default function Register() {
                 placeholder="25"
               />
             </Field>
-          </div>
-
-          <Field label="Email address">
-            <input
-              className={inputCls}
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              autoComplete="email"
-            />
-          </Field>
-
-          <Field label="Password" hint="Minimum 8 characters">
-            <input
-              className={inputCls}
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Create a strong password"
-              autoComplete="new-password"
-            />
-          </Field>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <Field label="I am">
               <select
                 className={inputCls}
@@ -344,7 +533,13 @@ export default function Register() {
             disabled={busy}
             className="btn-gold rounded-full px-8 py-3.5 text-sm font-semibold w-full disabled:opacity-60"
           >
-            {busy ? "Creating your profile…" : "Create my profile"}
+            {busy
+              ? authMethod === "phone"
+                ? "Sending SMS code…"
+                : "Creating your profile…"
+              : authMethod === "phone"
+                ? "Send SMS verification code"
+                : "Create my profile"}
           </button>
 
           <p className="text-center text-sm text-mist">

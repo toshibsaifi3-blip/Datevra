@@ -463,8 +463,8 @@ test("Real global locations persist across reload and logout/login while rejecti
  * 6. DISCOVER INTERNATIONAL LOCATION FILTERING & 75% COMPATIBILITY PRESERVED
  * ============================================================================ */
 
-test("Discover filters real international locations while preserving 75% compatibility threshold and exact weights", () => {
-  assert.equal(MIN_COMPATIBILITY_SCORE, 75);
+test("Discover filters real international locations while preserving 60% compatibility threshold and exact weights", () => {
+  assert.equal(MIN_COMPATIBILITY_SCORE, 60);
   assert.equal(sameSavedLocation("London", "London, United Kingdom"), true);
   assert.equal(sameSavedLocation("London, United Kingdom", "London, Canada"), false);
   assert.equal(sameSavedLocation("Paris, France", "Paris, Texas, United States"), false);

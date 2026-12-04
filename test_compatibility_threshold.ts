@@ -117,41 +117,42 @@ function createScorePair(targetScore: number): {
           profileComplete: 95,
         }),
       };
-    case 75:
-      // 27 (3 shared) + 25 (same intent) + 15 (age) + 0 (diff city) + 4 (1 lifestyle) + 4 (80% complete) = 75
+    case 60:
+      // 9 (1 shared) + 25 (same intent) + 15 (age) + 0 (diff city) + 8 (2 lifestyle) + 3 (50% complete) = 60
       return {
         me,
         prefs,
         them: makeProfile({
-          id: "them-75",
+          id: "them-60",
           firstName: "Diya",
           gender: "woman",
           age: 26,
           city: "Pune",
-          interests: ["Cinema", "Jazz", "Coffee"],
+          bio: "",
+          interests: ["Cinema"],
           relationshipIntent: "A serious relationship",
-          lifestyle: ["Non-smoker"],
-          photos: ["https://example.com/p1.jpg"],
-          profileComplete: 80,
+          lifestyle: ["Non-smoker", "Early riser"],
+          photos: [],
+          profileComplete: 50,
         }),
       };
-    case 74:
-      // 27 (3 shared) + 25 (same intent) + 15 (age) + 0 (diff city) + 4 (1 lifestyle) + 3 (60% complete) = 74
+    case 59:
+      // 9 (1 shared) + 25 (same intent) + 15 (age) + 0 (empty city) + 8 (2 lifestyle) + 2 (40% complete) = 59
       return {
         me,
         prefs,
         them: makeProfile({
-          id: "them-74",
+          id: "them-59",
           firstName: "Rhea",
           gender: "woman",
           age: 26,
-          city: "Pune",
+          city: "",
           bio: "",
-          interests: ["Cinema", "Jazz", "Coffee"],
+          interests: ["Cinema"],
           relationshipIntent: "A serious relationship",
-          lifestyle: ["Non-smoker"],
+          lifestyle: ["Non-smoker", "Early riser"],
           photos: [],
-          profileComplete: 60,
+          profileComplete: 40,
         }),
       };
     case 50:
@@ -241,20 +242,21 @@ function registerProfile(profile: UserProfile, email: string): UserProfile {
   return updated;
 }
 
-describe("DATEVRA 75% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
+describe("DATEVRA 60% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
   beforeEach(() => {
     mockDb.resetDemo();
   });
 
-  it("exposes a single centralized 75% constant and exact boundary threshold semantics", () => {
-    assert.equal(MIN_COMPATIBILITY_SCORE, 75);
-    assert.ok(COMPATIBILITY_THRESHOLD_MESSAGE.includes("75%"));
+  it("exposes a single centralized 60% constant and exact boundary threshold semantics", () => {
+    assert.equal(MIN_COMPATIBILITY_SCORE, 60);
+    assert.ok(COMPATIBILITY_THRESHOLD_MESSAGE.includes("60%"));
 
     const expected: Array<[number | null | undefined, boolean]> = [
       [100, true],
       [90, true],
       [75, true],
-      [74, false],
+      [60, true],
+      [59, false],
       [50, false],
       [30, false],
       [0, false],
@@ -274,12 +276,12 @@ describe("DATEVRA 75% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
     }
   });
 
-  it("verifies exact dynamic compatibility calculation and threshold boundary across 100, 90, 75, 74, 50, 30, 0, and unavailable", () => {
+  it("verifies exact dynamic compatibility calculation and threshold boundary across 100, 90, 60, 59, 50, 30, 0, and unavailable", () => {
     const cases: Array<[number, boolean]> = [
       [100, true],
       [90, true],
-      [75, true],
-      [74, false],
+      [60, true],
+      [59, false],
       [50, false],
       [30, false],
       [0, false],
@@ -313,8 +315,8 @@ describe("DATEVRA 75% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
     });
   });
 
-  it("blocks mutual likes below 75% (74%, 50%, 30%, 2%) without creating match, conversation, or match notifications", () => {
-    for (const targetScore of [74, 50, 30, 0]) {
+  it("blocks mutual matches below 60% (59%, 50%, 30%, 0%) while still persisting likes", () => {
+    for (const targetScore of [59, 50, 30, 0]) {
       mockDb.resetDemo();
       const pair = createScorePair(targetScore);
       const uMe = registerProfile(pair.me, `me.${targetScore}@datevra.test`);
@@ -322,19 +324,20 @@ describe("DATEVRA 75% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
       const uThem = registerProfile(pair.them, `them.${targetScore}@datevra.test`);
 
       const expectedScore = computeCompatibility(uMe, uThem, pair.prefs).score;
-      assert.equal(expectedScore < 75, true, `Score ${expectedScore} must remain below 75`);
+      assert.equal(expectedScore < 60, true, `Score ${expectedScore} must remain below 60`);
 
       // One-way like (uThem -> uMe) works normally without creating a match
       const firstLike = mockDb.sendLike(uThem.id, uMe.id);
       assert.equal(firstLike.match, null);
       assert.equal(firstLike.compatibilityBlocked, undefined);
 
-      // Reciprocal like from uMe -> uThem must be blocked at score < 75
+      // Reciprocal like from uMe -> uThem persists the like but blocks match creation at score < 60
       const mutualAttempt = mockDb.sendLike(uMe.id, uThem.id);
+      assert.equal(mockDb.hasLiked(uMe.id, uThem.id), true, "Eligible like must still persist below 60%");
       assert.equal(mutualAttempt.match, null, `Score ${expectedScore}% must NOT create a match`);
       assert.equal(mutualAttempt.compatibilityBlocked, true, `Score ${expectedScore}% must flag compatibilityBlocked`);
       assert.equal(mutualAttempt.compatibility, expectedScore);
-      assert.equal(mutualAttempt.minCompatibility, 75);
+      assert.equal(mutualAttempt.minCompatibility, 60);
 
       assert.equal(mockDb.matchesFor(uMe.id).length, 0, "No Match record created");
       assert.equal(mockDb.matchesFor(uThem.id).length, 0, "No Match record created for partner");
@@ -352,8 +355,8 @@ describe("DATEVRA 75% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
     }
   });
 
-  it("allows mutual likes at or above 75% (75%, 90%, 100%) and unlocks match if profile compatibility improves", () => {
-    for (const score of [75, 90, 100]) {
+  it("allows mutual likes at or above 60% (60%, 90%, 100%) and unlocks match if profile compatibility improves", () => {
+    for (const score of [60, 90, 100]) {
       mockDb.resetDemo();
       const pair = createScorePair(score);
       const uMe = registerProfile(pair.me, `me.${score}@datevra.test`);
@@ -378,26 +381,25 @@ describe("DATEVRA 75% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
       assert.equal(mockDb.matchesFor(uMe.id).length, 1);
     }
 
-    // Improvement case: blocked at 74%, then allowed when profile rises to 75%+
+    // Improvement case: blocked at 59%, then allowed when profile rises to 60%+
     mockDb.resetDemo();
-    const pair74 = createScorePair(74);
-    const uA = registerProfile(pair74.me, "upgrade.a@datevra.test");
-    mockDb.savePrefs(uA.id, pair74.prefs);
-    const uB = registerProfile(pair74.them, "upgrade.b@datevra.test");
+    const pair59 = createScorePair(59);
+    const uA = registerProfile(pair59.me, "upgrade.a@datevra.test");
+    mockDb.savePrefs(uA.id, pair59.prefs);
+    const uB = registerProfile(pair59.them, "upgrade.b@datevra.test");
 
     mockDb.sendLike(uB.id, uA.id);
     const blockedRes = mockDb.sendLike(uA.id, uB.id);
     assert.equal(blockedRes.compatibilityBlocked, true);
-    assert.equal(blockedRes.compatibility, 74);
+    assert.equal(blockedRes.compatibility, 59);
 
-    // Adding bio + photo completes profile (60 -> 80), lifting score from 74 -> 75
+    // Adding bio completes profile (40 -> 50), lifting score from 59 -> 60
     mockDb.updateUser(uB.id, {
       bio: "Completed bio",
-      photos: ["https://example.com/p1.jpg"],
     });
     const unlockedRes = mockDb.sendLike(uA.id, uB.id);
-    assert.ok(unlockedRes.match, "Retrying after reaching 75% creates the match");
-    assert.equal(unlockedRes.match!.compatibility, 75);
+    assert.ok(unlockedRes.match, "Retrying after reaching 60% creates the match");
+    assert.equal(unlockedRes.match!.compatibility, 60);
   });
 
   it("preserves separate manual Admin curated proposal workflow (dual consent)", () => {
@@ -430,11 +432,11 @@ describe("DATEVRA 75% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
       lifestyle: ["non-smoker"],
       profileComplete: 80,
     });
-    // Expected: 18 (2 unique case-insensitive interests) + 25 (intent) + 15 (age) + 0 (city) + 4 (lifestyle) + 4 (80% complete) = 66 (< 75)
-    // Without case-normalized dedup, 5 raw strings would have inflated to 35 pts -> 83% (false positive!).
+    // Expected: 18 (2 unique case-insensitive interests) + 25 (intent) + 15 (age) + 0 (city) + 4 (lifestyle) + 4 (80% complete) = 66 (>= 60)
+    // Without case-normalized dedup, 5 raw strings would have inflated to 35 pts -> 83%.
     const caseRes = computeCompatibility(meCase, themCase, STANDARD_PREFS);
     assert.equal(caseRes.score, 66);
-    assert.equal(isCompatibilityEligible(caseRes.score), false);
+    assert.equal(isCompatibilityEligible(caseRes.score), true);
     assert.ok(
       caseRes.factors.some((f) => f.includes("2 shared interests")),
       `Expected 2 shared interests factor, got: ${caseRes.factors.join(" | ")}`,
@@ -497,9 +499,9 @@ describe("DATEVRA 75% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
     assert.equal(isCompatibilityEligible(mixedRes.score), true);
   });
 
-  it("safely retries and unlocks an existing reciprocal like when compatibility improves from 74% to 75%, stays idempotent under repeated/concurrent retries, and keeps blocked users blocked", async () => {
+  it("safely retries and unlocks an existing reciprocal like when compatibility improves from 59% to 60%, stays idempotent under repeated/concurrent retries, and keeps blocked users blocked", async () => {
     // Helper: seed both directional likes directly (simulating pre-existing reciprocal likes
-    // created while compatibility was < 75% without a match row).
+    // created while compatibility was < 60% without a match row).
     const seedExistingReciprocalLikes = (userAId: string, userBId: string) => {
       const raw = localStorage.getItem("datevra-db-v1");
       assert.ok(raw, "Expected demo DB in localStorage");
@@ -518,39 +520,38 @@ describe("DATEVRA 75% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
       localStorage.setItem("datevra-db-v1", JSON.stringify(parsed));
     };
 
-    // Case 1: Both likes already exist at 74% -> retries remain rejected
+    // Case 1: Both likes already exist at 59% -> retries remain rejected
     mockDb.resetDemo();
-    const pair74 = createScorePair(74);
-    const uA = registerProfile(pair74.me, "retry.a@datevra.test");
-    mockDb.savePrefs(uA.id, pair74.prefs);
-    const uB = registerProfile(pair74.them, "retry.b@datevra.test");
+    const pair59 = createScorePair(59);
+    const uA = registerProfile(pair59.me, "retry.a@datevra.test");
+    mockDb.savePrefs(uA.id, pair59.prefs);
+    const uB = registerProfile(pair59.them, "retry.b@datevra.test");
     seedExistingReciprocalLikes(uA.id, uB.id);
 
     assert.equal(mockDb.hasLiked(uA.id, uB.id), true);
     assert.equal(mockDb.hasLiked(uB.id, uA.id), true);
 
-    const retryAt74 = mockDb.sendLike(uA.id, uB.id);
-    assert.equal(retryAt74.match, null);
-    assert.equal(retryAt74.compatibilityBlocked, true);
-    assert.equal(retryAt74.compatibility, 74);
-    assert.equal(retryAt74.minCompatibility, 75);
+    const retryAt59 = mockDb.sendLike(uA.id, uB.id);
+    assert.equal(retryAt59.match, null);
+    assert.equal(retryAt59.compatibilityBlocked, true);
+    assert.equal(retryAt59.compatibility, 59);
+    assert.equal(retryAt59.minCompatibility, 60);
     assert.equal(mockDb.matchesFor(uA.id).length, 0);
     assert.equal(mockDb.conversationsFor(uA.id).length, 0);
     assert.equal(mockDb.notificationsFor(uA.id).filter((n) => n.kind === "match").length, 0);
     assert.equal(mockDb.notificationsFor(uB.id).filter((n) => n.kind === "match").length, 0);
 
-    // Case 2: Profile improves from 74% -> 75%; retrying with BOTH likes already existing unlocks match once
+    // Case 2: Profile improves from 59% -> 60%; retrying with BOTH likes already existing unlocks match once
     mockDb.updateUser(uB.id, {
       bio: "Completed bio",
-      photos: ["https://example.com/p1.jpg"],
     });
     const likeNotifsBefore = mockDb.notificationsFor(uB.id).filter((n) => n.kind === "like").length;
     const likesCountBefore = mockDb.likesSent(uA.id).length;
 
     const unlocked = mockDb.sendLike(uA.id, uB.id);
-    assert.ok(unlocked.match, "Existing reciprocal like MUST unlock when score improves to 75%");
+    assert.ok(unlocked.match, "Existing reciprocal like MUST unlock when score improves to 60%");
     assert.equal(unlocked.compatibilityBlocked, undefined);
-    assert.equal(unlocked.match!.compatibility, 75);
+    assert.equal(unlocked.match!.compatibility, 60);
     assert.equal(mockDb.likesSent(uA.id).length, likesCountBefore, "No duplicate like row inserted");
     assert.equal(
       mockDb.notificationsFor(uB.id).filter((n) => n.kind === "like").length,

@@ -366,7 +366,9 @@ test("8 & 9. All member-display surfaces wire MembershipTierBadge cleanly with P
     {
       file: "src/pages/user/Profile.tsx",
       mustContain: [
-        "<PlanBadge plan={user.plan} planExpiresAt={user.planExpiresAt} />",
+        "<PlanBadge",
+        "plan={user.plan}",
+        "planExpiresAt={user.planExpiresAt}",
         "<TierAccentBar tier={myTier} />",
       ],
     },

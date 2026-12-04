@@ -21,6 +21,7 @@ import {
 import { LimitReachedModal } from "../../components/LimitModal";
 import { CompatibilityBlockedModal } from "../../components/CompatibilityBlockedModal";
 import { MembershipTierBadge, TierAccentBar } from "../../components/MembershipTierBadge";
+import SelectMugKeychain from "../../components/SelectMugKeychain";
 import { resolveMembershipTier } from "../../lib/membershipTier";
 import {
   APP_STATUS_META,
@@ -86,6 +87,7 @@ export default function Dashboard() {
     "notifications",
     "profiles",
     "payments",
+    "subscriptions",
   );
 
   const {
@@ -237,8 +239,13 @@ export default function Dashboard() {
               <p className="text-[0.72rem] uppercase tracking-[0.28em] text-rosegold">
                 {greeting()}
               </p>
-              <h1 className="font-display text-3xl md:text-4xl text-ivory mt-1 truncate">
-                {me.firstName}
+              <h1 className="font-display text-3xl md:text-4xl text-ivory mt-1 break-words">
+                <span>{me.firstName}</span>
+                <SelectMugKeychain
+                  userId={me.id}
+                  activeTierKey={myTier.key}
+                  activationKey={data.sub?.paymentId ?? data.sub?.id ?? me.planExpiresAt ?? null}
+                />
               </h1>
               <div className="mt-2 flex flex-wrap items-center gap-2 sm:gap-3">
                 <PlanBadge
