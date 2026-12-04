@@ -285,7 +285,10 @@ export function mapBooking(r: Row): DateBooking {
     venue: str(r.venue),
     status: BOOKING_STATUS[str(r.status)] ?? "upcoming",
     amount: num(r.amount),
-    paymentStatus: BOOKING_PAYMENT_STATUS[str(r.payment_status, "pending")] ?? "pending",
+    paymentStatus:
+      num(r.amount) === 0 && str(r.payment_status, "pending") === "verified"
+        ? "not_required"
+        : BOOKING_PAYMENT_STATUS[str(r.payment_status, "pending")] ?? "pending",
     createdAt: iso(r.created_at),
   };
 }
