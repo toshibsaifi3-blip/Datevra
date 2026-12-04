@@ -160,6 +160,11 @@ export default function Membership() {
       acknowledge: (paymentId, uid) => db.acknowledgeMembershipCelebration(paymentId, uid),
       onShow: (unshownVerified) => {
         if (!mountedRef.current) return;
+        // Queue the Select mug animation for webhook/reload verification paths too.
+        // The direct checkout callback also queues it; this helper is idempotent.
+        if (unshownVerified.planId === "connect") {
+          markSelectKeychainPending(user.id, unshownVerified.id);
+        }
         const matchedPlan = PLANS.find((x) => x.id === (unshownVerified.planId ?? data.sub?.planId));
         setCelebrationState((prev) =>
           prev && prev.ownerUserId === user.id
@@ -206,6 +211,11 @@ export default function Membership() {
       acknowledge: (paymentId, uid) => db.acknowledgeMembershipCelebration(paymentId, uid),
       onShow: (unshownRedemption) => {
         if (!mountedRef.current) return;
+        // Restore the Select mug animation if a verified redemption is first
+        // observed after a refresh or delayed backend synchronization.
+        if (unshownRedemption.planId === "connect") {
+          markSelectKeychainPending(user.id, unshownRedemption.id);
+        }
         const matchedPlan = PLANS.find((x) => x.id === (unshownRedemption.planId ?? data.sub?.planId));
         setCelebrationState((prev) =>
           prev && prev.ownerUserId === user.id
