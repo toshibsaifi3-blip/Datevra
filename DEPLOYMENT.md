@@ -34,12 +34,11 @@ SELECT public.bootstrap_first_admin('your-email@example.com');
 ## Part 2 — Environment variables [YOU, ~5 min]
 
 1. Copy `.env.example` to `.env` in the project root.
-2. Fill in:
+2. Fill in only:
    - `VITE_SUPABASE_URL` — Supabase → Project Settings → API → Project URL
    - `VITE_SUPABASE_ANON_KEY` — same page → `anon` / `publishable` key (**never** the `service_role` key)
-   - `VITE_RAZORPAY_KEY_ID` — Razorpay dashboard → Settings → API Keys (**test-mode key** for now)
-   - Keep `VITE_RAZORPAY_TEST_MODE=true` until you go live (see Part 4).
-3. Never commit `.env` to git.
+3. Razorpay is intentionally postponed until the Datevra merchant account is created. Leave all Razorpay variables blank for now.
+4. Never commit `.env` to git.
 
 ---
 
@@ -61,15 +60,17 @@ SELECT public.bootstrap_first_admin('your-email@example.com');
 
 ## Part 4 — Payments (Razorpay) [YOU]
 
-**Current state [DONE]:** Edge Functions (`create-order`, `verify-payment`, `razorpay-webhook`) are written, hardened (HMAC verification, amount binding, idempotency), and in **test mode**. They are **NOT deployed** and **NOT tested live**.
+**Current state:** The three Edge Functions (`create-order`, `verify-payment`, `razorpay-webhook`) are deployed and active, but no Razorpay account or credentials exist yet. Payment processing is therefore **not configured and must not be treated as live or testable**.
 
-To go live with real payments:
-1. Get **live** Razorpay API keys (dashboard → switch from Test to Live mode).
-2. Deploy the three Edge Functions: `supabase functions deploy create-order verify-payment razorpay-webhook`.
-3. Set the secret: `supabase secrets set RAZORPAY_KEY_SECRET=<live secret>` (**never** in frontend code).
-4. In Razorpay dashboard → Webhooks, add your function URL for `razorpay-webhook`; copy the webhook secret into function secrets if used.
-5. Set `VITE_RAZORPAY_KEY_ID` to the **live** key id and `VITE_RAZORPAY_TEST_MODE=false`, redeploy.
-6. Do a real ₹1 test purchase and refund it. **Do not claim live payments work until this test passes.**
+When Datevra is ready for payment integration:
+1. Create the Datevra merchant account and complete the required activation/KYC.
+2. Generate **Test API keys** first.
+3. Add `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` to Supabase Edge Function Secrets.
+4. Set `VITE_RAZORPAY_KEY_ID` in the website deployment environment and keep `VITE_RAZORPAY_TEST_MODE=true`.
+5. Test successful, failed, duplicate, and webhook payment flows before enabling checkout.
+6. Only after approval, configure Live API keys and webhook secret, set `VITE_RAZORPAY_TEST_MODE=false`, redeploy, and complete a real payment/refund test.
+
+**Do not create a Razorpay account or enter payment credentials as part of the current Datevra work.**
 
 ---
 
