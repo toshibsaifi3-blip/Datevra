@@ -1342,7 +1342,7 @@ async function setUserVerified(
       res.error.message.includes("set_user_verified")
     ) {
       throw new Error(
-        "MIGRATION_REQUIRED: Migration 019 (set_user_verified RPC) has not been applied to Supabase yet.",
+        "MIGRATION_REQUIRED: Database function public.set_user_verified is not installed. Apply Migration 019 (set_user_verified RPC) in Supabase.",
       );
     }
     throw new Error(`Could not update verification status: ${res.error.message}`);
