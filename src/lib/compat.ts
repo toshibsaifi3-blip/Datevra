@@ -333,13 +333,15 @@ export function matchesPreferences(
   candidate: UserProfile,
   prefs: MatchPreferences | null,
 ): boolean {
-  // The profile-level "Interested in" choice must never be weakened by a
-  // broader/default discovery-preferences row. Apply both restrictions so a
-  // member who selected men never receives women in the Discover deck.
+  // A specific profile-level "Interested in" choice is authoritative.
+  // Only fall back to discovery preferences when the profile allows everyone.
+  // This prevents a stale/default "everyone" preference row from broadening
+  // a member's explicit men-only or women-only selection.
   const profileOrientation = normalizeInterestedIn(me.interestedIn);
   const discoveryOrientation = normalizeInterestedIn(prefs?.interestedIn);
-  if (!isGenderOriented(profileOrientation, candidate.gender)) return false;
-  if (!isGenderOriented(discoveryOrientation, candidate.gender)) return false;
+  const effectiveInterestedIn =
+    profileOrientation !== "everyone" ? profileOrientation : discoveryOrientation;
+  if (!isGenderOriented(effectiveInterestedIn, candidate.gender)) return false;
   if (!prefs) return true;
   if (candidate.age < prefs.ageMin || candidate.age > prefs.ageMax) return false;
 
