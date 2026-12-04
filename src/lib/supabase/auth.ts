@@ -32,6 +32,100 @@ export async function supaGetProfile(userId: string): Promise<UserProfile | null
   return mapProfile(data as Record<string, unknown>);
 }
 
+/**
+ * Ensures an authenticated Supabase user (Email, Google OAuth, Apple OAuth,
+ * or Phone OTP) has a corresponding `profiles` + `match_preferences` row.
+ * Uses idempotent upserts (`ignoreDuplicates: true`) so existing accounts
+ * are never overwritten or duplicated.
+ */
+export async function supaEnsureProfile(
+  userId: string,
+  overrides?: Partial<SupaSignUpInput>,
+): Promise<UserProfile | null> {
+  const existing = await supaGetProfile(userId);
+  if (existing) return existing;
+
+  const c = client();
+  const { data: userRes } = await c.auth.getUser();
+  const authUser = userRes.user;
+  if (!authUser || authUser.id !== userId) return null;
+
+  const meta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
+  const fullName =
+    (typeof meta.full_name === "string" && meta.full_name.trim()) ||
+    (typeof meta.name === "string" && meta.name.trim()) ||
+    "";
+  const nameParts = fullName ? fullName.split(/\s+/) : [];
+  const firstName =
+    overrides?.firstName?.trim() ||
+    (typeof meta.first_name === "string" && meta.first_name.trim()) ||
+    (typeof meta.given_name === "string" && meta.given_name.trim()) ||
+    nameParts[0] ||
+    "Member";
+  const lastName =
+    overrides?.lastName?.trim() ||
+    (typeof meta.last_name === "string" && meta.last_name.trim()) ||
+    (typeof meta.family_name === "string" && meta.family_name.trim()) ||
+    (nameParts.length > 1 ? nameParts.slice(1).join(" ") : "");
+  const phone =
+    overrides?.phone?.trim() ||
+    (typeof meta.phone === "string" && meta.phone.trim()) ||
+    authUser.phone?.trim() ||
+    "";
+  const email =
+    overrides?.email?.trim().toLowerCase() ||
+    authUser.email?.trim().toLowerCase() ||
+    (phone ? `${phone.replace(/\D/g, "")}@phone.datevra.local` : `${userId}@member.datevra.local`);
+  const rawAge = Number(overrides?.age ?? meta.age);
+  const safeAge = Number.isFinite(rawAge) && rawAge >= 18 && rawAge <= 100 ? rawAge : 18;
+  const gender = (overrides?.gender ?? (meta.gender as UserProfile["gender"])) || "woman";
+  const interestedIn =
+    (overrides?.interestedIn ?? (meta.interested_in as UserProfile["interestedIn"])) || "everyone";
+  const city =
+    overrides?.city?.trim() ||
+    (typeof meta.city === "string" && meta.city.trim()) ||
+    "Mumbai";
+
+  const { error: pErr } = await c.from("profiles").upsert(
+    {
+      id: userId,
+      email,
+      first_name: firstName,
+      last_name: lastName,
+      phone,
+      age: safeAge,
+      gender,
+      interested_in: interestedIn,
+      city,
+      profile_complete: 35,
+      last_active: new Date().toISOString(),
+    },
+    { onConflict: "id", ignoreDuplicates: true },
+  );
+  if (pErr) {
+    console.warn("[auth] Could not provision profile row:", pErr.message);
+    return null;
+  }
+
+  await c.from("match_preferences").upsert(
+    {
+      user_id: userId,
+      ...unmapPrefs({
+        ageMin: 18,
+        ageMax: 60,
+        interestedIn,
+        cities: [city],
+        maxDistanceKm: 50,
+        relationshipIntents: [],
+        minSharedInterests: 1,
+      }),
+    },
+    { onConflict: "user_id", ignoreDuplicates: true },
+  );
+
+  return supaGetProfile(userId);
+}
+
 export async function supaSignIn(
   email: string,
   password: string,
@@ -45,29 +139,17 @@ export async function supaSignIn(
   const uid = data.user?.id;
   if (!uid) return { ok: false, error: "Sign-in failed. Please try again." };
 
-  // Ensure a profile row exists (defensive: auth user without profile).
-  const existing = await supaGetProfile(uid);
-  if (!existing) {
-    const meta = (data.user?.user_metadata ?? {}) as Record<string, unknown>;
-    const rawAge = Number(meta.age);
-    const safeAge = Number.isFinite(rawAge) && rawAge >= 18 && rawAge <= 100 ? rawAge : 18;
-    const { error: pErr } = await c.from("profiles").insert({
-      id: uid,
-      email: data.user?.email ?? email.trim().toLowerCase(),
-      first_name: (typeof meta.first_name === "string" && meta.first_name.trim()) || "Member",
-      age: safeAge,
-      gender: (meta.gender as UserProfile["gender"]) || "woman",
-      interested_in: (meta.interested_in as UserProfile["interestedIn"]) || "everyone",
-      city: (typeof meta.city === "string" && meta.city.trim()) || "Mumbai",
-      profile_complete: 35,
-    });
-    if (pErr) return { ok: false, error: "Signed in, but your profile could not be loaded. Contact support." };
+  const profile = await supaEnsureProfile(uid, { email: email.trim().toLowerCase() });
+  if (!profile) {
+    return { ok: false, error: "Signed in, but your profile could not be loaded. Contact support." };
   }
   return { ok: true, userId: uid };
 }
 
 export interface SupaSignUpInput {
   firstName: string;
+  lastName?: string;
+  phone?: string;
   email: string;
   password: string;
   age: number;
@@ -79,12 +161,16 @@ export interface SupaSignUpInput {
 export async function supaSignUp(input: SupaSignUpInput): Promise<AuthResult> {
   const c = client();
   const email = input.email.trim().toLowerCase();
+  const lastName = input.lastName?.trim() || "";
+  const phone = input.phone?.trim() || "";
   const { data, error } = await c.auth.signUp({
     email,
     password: input.password,
     options: {
       data: {
-        first_name: input.firstName,
+        first_name: input.firstName.trim(),
+        last_name: lastName,
+        phone,
         age: input.age,
         gender: input.gender,
         interested_in: input.interestedIn,
@@ -106,7 +192,7 @@ export async function supaSignUp(input: SupaSignUpInput): Promise<AuthResult> {
   }
 
   // No session yet → email confirmation is on. Profile row is created
-  // on first sign-in (see supaSignIn) once the user verifies.
+  // on OTP verification or first sign-in once the user verifies.
   if (!data.session) {
     return { ok: true, userId: uid, needsVerification: true };
   }
@@ -114,7 +200,9 @@ export async function supaSignUp(input: SupaSignUpInput): Promise<AuthResult> {
   const { error: pErr } = await c.from("profiles").insert({
     id: uid,
     email,
-    first_name: input.firstName,
+    first_name: input.firstName.trim(),
+    last_name: lastName,
+    phone,
     age: input.age,
     gender: input.gender,
     interested_in: input.interestedIn,
@@ -131,13 +219,76 @@ export async function supaSignUp(input: SupaSignUpInput): Promise<AuthResult> {
     ...unmapPrefs({
       ageMin: 18,
       ageMax: 60,
-      interestedIn: "everyone",
+      interestedIn: input.interestedIn,
       cities: [input.city],
       maxDistanceKm: 50,
       relationshipIntents: [],
       minSharedInterests: 1,
     }),
   });
+  return { ok: true, userId: uid };
+}
+
+/**
+ * Initiates Google or Apple OAuth sign-in via Supabase Auth.
+ * Always redirects back to `window.location.origin` (never a hardcoded legacy domain).
+ */
+export async function supaSignInWithOAuth(
+  provider: "google" | "apple",
+): Promise<AuthResult> {
+  const c = client();
+  const redirectTo = `${window.location.origin}/app`;
+  const { error } = await c.auth.signInWithOAuth({
+    provider,
+    options: {
+      redirectTo,
+      queryParams: provider === "google" ? { prompt: "select_account" } : undefined,
+    },
+  });
+  if (error) return { ok: false, error: friendlyAuthError(error.message) };
+  return { ok: true };
+}
+
+/**
+ * Sends a 6-digit SMS OTP to an E.164 phone number via Supabase Auth.
+ * Requires an SMS provider configured in Supabase Auth Dashboard.
+ */
+export async function supaSendPhoneOtp(phoneE164: string): Promise<AuthResult> {
+  const c = client();
+  const { error } = await c.auth.signInWithOtp({
+    phone: phoneE164.trim(),
+  });
+  if (error) return { ok: false, error: friendlyAuthError(error.message) };
+  return { ok: true };
+}
+
+/**
+ * Verifies a 6-digit SMS OTP for Phone Sign-In / Sign-Up and ensures
+ * the member's `profiles` + `match_preferences` rows exist cleanly.
+ */
+export async function supaVerifyPhoneOtp(
+  phoneE164: string,
+  token: string,
+  profile?: Partial<SupaSignUpInput>,
+): Promise<AuthResult> {
+  const c = client();
+  const cleanPhone = phoneE164.trim();
+  const { data, error } = await c.auth.verifyOtp({
+    phone: cleanPhone,
+    token: token.trim(),
+    type: "sms",
+  });
+  if (error) return { ok: false, error: friendlyOtpError(error.message) };
+  const uid = data.user?.id;
+  if (!uid) return { ok: false, error: "Phone verification failed. Please try again." };
+
+  const ensured = await supaEnsureProfile(uid, {
+    ...profile,
+    phone: cleanPhone,
+  });
+  if (!ensured) {
+    return { ok: false, error: "Phone verified, but your profile could not be loaded. Contact support." };
+  }
   return { ok: true, userId: uid };
 }
 
@@ -182,7 +333,9 @@ export async function supaVerifySignupOtp(
     const { error: pErr } = await c.from("profiles").insert({
       id: uid,
       email: cleanEmail,
-      first_name: profile.firstName,
+      first_name: profile.firstName.trim(),
+      last_name: profile.lastName?.trim() || "",
+      phone: profile.phone?.trim() || "",
       age: profile.age,
       gender: profile.gender,
       interested_in: profile.interestedIn,
@@ -199,7 +352,7 @@ export async function supaVerifySignupOtp(
       ...unmapPrefs({
         ageMin: 18,
         ageMax: 60,
-        interestedIn: "everyone",
+        interestedIn: profile.interestedIn,
         cities: [profile.city],
         maxDistanceKm: 50,
         relationshipIntents: [],
@@ -244,6 +397,16 @@ export function friendlyAuthError(message: string): string {
   const m = message.toLowerCase();
   if (m.includes("invalid login credentials")) return "Invalid email or password.";
   if (m.includes("email not confirmed")) return "Please verify your email first — check your inbox for the 6-digit code.";
+  if (
+    m.includes("unsupported provider") ||
+    m.includes("provider is not enabled") ||
+    m.includes("phone_provider_disabled")
+  ) {
+    return "This sign-in provider is not enabled in Supabase Auth yet. Please use email sign-in or contact support.";
+  }
+  if (m.includes("sms") && (m.includes("provider") || m.includes("not configured") || m.includes("failed"))) {
+    return "SMS OTP delivery is not configured on the server yet. Please sign in with email or try again later.";
+  }
   if (
     m.includes("already registered") ||
     m.includes("already exists") ||
