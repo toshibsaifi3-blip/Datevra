@@ -6,8 +6,8 @@ import {
 } from "../lib/compat";
 
 /**
- * CompatibilityBlockedModal — displayed when a mutual like is attempted
- * with someone whose compatibility score is below MIN_COMPATIBILITY_SCORE (60%).
+ * CompatibilityBlockedModal — shown when a reciprocal like is stored but
+ * compatibility is below the threshold required to create a match/chat.
  * Styled to match Datevra's luxury purple glassmorphic design.
  */
 export function CompatibilityBlockedModal({
@@ -34,7 +34,7 @@ export function CompatibilityBlockedModal({
         </div>
 
         <h3 className="font-display text-2xl text-ivory mt-5">
-          Not quite a match yet!
+          Your like is sent!
         </h3>
 
         {clampedScore !== null && (
@@ -62,7 +62,7 @@ export function CompatibilityBlockedModal({
         )}
 
         <p className="mt-4 text-sm text-ivory-dim/90 leading-relaxed max-w-xs mx-auto">
-          {COMPATIBILITY_THRESHOLD_MESSAGE}
+          Your like has been saved. You can still like profiles at any compatibility score. A match and chat will unlock only when both members have liked each other and their compatibility reaches the minimum threshold.
         </p>
 
         <div className="mt-6 flex flex-col gap-3">
@@ -95,7 +95,7 @@ export function CompatibilityBlockedModal({
         </div>
 
         <p className="mt-4 text-[0.7rem] text-mist/75">
-          Only pairs with {MIN_COMPATIBILITY_SCORE}%+ compatibility can form a match.
+          Only pairs with {MIN_COMPATIBILITY_SCORE}%+ compatibility can form a match and unlock chat.
         </p>
       </div>
     </Modal>
