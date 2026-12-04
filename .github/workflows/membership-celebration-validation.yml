@@ -47,6 +47,8 @@ on:
       - "src/components/ui.tsx"
       - "src/components/layout.tsx"
       - "src/context/AuthContext.tsx"
+      - "src/lib/supabase/auth.ts"
+      - "src/lib/supabase/auth.ts"
       - "src/App.tsx"
       - "src/lib/types.ts"
       - "src/lib/data.ts"
