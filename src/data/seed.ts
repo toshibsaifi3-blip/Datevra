@@ -5,7 +5,7 @@ import type {
   UserProfile,
 } from "../lib/types";
 import { VERIFIED_CAFE_RESEARCH } from "./cafesVerified";
-import { POPULAR_INDIA_CITIES } from "./indiaLocations";
+import { POPULAR_INDIA_CITIES } from "./popularIndiaCities";
 import { ALL_INTEREST_OPTIONS } from "./interests";
 import { ALL_LIFESTYLE_OPTIONS } from "./lifestyle";
 import { RELATIONSHIP_GOALS } from "./relationshipGoals";

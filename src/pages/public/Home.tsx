@@ -61,31 +61,31 @@ function HeroScene() {
     >
       <defs>
         <radialGradient id="heroSky" cx="50%" cy="22%" r="88%">
-          <stop offset="0%" stopColor="#3f1c66" />
-          <stop offset="45%" stopColor="#241045" />
-          <stop offset="100%" stopColor="#0d061a" />
+          <stop offset="0%" stopColor="#281133" />
+          <stop offset="48%" stopColor="#150920" />
+          <stop offset="100%" stopColor="#0b0612" />
         </radialGradient>
         <radialGradient id="moonGlow" cx="48%" cy="52%" r="50%">
-          <stop offset="0%" stopColor="#ff94d4" stopOpacity="0.9" />
-          <stop offset="38%" stopColor="#ff3ca6" stopOpacity="0.54" />
-          <stop offset="68%" stopColor="#b036c8" stopOpacity="0.24" />
-          <stop offset="100%" stopColor="#ff3ca6" stopOpacity="0" />
+          <stop offset="0%" stopColor="#ff94d4" stopOpacity="0.86" />
+          <stop offset="38%" stopColor="#e84aa8" stopOpacity="0.48" />
+          <stop offset="68%" stopColor="#8c32a8" stopOpacity="0.2" />
+          <stop offset="100%" stopColor="#e84aa8" stopOpacity="0" />
         </radialGradient>
         <radialGradient id="coupleBackGlow" cx="50%" cy="52%" r="50%">
-          <stop offset="0%" stopColor="#ff9ed8" stopOpacity="0.46" />
-          <stop offset="55%" stopColor="#d14cb8" stopOpacity="0.2" />
-          <stop offset="100%" stopColor="#ff3d9a" stopOpacity="0" />
+          <stop offset="0%" stopColor="#ff9ed8" stopOpacity="0.44" />
+          <stop offset="55%" stopColor="#c64cb0" stopOpacity="0.18" />
+          <stop offset="100%" stopColor="#e84aa8" stopOpacity="0" />
         </radialGradient>
         <radialGradient id="coupleHeartGlow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#ff47a3" stopOpacity="0.95" />
-          <stop offset="55%" stopColor="#ff8fd0" stopOpacity="0.4" />
-          <stop offset="100%" stopColor="#ff3d9a" stopOpacity="0" />
+          <stop offset="0%" stopColor="#e84aa8" stopOpacity="0.95" />
+          <stop offset="55%" stopColor="#f79ed4" stopOpacity="0.38" />
+          <stop offset="100%" stopColor="#e84aa8" stopOpacity="0" />
         </radialGradient>
         <linearGradient id="moonBody" x1="0.1" y1="0" x2="0.88" y2="1">
           <stop offset="0%" stopColor="#fff6fb" />
           <stop offset="28%" stopColor="#ffd1ec" />
-          <stop offset="64%" stopColor="#ff8dce" />
-          <stop offset="100%" stopColor="#f257b3" />
+          <stop offset="64%" stopColor="#f38dca" />
+          <stop offset="100%" stopColor="#e84aa8" />
         </linearGradient>
         <linearGradient id="moonInnerRim" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stopColor="#ffffff" stopOpacity="0.95" />
@@ -94,26 +94,26 @@ function HeroScene() {
         </linearGradient>
         <linearGradient id="coupleHeartFill" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="#ffc2e4" />
-          <stop offset="55%" stopColor="#ff4aa8" />
-          <stop offset="100%" stopColor="#d9217d" />
+          <stop offset="55%" stopColor="#e84aa8" />
+          <stop offset="100%" stopColor="#c62c88" />
         </linearGradient>
         <linearGradient id="coupleSilhouette" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#210b3d" />
-          <stop offset="55%" stopColor="#17072e" />
-          <stop offset="100%" stopColor="#100420" />
+          <stop offset="0%" stopColor="#1b0a2c" />
+          <stop offset="55%" stopColor="#12071f" />
+          <stop offset="100%" stopColor="#0b0512" />
         </linearGradient>
         <linearGradient id="coupleRimStroke" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#ffb8e4" stopOpacity="0.72" />
-          <stop offset="60%" stopColor="#ff86ce" stopOpacity="0.42" />
-          <stop offset="100%" stopColor="#d14cb8" stopOpacity="0.14" />
+          <stop offset="0%" stopColor="#f7b3de" stopOpacity="0.72" />
+          <stop offset="60%" stopColor="#e84aa8" stopOpacity="0.4" />
+          <stop offset="100%" stopColor="#c68adb" stopOpacity="0.14" />
         </linearGradient>
         <linearGradient id="hillFar" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#2a1452" />
-          <stop offset="100%" stopColor="#150a29" />
+          <stop offset="0%" stopColor="#1d0d2c" />
+          <stop offset="100%" stopColor="#100817" />
         </linearGradient>
         <linearGradient id="hillNear" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#1b0d38" />
-          <stop offset="100%" stopColor="#0b0517" />
+          <stop offset="0%" stopColor="#140920" />
+          <stop offset="100%" stopColor="#0b0612" />
         </linearGradient>
         <linearGradient id="heartBlushPink" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="#ffe4f6" />
@@ -403,7 +403,6 @@ function HeroScene() {
                     href="#glowHeartShape"
                     transform={`scale(${h.scale})`}
                     fill={fillId}
-                    filter="url(#heartNeonGlow)"
                     stroke={h.palette === "lavender" ? "#f4ebff" : "#ffe6f5"}
                     strokeWidth="0.9"
                     strokeOpacity="0.68"
@@ -590,9 +589,15 @@ export default function Home() {
             <div className="relative h-[44svh] sm:h-[52svh] min-h-[300px] sm:min-h-[380px] max-h-[560px] overflow-hidden">
               <HeroScene />
               <div className="absolute inset-0 bg-gradient-to-t from-midnight via-transparent to-midnight/30" />
-              {/* heartbeat glow centered over the luminous crescent moon */}
+              {/* heartbeat glow centered over the luminous crescent moon (zero-blur radial aura) */}
               <div className="absolute left-1/2 top-[51%] -translate-x-1/2 -translate-y-1/2 pointer-events-none">
-                <span className="block w-52 h-52 rounded-full bg-rosegold/30 blur-3xl animate-heartbeat" />
+                <span
+                  className="block w-64 h-64 rounded-full animate-heartbeat"
+                  style={{
+                    background:
+                      "radial-gradient(circle, rgba(255,61,154,0.34) 0%, rgba(255,61,154,0.12) 45%, transparent 72%)",
+                  }}
+                />
               </div>
               {/* glowing heart trail orbiting the crescent moon */}
               <div className="absolute left-1/2 top-[51%] -translate-x-1/2 -translate-y-1/2 pointer-events-none">

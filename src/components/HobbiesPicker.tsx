@@ -379,10 +379,21 @@ export function HobbiesPicker({ value, onSave, defaultOpen = false }: HobbiesPic
                 )}
 
                 {/* Search bar (Step D) */}
-                <div className="relative">
+                <div className="relative flex items-center">
+                  <svg
+                    aria-hidden
+                    className="pointer-events-none absolute left-4 h-4 w-4 text-champagne/90"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m20 20-3.5-3.5" strokeLinecap="round" />
+                  </svg>
                   <input
-                    type="text"
-                    className={inputCls}
+                    type="search"
+                    className="search-neon w-full rounded-full pl-10 pr-16 py-2.5 min-h-[44px] text-base touch-manipulation"
                     value={query}
                     onChange={(e) => {
                       setQuery(e.target.value);

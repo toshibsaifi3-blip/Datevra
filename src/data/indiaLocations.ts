@@ -208,50 +208,7 @@ export function getLocationsByStateCode(stateCode: string): readonly IndiaLocati
  * Curated list of India's top metro & state-capital cities for instant quick-picks
  * (all backed by verified records in the LGD dataset).
  */
-export const POPULAR_INDIA_CITIES: readonly string[] = [
-  "Delhi",
-  "New Delhi",
-  "Mumbai",
-  "Bengaluru",
-  "Hyderabad",
-  "Chennai",
-  "Kolkata",
-  "Pune",
-  "Jaipur",
-  "Ahmedabad",
-  "Gurugram",
-  "Noida",
-  "Chandigarh",
-  "Kochi",
-  "Lucknow",
-  "Indore",
-  "Surat",
-  "Nagpur",
-  "Bhopal",
-  "Patna",
-  "Bhubaneswar",
-  "Guwahati",
-  "Thiruvananthapuram",
-  "Coimbatore",
-  "Visakhapatnam",
-  "Vadodara",
-  "Dehradun",
-  "Shimla",
-  "Panaji",
-  "Srinagar",
-  "Ranchi",
-  "Raipur",
-  "Amritsar",
-  "Udaipur",
-  "Varanasi",
-  "Prayagraj",
-  "Puducherry",
-  "Shillong",
-  "Gangtok",
-  "Leh",
-  "Sri Vijaya Puram",
-  "Kavaratti",
-] as const;
+export { POPULAR_INDIA_CITIES } from "./popularIndiaCities";
 
 export interface SearchIndiaLocationsOptions {
   stateCode?: string;

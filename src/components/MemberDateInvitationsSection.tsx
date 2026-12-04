@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowRight, ScanLine, Search, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useAsync, useBackend } from "../lib/data";
 import { Badge, HeartDivider, Modal, Skeleton, inputCls, useToast } from "./ui";
@@ -567,18 +568,17 @@ export function MemberDateInvitationsSection({
 
   return (
     <section className="mb-10 space-y-6">
-      {/* Prominent full-width rounded search input */}
+      {/* Prominent full-width rounded neon-glow search input */}
       <div className="relative">
         <label htmlFor="date-invite-member-search" className="sr-only">
           Search Datevra members by name or member code
         </label>
         <div className="relative flex items-center">
-          <span
-            aria-hidden
-            className="pointer-events-none absolute left-4 sm:left-5 text-mist text-base leading-none"
-          >
-            ⌕
-          </span>
+          <Search
+            aria-hidden="true"
+            size={18}
+            className="pointer-events-none absolute left-4 sm:left-5 text-champagne/90"
+          />
           <input
             id="date-invite-member-search"
             type="search"
@@ -586,16 +586,16 @@ export function MemberDateInvitationsSection({
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Search by name or member code..."
             autoComplete="off"
-            className="input-lux w-full rounded-full text-sm sm:text-[0.95rem] pl-11 sm:pl-12 pr-11 min-h-[52px]"
+            className="search-neon w-full rounded-full text-sm sm:text-[0.95rem] pl-11 sm:pl-12 pr-11 min-h-[54px] py-3"
           />
           {searchInput && (
             <button
               type="button"
               onClick={() => setSearchInput("")}
               aria-label="Clear search"
-              className="absolute right-2.5 h-9 w-9 rounded-full text-mist hover:text-ivory hover:bg-white/10 flex items-center justify-center text-xs transition-colors"
+              className="absolute right-2.5 h-9 w-9 rounded-full text-mist hover:text-ivory hover:bg-white/10 flex items-center justify-center transition-colors"
             >
-              ✕
+              <X size={16} />
             </button>
           )}
         </div>
@@ -671,22 +671,35 @@ export function MemberDateInvitationsSection({
         )}
       </div>
 
+      {/* Illuminated horizontal line divider with centered glowing outlined heart directly beneath search */}
+      <HeartDivider className="my-6" />
+
       {/* Compact Invite by Member Code card */}
       <div className="glass glow-border rounded-[1.75rem] p-5 sm:p-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="font-display text-2xl text-ivory leading-snug">
-            Invite by Member Code
-          </h2>
-          {myPublicCode && (
-            <span className="text-xs text-mist/85">
-              Your code:{" "}
-              <span className="font-mono text-champagne font-medium">{myPublicCode}</span>
-            </span>
-          )}
+        <div className="flex items-start gap-3.5 sm:gap-4">
+          <span
+            aria-hidden="true"
+            className="h-11 w-11 sm:h-12 sm:w-12 rounded-2xl bg-gradient-to-br from-[#28112f] to-[#160b20] border border-rosegold/45 shadow-[0_0_18px_-5px_rgba(232,74,168,0.48)] flex items-center justify-center text-rosegold shrink-0"
+          >
+            <ScanLine size={20} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <h2 className="font-display text-2xl text-ivory leading-snug">
+                Invite by Member Code
+              </h2>
+              {myPublicCode && (
+                <span className="text-xs text-mist/85 whitespace-nowrap">
+                  Your code:{" "}
+                  <span className="font-mono text-champagne font-medium">{myPublicCode}</span>
+                </span>
+              )}
+            </div>
+            <p className="text-sm text-mist mt-1 leading-relaxed">
+              Have a member code? Enter it below to send a date invitation instantly.
+            </p>
+          </div>
         </div>
-        <p className="text-sm text-mist mt-1.5 leading-relaxed">
-          Have a member code? Enter it below to send a direct invitation.
-        </p>
 
         <form onSubmit={handleInviteByCode} className="mt-4 flex items-center gap-2.5">
           <label htmlFor="date-invite-member-code" className="sr-only">
@@ -699,20 +712,18 @@ export function MemberDateInvitationsSection({
             onChange={(e) => setMemberCodeInput(e.target.value)}
             placeholder={myPublicCode || "DVR-XXXXXX"}
             autoComplete="off"
-            className="input-lux flex-1 min-w-0 rounded-full px-4 min-h-[46px] text-sm font-mono uppercase tracking-[0.06em]"
+            className="input-lux flex-1 min-w-0 rounded-full px-4 min-h-[48px] text-sm font-mono uppercase tracking-[0.06em]"
           />
           <button
             type="submit"
             disabled={lookingUpCode}
-            className="btn-gold rounded-full px-6 min-h-[46px] text-sm font-medium shrink-0 disabled:opacity-60"
+            className="btn-gold inline-flex items-center justify-center gap-1.5 rounded-full px-5 sm:px-6 min-h-[48px] text-sm font-medium shrink-0 whitespace-nowrap disabled:opacity-60"
           >
-            {lookingUpCode ? "Finding…" : "Invite"}
+            <span>{lookingUpCode ? "Finding…" : "Invite"}</span>
+            {!lookingUpCode && <ArrowRight size={15} aria-hidden="true" />}
           </button>
         </form>
       </div>
-
-      {/* Heart divider beneath the card */}
-      <HeartDivider className="my-7" />
 
       {loadError && (
         <p className="text-xs text-rosegold">
@@ -835,13 +846,20 @@ export function MemberDateInvitationsSection({
 
             {!selectedCafe ? (
               <div className="space-y-3">
-                <input
-                  type="search"
-                  value={cafeSearch}
-                  onChange={(e) => setCafeSearch(e.target.value)}
-                  placeholder="Filter cafés by name or city…"
-                  className={inputCls}
-                />
+                <div className="relative flex items-center">
+                  <Search
+                    aria-hidden="true"
+                    size={16}
+                    className="pointer-events-none absolute left-4 text-champagne/85"
+                  />
+                  <input
+                    type="search"
+                    value={cafeSearch}
+                    onChange={(e) => setCafeSearch(e.target.value)}
+                    placeholder="Filter cafés by name or city…"
+                    className="search-neon w-full rounded-full pl-10 pr-4 py-2.5 min-h-[46px] text-sm"
+                  />
+                </div>
                 {loadingCafes ? (
                   <div className="space-y-2.5">
                     <Skeleton className="h-20" />

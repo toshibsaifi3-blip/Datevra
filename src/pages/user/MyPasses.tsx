@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { ComplimentaryPass } from "../../lib/types";
 import { useAsync, useBackend } from "../../lib/data";
@@ -12,7 +12,8 @@ import {
   inputCls,
   useToast,
 } from "../../components/ui";
-import PassCelebrationOverlay from "../../components/PassCelebrationOverlay";
+
+const PassCelebrationOverlay = lazy(() => import("../../components/PassCelebrationOverlay"));
 import {
   createPassEventDedupeGuard,
   isConfirmedComplimentaryPassRedemption,
@@ -177,11 +178,15 @@ export default function MyPasses() {
         </>
       )}
 
-      <PassCelebrationOverlay
-        celebration={celebration}
-        onContinue={dismissCelebration}
-        onSkip={dismissCelebration}
-      />
+      {celebration && (
+        <Suspense fallback={null}>
+          <PassCelebrationOverlay
+            celebration={celebration}
+            onContinue={dismissCelebration}
+            onSkip={dismissCelebration}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

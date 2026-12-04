@@ -55,14 +55,19 @@ export default function MembershipCelebrationOverlay({
         >
           {/* Backdrop */}
           <div
-            className="absolute inset-0 bg-midnight/90 backdrop-blur-2xl"
+            className="absolute inset-0 bg-midnight/92 md:backdrop-blur-md"
             aria-hidden
           />
 
-          {/* Ambient Datevra Champagne / Rosegold / Burgundy Glow */}
-          <div className="absolute -top-28 left-1/2 -translate-x-1/2 h-96 w-96 rounded-full bg-champagne/25 blur-[130px] pointer-events-none" />
-          <div className="absolute bottom-0 left-1/4 h-80 w-80 rounded-full bg-burgundy/55 blur-[120px] pointer-events-none" />
-          <div className="absolute top-1/3 right-[10%] h-64 w-64 rounded-full bg-rosegold/25 blur-[110px] pointer-events-none" />
+          {/* Ambient Datevra Champagne / Rosegold / Burgundy Glow (zero-blur radial gradient) */}
+          <div
+            aria-hidden
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background:
+                "radial-gradient(460px 360px at 50% 4%, rgba(197,164,255,0.22), transparent 70%), radial-gradient(420px 340px at 26% 96%, rgba(119,56,184,0.36), transparent 72%), radial-gradient(340px 280px at 86% 36%, rgba(255,61,154,0.2), transparent 70%)",
+            }}
+          />
 
           {/* Subtle champagne twinkles (disabled when prefers-reduced-motion) */}
           {!reducedMotion &&

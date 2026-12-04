@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { Calendar, Clock, MapPin, User } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useAsync, useBackend } from "../../lib/data";
 import { Badge, Reveal, Skeleton, useToast } from "../../components/ui";
@@ -53,53 +54,103 @@ function fmtResponse(r: boolean | null): string {
   return "pending";
 }
 
+function fmtStatusLabel(status: string): string {
+  if (!status) return "";
+  return status.charAt(0).toUpperCase() + status.slice(1);
+}
+
+function fmtPaymentStatusLabel(status: DateBooking["paymentStatus"]): string {
+  if (status === "not_required") return "No payment required";
+  return fmtStatusLabel(status);
+}
+
 function BookingCard({ booking, exp, partner }: BookingRow) {
   return (
-    <div className="glass rounded-3xl p-4 sm:p-6 card-hover">
-      <div className="flex flex-wrap items-start gap-4">
-        <span className="h-12 w-12 rounded-2xl bg-gradient-to-br from-burgundy to-burgundy-deep border border-rosegold/30 flex items-center justify-center text-xl text-champagne shrink-0">
-          ◈
-        </span>
-        <div className="flex-1 min-w-0 sm:min-w-[200px]">
-          <p className="font-display text-xl text-ivory">{exp?.title ?? "Curated date"}</p>
-          <p className="text-sm text-mist mt-1">
-            {booking.venue}
+    <article className="glass rounded-3xl p-4 sm:p-6 card-hover overflow-hidden">
+      {/* Top header: icon + title never squeezed by status badges on mobile */}
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+        <div className="flex items-start gap-3.5 min-w-0 flex-1">
+          <span
+            aria-hidden="true"
+            className="h-11 w-11 sm:h-12 sm:w-12 rounded-2xl bg-gradient-to-br from-[#28112f] to-[#160b20] border border-rosegold/40 shadow-[0_0_18px_-6px_rgba(232,74,168,0.45)] flex items-center justify-center text-lg sm:text-xl text-champagne shrink-0"
+          >
+            ◈
+          </span>
+          <div className="min-w-0 flex-1 pt-0.5">
+            <h3 className="font-display text-xl sm:text-[1.35rem] leading-snug text-ivory break-words">
+              {exp?.title ?? "Curated date"}
+            </h3>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center sm:justify-end gap-2 shrink-0">
+          <Badge
+            tone={
+              booking.status === "upcoming"
+                ? "gold"
+                : booking.status === "completed"
+                  ? "green"
+                  : "muted"
+            }
+          >
+            {fmtStatusLabel(booking.status)}
+          </Badge>
+          <Badge tone={PAY_TONE[booking.paymentStatus]}>
+            {fmtPaymentStatusLabel(booking.paymentStatus)}
+          </Badge>
+        </div>
+      </div>
+
+      {/* Full-width booking details: venue, date, time, partner */}
+      <div className="mt-4 pt-3.5 border-t border-white/10 space-y-2.5 min-w-0">
+        {booking.venue && (
+          <p className="flex items-start gap-2 text-sm text-ivory/90 font-medium leading-snug min-w-0">
+            <MapPin size={15} aria-hidden="true" className="text-rosegold/85 shrink-0 mt-0.5" />
+            <span className="min-w-0 break-words">{booking.venue}</span>
           </p>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-sm text-ivory-dim">
-            <span>📅 {booking.date}</span>
-            <span>🕰 {booking.time}</span>
-            {partner ? (
-              <span>with {partner.firstName}</span>
-            ) : (
-              <span>
-                {booking.guestCount && booking.guestCount > 1
+        )}
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-mist min-w-0">
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <Calendar size={14} aria-hidden="true" className="text-champagne/85 shrink-0" />
+            <span>{booking.date}</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <Clock size={14} aria-hidden="true" className="text-champagne/85 shrink-0" />
+            <span>{booking.time}</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 min-w-0 break-words">
+            <User size={14} aria-hidden="true" className="text-rosegold/85 shrink-0" />
+            <span className="min-w-0 break-words">
+              {partner
+                ? `with ${partner.firstName}`
+                : booking.guestCount && booking.guestCount > 1
                   ? `Direct reservation · ${booking.guestCount} guests`
                   : "Solo / Direct reservation"}
-              </span>
-            )}
-          </div>
-          {booking.note && (
-            <p className="text-xs text-ivory-dim/80 italic mt-2 break-words">“{booking.note}”</p>
-          )}
-          <div className="flex flex-wrap items-center gap-3 mt-2">
+            </span>
+          </span>
+        </div>
+
+        {booking.note && (
+          <p className="text-xs text-ivory-dim/85 italic pt-0.5 break-words">“{booking.note}”</p>
+        )}
+
+        {(booking.amount > 0 || booking.confirmationEmailSentAt) && (
+          <div className="flex flex-wrap items-center gap-3 pt-1">
             {booking.amount > 0 && (
-              <p className="text-sm text-champagne font-medium">{inr(booking.amount)}</p>
+              <p className="text-sm text-champagne font-medium tabular-nums">
+                {inr(booking.amount)}
+              </p>
             )}
             {booking.confirmationEmailSentAt && (
-              <span className="text-[0.7rem] text-emerald-300/90">
+              <span className="text-[0.72rem] text-emerald-300/90">
                 ✓ Confirmation email sent
               </span>
             )}
           </div>
-        </div>
-        <div className="flex flex-row sm:flex-col items-center sm:items-end gap-2">
-          <Badge tone={booking.status === "upcoming" ? "gold" : booking.status === "completed" ? "green" : "muted"}>
-            {booking.status}
-          </Badge>
-          <Badge tone={PAY_TONE[booking.paymentStatus]}>{booking.paymentStatus === "not_required" ? "No payment required" : booking.paymentStatus}</Badge>
-        </div>
+        )}
       </div>
-    </div>
+    </article>
   );
 }
 
@@ -269,12 +320,12 @@ export default function Bookings() {
   return (
     <div className="max-w-4xl mx-auto px-0 sm:px-4 py-4 sm:py-8">
       <Reveal>
-        <p className="text-[0.72rem] uppercase tracking-[0.28em] text-rosegold">DATE &amp; INVITATIONS</p>
+        <p className="text-[0.72rem] uppercase tracking-[0.28em] text-rosegold">DATES &amp; INVITATIONS</p>
         <h1 className="font-display text-3xl sm:text-4xl text-ivory mt-2 leading-tight">
           Find &amp; Invite Members
         </h1>
         <p className="text-sm text-mist mt-2.5 mb-7 leading-relaxed max-w-xl">
-          Search for a Datevra member by name or their member code to send a personal date invitation.
+          Search for a Datevra member or use their member code to send a personal date invitation.
         </p>
       </Reveal>
 

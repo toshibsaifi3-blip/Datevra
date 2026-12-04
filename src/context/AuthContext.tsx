@@ -163,20 +163,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const c = getSupabase();
     if (!c) return;
     const uid = session.userId;
+    let debounceTimer: number | null = null;
+    const scheduleRefresh = () => {
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
+        void refresh();
+      }, 150);
+    };
     const ch = c
       .channel(`dv-auth-sync-${uid}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "profiles", filter: `id=eq.${uid}` },
-        () => void refresh(),
+        scheduleRefresh,
       )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "subscriptions", filter: `user_id=eq.${uid}` },
-        () => void refresh(),
+        scheduleRefresh,
       )
       .subscribe();
     return () => {
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
       void c.removeChannel(ch);
     };
   }, [session?.userId, refresh]);

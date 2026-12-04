@@ -10,7 +10,9 @@ import {
 } from "lucide-react";
 import {
   PASS_CELEBRATION_COPY,
+  PASS_CELEBRATION_POSTER_SRC,
   PASS_CELEBRATION_VIDEO_SRC,
+  PASS_CELEBRATION_VIDEO_WEBM_SRC,
   type PassCelebrationPayload,
 } from "../lib/passCelebration";
 
@@ -18,6 +20,13 @@ export interface PassCelebrationOverlayProps {
   celebration: PassCelebrationPayload | null;
   onContinue: (payload: PassCelebrationPayload) => void;
   onSkip: (payload: PassCelebrationPayload) => void;
+}
+
+function prefersMutedAutoplay(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia("(pointer: coarse)").matches;
 }
 
 export default function PassCelebrationOverlay({
@@ -29,14 +38,14 @@ export default function PassCelebrationOverlay({
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const primaryBtnRef = useRef<HTMLButtonElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const backdropVideoRef = useRef<HTMLVideoElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
   const [isLoading, setIsLoading] = useState(true);
+  const [showBufferHint, setShowBufferHint] = useState(false);
   const [hasError, setHasError] = useState(false);
   const [needsPlayPrompt, setNeedsPlayPrompt] = useState(false);
   const [isEnded, setIsEnded] = useState(false);
-  const [isMuted, setIsMuted] = useState(false);
+  const [isMuted, setIsMuted] = useState(() => prefersMutedAutoplay());
 
   const activeEventId = celebration?.eventId ?? null;
   const activeEventType = celebration?.eventType ?? null;
@@ -48,11 +57,35 @@ export default function PassCelebrationOverlay({
     if (!activeEventId || !activeEventType) return;
     autoDismissedRef.current = false;
     setIsLoading(true);
+    setShowBufferHint(false);
     setHasError(false);
     setIsEnded(false);
     setNeedsPlayPrompt(reducedMotion && activeEventType !== "purchase");
-    setIsMuted(false);
+    setIsMuted(prefersMutedAutoplay());
   }, [activeEventId, activeEventType, reducedMotion]);
+
+  // Only reveal a subtle non-blocking buffering indicator if first frame takes >350ms,
+  // and gracefully fall back if the network stalls beyond 4.8s.
+  useEffect(() => {
+    if (!celebration || !isLoading || hasError || reducedMotion) return;
+    const hintTimer = window.setTimeout(() => {
+      setShowBufferHint(true);
+    }, 350);
+    const stallTimer = window.setTimeout(() => {
+      const video = videoRef.current;
+      if (video && video.readyState >= 2) {
+        setIsLoading(false);
+        return;
+      }
+      setIsLoading(false);
+      setHasError(true);
+      setNeedsPlayPrompt(false);
+    }, 4800);
+    return () => {
+      window.clearTimeout(hintTimer);
+      window.clearTimeout(stallTimer);
+    };
+  }, [celebration, isLoading, hasError, reducedMotion]);
 
   const finishPurchaseAuto = useCallback(
     (payload: PassCelebrationPayload) => {
@@ -147,7 +180,7 @@ export default function PassCelebrationOverlay({
     };
   }, [celebration, isPurchase, onSkip]);
 
-  // Autoplay with graceful browser policy & prefers-reduced-motion fallback
+  // Autoplay with single video instance, fast muted-first mobile policy, and clean decoder release
   useEffect(() => {
     if (!celebration) return;
     const video = videoRef.current;
@@ -155,6 +188,7 @@ export default function PassCelebrationOverlay({
 
     if (reducedMotion) {
       video.pause();
+      setIsLoading(false);
       if (!isPurchase) {
         setNeedsPlayPrompt(true);
       }
@@ -162,21 +196,22 @@ export default function PassCelebrationOverlay({
     }
 
     let cancelled = false;
+    let started = false;
 
     const startPlayback = async () => {
+      if (cancelled || started) return;
+      started = true;
+      // The approved source clip is 7.93s; speed purchase playback to ~5.7s
+      // while preserving the full clip and keeping redemption at normal speed.
+      video.playbackRate = isPurchase ? 1.4 : 1;
+
+      const startMuted = prefersMutedAutoplay();
       try {
-        // The approved source clip is 7.93s; speed purchase playback to ~5.7s
-        // while preserving the full clip and keeping redemption at normal speed.
-        video.playbackRate = isPurchase ? 1.4 : 1;
-        if (backdropVideoRef.current) {
-          backdropVideoRef.current.playbackRate = video.playbackRate;
-        }
-        video.muted = false;
-        setIsMuted(false);
+        video.muted = startMuted;
+        setIsMuted(startMuted);
         await video.play();
         if (!cancelled) {
           setNeedsPlayPrompt(false);
-          backdropVideoRef.current?.play().catch(() => undefined);
         }
       } catch {
         // Browser blocked unmuted autoplay: retry muted with accessible unmute toggle
@@ -186,23 +221,42 @@ export default function PassCelebrationOverlay({
           await video.play();
           if (!cancelled) {
             setNeedsPlayPrompt(false);
-            backdropVideoRef.current?.play().catch(() => undefined);
           }
         } catch {
           // Strict autoplay block: display explicit accessible Play control
           if (!cancelled) {
+            started = false;
             setNeedsPlayPrompt(true);
           }
         }
       }
     };
 
-    void startPlayback();
+    if (video.readyState >= 2) {
+      setIsLoading(false);
+      void startPlayback();
+    } else {
+      const onReady = () => {
+        if (!cancelled) {
+          setIsLoading(false);
+          void startPlayback();
+        }
+      };
+      video.addEventListener("canplay", onReady, { once: true });
+      video.addEventListener("loadeddata", onReady, { once: true });
+      // Also kick off play immediately so browsers with buffered cache start without waiting
+      void startPlayback();
+      return () => {
+        cancelled = true;
+        video.removeEventListener("canplay", onReady);
+        video.removeEventListener("loadeddata", onReady);
+        video.pause();
+      };
+    }
 
     return () => {
       cancelled = true;
       video.pause();
-      backdropVideoRef.current?.pause();
     };
   }, [celebration, isPurchase, reducedMotion]);
 
@@ -213,26 +267,18 @@ export default function PassCelebrationOverlay({
     if (isPurchase && (video.ended || isEnded)) return;
     setIsEnded(false);
     video.playbackRate = isPurchase ? 1.4 : 1;
-    if (backdropVideoRef.current) {
-      backdropVideoRef.current.playbackRate = video.playbackRate;
-    }
     if (video.ended) {
       video.currentTime = 0;
-      if (backdropVideoRef.current) {
-        backdropVideoRef.current.currentTime = 0;
-      }
     }
     try {
       await video.play();
       setNeedsPlayPrompt(false);
-      backdropVideoRef.current?.play().catch(() => undefined);
     } catch {
       try {
         video.muted = true;
         setIsMuted(true);
         await video.play();
         setNeedsPlayPrompt(false);
-        backdropVideoRef.current?.play().catch(() => undefined);
       } catch {
         setNeedsPlayPrompt(true);
       }
@@ -249,18 +295,19 @@ export default function PassCelebrationOverlay({
 
   const handleCanPlay = useCallback(() => {
     setIsLoading(false);
+    setShowBufferHint(false);
     setHasError(false);
   }, []);
 
   const handleVideoError = useCallback(() => {
     setIsLoading(false);
+    setShowBufferHint(false);
     setHasError(true);
     setNeedsPlayPrompt(false);
   }, []);
 
   const handleVideoEnded = useCallback(() => {
     setIsEnded(true);
-    backdropVideoRef.current?.pause();
     if (celebration && celebration.eventType === "purchase") {
       finishPurchaseAuto(celebration);
     }
@@ -281,64 +328,57 @@ export default function PassCelebrationOverlay({
           data-testid="pass-celebration-overlay"
           data-event-type={celebration.eventType}
           data-event-id={celebration.eventId}
-          className="fixed inset-0 z-[97] flex items-center justify-center overflow-hidden bg-midnight/95 backdrop-blur-2xl pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] px-3 sm:px-6"
+          className="fixed inset-0 z-[97] flex items-center justify-center overflow-hidden bg-midnight/95 md:backdrop-blur-md pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] px-3 sm:px-6"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{
             opacity: 0,
-            transition: { duration: reducedMotion ? 0.12 : 0.28 },
+            transition: { duration: reducedMotion ? 0.12 : 0.24 },
           }}
         >
-          {/* Ambient blurred backdrop extension for laptop/desktop */}
+          {/* Lightweight poster-based ambient backdrop on laptop/desktop (single video decoder only) */}
           {!hasError && (
             <div
               aria-hidden="true"
               className="hidden md:block absolute inset-0 overflow-hidden pointer-events-none"
             >
-              <video
-                ref={backdropVideoRef}
-                src={PASS_CELEBRATION_VIDEO_SRC}
-                muted
-                playsInline
-                preload="metadata"
-                tabIndex={-1}
+              <img
+                src={PASS_CELEBRATION_POSTER_SRC}
+                alt=""
                 aria-hidden="true"
+                decoding="async"
                 className="w-full h-full object-cover scale-110 blur-3xl opacity-30 saturate-125"
               />
               <div className="absolute inset-0 bg-gradient-to-b from-midnight/75 via-burgundy-deep/45 to-midnight/90" />
             </div>
           )}
 
-          {/* Ambient Datevra champagne / rose-gold / burgundy radial glows */}
+          {/* Zero-blur radial ambient glows matching Datevra palette */}
           <div
             aria-hidden="true"
-            className="absolute -top-24 left-1/2 -translate-x-1/2 h-96 w-96 rounded-full bg-champagne/20 blur-[130px] pointer-events-none"
-          />
-          <div
-            aria-hidden="true"
-            className="absolute bottom-0 left-1/4 h-80 w-80 rounded-full bg-burgundy/50 blur-[120px] pointer-events-none"
-          />
-          <div
-            aria-hidden="true"
-            className="absolute top-1/3 right-[12%] h-64 w-64 rounded-full bg-rosegold/20 blur-[110px] pointer-events-none"
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background:
+                "radial-gradient(460px 360px at 50% 4%, rgba(197,164,255,0.2), transparent 70%), radial-gradient(420px 340px at 26% 96%, rgba(119,56,184,0.34), transparent 72%), radial-gradient(340px 280px at 84% 36%, rgba(255,61,154,0.16), transparent 70%)",
+            }}
           />
 
           {/* Centered vertical 9:16 cinema frame on desktop & natural vertical fit on mobile */}
           <motion.div
             className="relative z-10 flex flex-col w-full max-w-[440px] max-h-[calc(100dvh-1.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] md:max-h-[90vh] rounded-[2rem] glass-strong glow-border overflow-hidden shadow-[0_28px_90px_rgba(0,0,0,0.65)]"
             initial={
-              reducedMotion ? { opacity: 0 } : { scale: 0.94, y: 18, opacity: 0 }
+              reducedMotion ? { opacity: 0 } : { scale: 0.96, y: 14, opacity: 0 }
             }
             animate={
               reducedMotion ? { opacity: 1 } : { scale: 1, y: 0, opacity: 1 }
             }
             exit={
-              reducedMotion ? { opacity: 0 } : { scale: 0.96, y: 12, opacity: 0 }
+              reducedMotion ? { opacity: 0 } : { scale: 0.97, y: 10, opacity: 0 }
             }
             transition={
               reducedMotion
-                ? { duration: 0.15 }
-                : { type: "spring", damping: 24, stiffness: 230 }
+                ? { duration: 0.14 }
+                : { duration: 0.24, ease: [0.22, 1, 0.36, 1] }
             }
           >
             {/* Top floating utility bar: audio toggle only for purchase; audio + skip for redemption */}
@@ -348,7 +388,7 @@ export default function PassCelebrationOverlay({
                   type="button"
                   onClick={handleToggleMute}
                   aria-label={isMuted ? "Unmute celebration video" : "Mute celebration video"}
-                  className="pointer-events-auto h-10 w-10 rounded-full bg-midnight/70 hover:bg-midnight/90 border border-champagne/30 text-ivory flex items-center justify-center backdrop-blur-md transition-colors"
+                  className="pointer-events-auto h-10 w-10 rounded-full bg-midnight/75 hover:bg-midnight/90 border border-champagne/30 text-ivory flex items-center justify-center transition-colors"
                 >
                   {isMuted ? (
                     <VolumeX className="w-4 h-4 text-champagne" />
@@ -365,7 +405,7 @@ export default function PassCelebrationOverlay({
                   type="button"
                   onClick={() => onSkip(celebration)}
                   aria-label="Skip celebration"
-                  className="pointer-events-auto h-10 w-10 rounded-full bg-midnight/70 hover:bg-midnight/90 border border-white/20 text-ivory-dim hover:text-ivory flex items-center justify-center backdrop-blur-md transition-colors"
+                  className="pointer-events-auto h-10 w-10 rounded-full bg-midnight/75 hover:bg-midnight/90 border border-white/20 text-ivory-dim hover:text-ivory flex items-center justify-center transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -378,30 +418,34 @@ export default function PassCelebrationOverlay({
                 <div className="relative w-full h-full max-h-[58dvh] md:max-h-[60vh] aspect-[9/16] mx-auto flex items-center justify-center">
                   <video
                     ref={videoRef}
-                    src={PASS_CELEBRATION_VIDEO_SRC}
+                    poster={PASS_CELEBRATION_POSTER_SRC}
                     playsInline
                     autoPlay
                     preload="auto"
                     muted={isMuted}
                     onLoadedData={handleCanPlay}
                     onCanPlay={handleCanPlay}
+                    onPlaying={handleCanPlay}
                     onError={handleVideoError}
                     onEnded={handleVideoEnded}
                     aria-label={copy.videoAriaLabel}
                     data-testid="pass-celebration-video"
                     className="w-full h-full object-contain select-none"
-                  />
+                  >
+                    <source src={PASS_CELEBRATION_VIDEO_WEBM_SRC} type="video/webm" />
+                    <source src={PASS_CELEBRATION_VIDEO_SRC} type="video/mp4" />
+                  </video>
 
-                  {/* Loading indicator */}
-                  {isLoading && (
+                  {/* Non-blocking subtle buffering indicator (poster frame stays immediately visible) */}
+                  {isLoading && showBufferHint && (
                     <div
                       aria-live="polite"
-                      className="absolute inset-0 flex flex-col items-center justify-center bg-midnight/80 backdrop-blur-sm gap-3 px-6 text-center"
+                      className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-2 rounded-full bg-midnight/80 border border-champagne/30 px-3.5 py-1.5"
                     >
-                      <div className="h-10 w-10 rounded-full border-2 border-champagne/30 border-t-champagne animate-spin" />
-                      <p className="text-xs uppercase tracking-[0.24em] text-champagne">
+                      <span className="h-3.5 w-3.5 rounded-full border-2 border-champagne/30 border-t-champagne animate-spin" />
+                      <span className="text-[0.65rem] uppercase tracking-[0.18em] text-champagne whitespace-nowrap">
                         {copy.loadingLabel}
-                      </p>
+                      </span>
                     </div>
                   )}
 
@@ -428,7 +472,7 @@ export default function PassCelebrationOverlay({
                       type="button"
                       onClick={() => void handleManualPlay()}
                       aria-label="Replay celebration video"
-                      className="absolute bottom-3 right-3 h-10 px-3.5 rounded-full bg-midnight/75 hover:bg-midnight/90 border border-champagne/35 text-xs text-champagne flex items-center gap-1.5 backdrop-blur-md transition-colors"
+                      className="absolute bottom-3 right-3 h-10 px-3.5 rounded-full bg-midnight/80 hover:bg-midnight/95 border border-champagne/35 text-xs text-champagne flex items-center gap-1.5 transition-colors"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       Replay

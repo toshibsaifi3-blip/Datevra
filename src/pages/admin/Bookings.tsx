@@ -229,13 +229,26 @@ export default function Bookings() {
             ) : null}
 
             <div className="glass rounded-2xl p-4 flex flex-wrap items-center gap-3">
-              <input
-                type="search"
-                value={resSearch}
-                onChange={(e) => setResSearch(e.target.value)}
-                placeholder="Search by member or café…"
-                className={`${inputCls} w-full sm:w-64`}
-              />
+              <div className="relative flex items-center w-full sm:w-72">
+                <svg
+                  aria-hidden
+                  className="pointer-events-none absolute left-4 h-4 w-4 text-champagne/90"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m20 20-3.5-3.5" strokeLinecap="round" />
+                </svg>
+                <input
+                  type="search"
+                  value={resSearch}
+                  onChange={(e) => setResSearch(e.target.value)}
+                  placeholder="Search by member or café…"
+                  className="search-neon w-full rounded-full pl-10 pr-4 py-2.5 min-h-[44px] text-sm"
+                />
+              </div>
               <select
                 value={resStatusFilter}
                 onChange={(e) => setResStatusFilter(e.target.value)}

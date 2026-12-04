@@ -53,7 +53,23 @@ export default function DreamField({
   sparkles = true,
   stars = true,
 }: DreamFieldProps) {
+  const isReducedMotion =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const isMobile =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(max-width: 767px)").matches;
+
+  const effectiveCount = isReducedMotion
+    ? 0
+    : isMobile
+      ? Math.min(10, Math.max(4, Math.round(count * 0.45)))
+      : Math.max(0, Math.min(60, Math.round(count)));
+
   const particles = useMemo<Particle[]>(() => {
+    if (effectiveCount === 0) return [];
     const rand = mulberry32(seed);
     const pool: ParticleKind[] = [];
     if (hearts) pool.push("heart");
@@ -61,8 +77,7 @@ export default function DreamField({
     if (stars) pool.push("star");
     const kinds = pool.length ? pool : (["star"] as ParticleKind[]);
 
-    const n = Math.max(0, Math.min(60, Math.round(count)));
-    return Array.from({ length: n }, () => {
+    return Array.from({ length: effectiveCount }, () => {
       const kind = kinds[Math.floor(rand() * kinds.length)];
       return {
         kind,
@@ -85,7 +100,9 @@ export default function DreamField({
         opacity: 0.35 + rand() * 0.5,
       };
     });
-  }, [count, seed, hearts, sparkles, stars]);
+  }, [effectiveCount, seed, hearts, sparkles, stars]);
+
+  if (particles.length === 0) return null;
 
   return (
     <div
@@ -106,7 +123,7 @@ export default function DreamField({
               opacity: p.opacity,
               animationDuration: `${p.duration}s`,
               animationDelay: `${p.delay}s`,
-              boxShadow: `0 0 ${p.size * 2}px ${p.color}`,
+              boxShadow: isMobile ? undefined : `0 0 ${p.size * 2}px ${p.color}`,
             }}
           />
         ) : (
@@ -123,7 +140,7 @@ export default function DreamField({
               opacity: p.opacity,
               animationDuration: `${p.duration}s`,
               animationDelay: `${p.delay}s`,
-              textShadow: `0 0 ${p.size}px ${p.color}`,
+              textShadow: isMobile ? undefined : `0 0 ${p.size}px ${p.color}`,
             }}
           >
             {p.kind === "heart" ? "♥" : "✦"}

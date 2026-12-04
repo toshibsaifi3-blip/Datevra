@@ -11,6 +11,12 @@ import type {
 export const DATE_OFFER_VIDEO_SRC =
   "/assets/aistudio/DATE-OFFER-no-watermark_735759b1.mp4";
 
+export const DATE_OFFER_VIDEO_WEBM_SRC =
+  "/assets/aistudio/DATE-OFFER-no-watermark_735759b1.webm";
+
+export const DATE_OFFER_POSTER_SRC =
+  "/assets/aistudio/DATE-OFFER-poster.jpg";
+
 export const DATE_OFFER_HEADLINE =
   "CONGRATULATIONS! YOU HAVE RECEIVED A DATE OFFER!";
 

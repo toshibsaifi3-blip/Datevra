@@ -449,6 +449,7 @@ interface AsyncState<T> {
  * between pages). refresh() always bypasses the cache.
  */
 const asyncCache = new Map<string, { at: number; value: unknown }>();
+const inFlightCache = new Map<string, Promise<unknown>>();
 
 export function useAsync<T>(
   fn: (db: Backend) => Promise<T>,
@@ -467,7 +468,10 @@ export function useAsync<T>(
   const cacheTtlMs = opts?.cacheTtlMs ?? 30_000;
 
   const refresh = useCallback(() => {
-    if (cacheKey) asyncCache.delete(cacheKey);
+    if (cacheKey) {
+      asyncCache.delete(cacheKey);
+      inFlightCache.delete(cacheKey);
+    }
     setTick((t) => t + 1);
   }, [cacheKey]);
 
@@ -484,8 +488,23 @@ export function useAsync<T>(
     }
     setLoading(true);
     setError(null);
-    fnRef
-      .current(db)
+
+    let promise: Promise<T>;
+    if (cacheKey && tick === 0 && inFlightCache.has(cacheKey)) {
+      promise = inFlightCache.get(cacheKey) as Promise<T>;
+    } else {
+      promise = fnRef.current(db);
+      if (cacheKey) {
+        inFlightCache.set(cacheKey, promise);
+        promise.finally(() => {
+          if (inFlightCache.get(cacheKey) === promise) {
+            inFlightCache.delete(cacheKey);
+          }
+        });
+      }
+    }
+
+    promise
       .then((d) => {
         if (!cancelled) {
           if (cacheKey) asyncCache.set(cacheKey, { at: Date.now(), value: d });

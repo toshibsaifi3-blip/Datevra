@@ -495,13 +495,26 @@ export function IndiaCityMultiPicker({ selected, onChange }: IndiaCityMultiPicke
 
       {/* Search + Country selector (All Countries by default) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <input
-          type="text"
-          className={inputCls}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search country, state/province, or city…"
-        />
+        <div className="relative flex items-center">
+          <svg
+            aria-hidden
+            className="pointer-events-none absolute left-4 h-4 w-4 text-champagne/90"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" strokeLinecap="round" />
+          </svg>
+          <input
+            type="search"
+            className="search-neon w-full rounded-full pl-10 pr-4 py-2.5 min-h-[44px] text-base touch-manipulation"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search country, state/province, or city…"
+          />
+        </div>
         <select
           className={inputCls}
           value={countryCode}

@@ -87,25 +87,25 @@ export function PublicNav() {
     <header
       className={`fixed top-0 inset-x-0 z-50 transition-all duration-300 ${
         scrolled
-          ? "glass-strong border-b border-rosegold/20 shadow-[0_8px_30px_-12px_rgba(255,61,154,0.3)]"
+          ? "bg-[#0b0612]/90 backdrop-blur-xl border-b border-rosegold/25 shadow-[0_8px_28px_-14px_rgba(232,74,168,0.28)]"
           : "bg-transparent"
       }`}
     >
       <div className="max-w-7xl mx-auto px-3 sm:px-5 h-[72px] flex items-center justify-between">
         {/* Mobile: hamburger left (min 44x44 touch target) */}
         <button
-          className="lg:hidden text-ivory text-2xl min-h-[44px] min-w-[44px] flex items-center justify-center -ml-2 rounded-xl active:bg-white/10 touch-manipulation shrink-0"
+          className="lg:hidden text-ivory min-h-[44px] min-w-[44px] flex items-center justify-center -ml-2 rounded-xl active:bg-white/10 touch-manipulation shrink-0"
           onClick={() => setOpen((o) => !o)}
           aria-label={open ? "Close menu" : "Open menu"}
         >
-          {open ? "×" : "☰"}
+          {open ? <X size={22} /> : <Menu size={22} />}
         </button>
         {/* Mobile: centered Datevra wordmark with delicate glowing outlined heart */}
         <Link to={isDesignatedAdminOnly ? "/admin" : "/"} aria-label={isDesignatedAdminOnly ? "Datevra Admin" : "Datevra home"} className="lg:hidden absolute left-1/2 -translate-x-1/2 max-w-[48vw] min-h-[44px] flex items-center justify-center">
           <BrandWordmark
             text="Datevra"
             heartSize={12}
-            className="font-display text-[1.24rem] min-[360px]:text-[1.48rem] min-[400px]:text-[1.68rem] leading-none tracking-[0.08em] min-[360px]:tracking-[0.12em] sm:tracking-[0.14em] text-gradient-dream whitespace-nowrap"
+            className="font-display text-[1.32rem] min-[360px]:text-[1.52rem] min-[400px]:text-[1.72rem] leading-none tracking-[0.08em] min-[360px]:tracking-[0.12em] sm:tracking-[0.14em] text-gradient-dream whitespace-nowrap"
           />
         </Link>
         {/* Mobile: search + notifications right (min 44x44 touch target) */}
@@ -115,16 +115,16 @@ export function PublicNav() {
               <Link
                 to="/discover"
                 aria-label="Search"
-                className="text-ivory-dim/90 hover:text-ivory min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl active:bg-white/10 text-xl transition-colors touch-manipulation"
+                className="text-ivory-dim/90 hover:text-ivory min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl active:bg-white/10 transition-colors touch-manipulation"
               >
-                ⌕
+                <Search size={19} />
               </Link>
               <Link
                 to={user ? "/notifications" : "/login"}
                 aria-label="Notifications"
-                className="relative text-ivory-dim/90 hover:text-ivory min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl active:bg-white/10 text-xl transition-colors touch-manipulation"
+                className="relative text-ivory-dim/90 hover:text-ivory min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl active:bg-white/10 transition-colors touch-manipulation"
               >
-                ◉
+                <LucideBell size={19} />
                 {user && <NotifDot />}
               </Link>
             </>
@@ -223,7 +223,7 @@ export function PublicNav() {
 
 export function Footer() {
   return (
-    <footer className="relative border-t border-rosegold/20 mt-16 sm:mt-24 bg-onyx/75 backdrop-blur-xl shadow-[0_-12px_40px_-20px_rgba(255,61,154,0.24)]">
+    <footer className="relative border-t border-rosegold/20 mt-16 sm:mt-24 bg-[#100817]/90 backdrop-blur-xl shadow-[0_-12px_36px_-22px_rgba(232,74,168,0.22)]">
       <div className="max-w-7xl mx-auto px-4 sm:px-5 py-10 sm:py-14 grid gap-8 sm:gap-10 md:grid-cols-4">
         <div>
           <Logo size={34} />
@@ -425,6 +425,10 @@ function useMemberNavBadges(userId?: string, enabled = true): MemberBadges {
     },
     [enabled, userId, tick],
     { unreadChats: 0, pendingLikes: 0 } as MemberBadges,
+    {
+      cacheKey: enabled && userId && tick === 0 ? `member-badges:${userId}` : undefined,
+      cacheTtlMs: 15_000,
+    },
   );
 
   return data;
@@ -439,7 +443,7 @@ function BottomNav({ badges }: { badges?: MemberBadges }) {
   return (
     <nav
       aria-label="Primary"
-      className="lg:hidden fixed bottom-0 inset-x-0 z-50 glass-strong border-t border-rosegold/25 shadow-[0_-8px_28px_-14px_rgba(255,61,154,0.32)]"
+      className="lg:hidden fixed bottom-0 inset-x-0 z-50 bg-[#0b0612]/94 backdrop-blur-xl border-t border-rosegold/25 shadow-[0_-8px_28px_-14px_rgba(232,74,168,0.28)]"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       <div className="grid grid-cols-5 h-[68px]">
@@ -462,7 +466,7 @@ function BottomNav({ badges }: { badges?: MemberBadges }) {
               aria-label={badgeCount > 0 ? `${t.label}, ${badgeCount} new` : t.label}
               className={({ isActive }) =>
                 `relative min-w-0 min-h-[44px] px-0.5 flex flex-col items-center justify-center gap-1 text-[0.62rem] sm:text-[0.66rem] tracking-wide transition-colors ${
-                  isActive ? "text-rosegold" : "text-mist hover:text-ivory-dim"
+                  isActive ? "text-rosegold" : "text-mist/85 hover:text-ivory"
                 }`
               }
             >
@@ -470,7 +474,7 @@ function BottomNav({ badges }: { badges?: MemberBadges }) {
                 <>
                   <span
                     className={`text-[1.25rem] sm:text-[1.35rem] leading-none transition-all ${
-                      isActive ? "scale-110 drop-shadow-[0_0_10px_rgba(255,61,154,0.8)]" : ""
+                      isActive ? "scale-110 drop-shadow-[0_0_10px_rgba(232,74,168,0.85)]" : ""
                     }`}
                   >
                     {t.icon}
@@ -479,7 +483,7 @@ function BottomNav({ badges }: { badges?: MemberBadges }) {
                   {badgeCount > 0 && (
                     <span
                       aria-hidden="true"
-                      className="absolute top-1.5 right-1/2 translate-x-3.5 min-w-[1.1rem] h-[1.1rem] px-1 rounded-full bg-rosegold text-white text-[0.6rem] font-semibold flex items-center justify-center shadow-[0_0_12px_rgba(255,61,154,0.9)]"
+                      className="absolute top-1.5 right-1/2 translate-x-3.5 min-w-[1.1rem] h-[1.1rem] px-1 rounded-full bg-rosegold text-white text-[0.6rem] font-semibold flex items-center justify-center shadow-[0_0_12px_rgba(232,74,168,0.88)]"
                     >
                       {badgeCount > 9 ? "9+" : badgeCount}
                     </span>
@@ -487,7 +491,7 @@ function BottomNav({ badges }: { badges?: MemberBadges }) {
                   {isActive && (
                     <motion.span
                       layoutId={reducedMotion ? undefined : "bottom-tab-glow"}
-                      className="absolute -top-px left-1/2 -translate-x-1/2 w-10 h-[3px] rounded-full bg-gradient-to-r from-rosegold to-champagne shadow-[0_0_12px_rgba(255,61,154,0.9)]"
+                      className="absolute -top-px left-1/2 -translate-x-1/2 w-10 h-[3px] rounded-full bg-gradient-to-r from-rosegold to-champagne shadow-[0_0_12px_rgba(232,74,168,0.88)]"
                     />
                   )}
                 </>
@@ -506,10 +510,14 @@ function NotifDot() {
     (b) => (user ? b.unreadCount(user.id).catch(() => 0) : Promise.resolve(0)),
     [user?.id],
     0,
+    {
+      cacheKey: user?.id ? `unread-notifs:${user.id}` : undefined,
+      cacheTtlMs: 15_000,
+    },
   );
   if (!count) return null;
   return (
-    <span className="absolute -top-1 -right-1 min-w-[1rem] h-4 px-1 rounded-full bg-rosegold text-white text-[0.6rem] font-semibold flex items-center justify-center shadow-[0_0_10px_rgba(255,61,154,0.9)]">
+    <span className="absolute top-1.5 right-1.5 min-w-[1rem] h-4 px-1 rounded-full bg-rosegold text-white text-[0.6rem] font-semibold flex items-center justify-center shadow-[0_0_10px_rgba(232,74,168,0.88)]">
       {count > 9 ? "9+" : count}
     </span>
   );
@@ -523,17 +531,21 @@ function Bell() {
     (b) => (user ? b.unreadCount(user.id) : Promise.resolve(0)),
     [user?.id],
     0,
+    {
+      cacheKey: user?.id ? `unread-notifs:${user.id}` : undefined,
+      cacheTtlMs: 15_000,
+    },
   );
   useEffect(() => db.subscribe("notifications", refresh), [db, refresh]);
   return (
     <button
       onClick={() => nav("/notifications")}
-      className="relative rounded-full min-h-[44px] min-w-[44px] p-2 flex items-center justify-center glass hover:border-rosegold/55 hover:shadow-[0_0_18px_-4px_rgba(255,61,154,0.45)] active:bg-white/10 transition-all touch-manipulation"
+      className="relative rounded-full min-h-[44px] min-w-[44px] p-2 flex items-center justify-center glass hover:border-rosegold/55 hover:shadow-[0_0_18px_-4px_rgba(232,74,168,0.45)] active:bg-white/10 transition-all text-ivory-dim hover:text-ivory touch-manipulation"
       aria-label={`Notifications, ${count} unread`}
     >
-      <span className="text-lg">◉</span>
+      <LucideBell size={18} />
       {count > 0 && (
-        <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-burgundy-soft text-[0.68rem] flex items-center justify-center border border-rosegold/40">
+        <span className="absolute -top-0.5 -right-0.5 min-w-[20px] h-5 px-1 rounded-full bg-rosegold text-white text-[0.66rem] font-semibold flex items-center justify-center border border-blush/40 shadow-[0_0_12px_rgba(232,74,168,0.8)]">
           {count > 9 ? "9+" : count}
         </span>
       )}
@@ -551,11 +563,20 @@ export function UserShell() {
   const nav = useNavigate();
   const badges = useMemberNavBadges(user?.id, true);
 
-  // Verifiable presence heartbeat (throttled every 5 minutes while member is active)
+  // Verifiable presence heartbeat (throttled every 5 minutes across route mounts)
   useEffect(() => {
-    if (!user) return;
+    if (!user?.id) return;
+    const uid = user.id;
+    const hbKey = `dv-hb:${uid}`;
     const sendHeartbeat = () => {
-      db.updateUser(user.id, { lastActive: new Date().toISOString() }).catch(() => {});
+      try {
+        const last = Number(sessionStorage.getItem(hbKey) ?? 0);
+        if (Date.now() - last < 4 * 60 * 1000) return;
+        sessionStorage.setItem(hbKey, String(Date.now()));
+      } catch {
+        /* ignore storage restrictions */
+      }
+      db.updateUser(uid, { lastActive: new Date().toISOString() }).catch(() => {});
     };
     sendHeartbeat();
     const interval = setInterval(sendHeartbeat, 5 * 60 * 1000);
@@ -624,29 +645,29 @@ export function UserShell() {
   return (
     <div className="min-h-screen lg:flex overflow-x-clip">
       <GlowOrbs />
-      <aside className="hidden lg:block w-[264px] shrink-0 border-r border-champagne/20 bg-onyx/80 backdrop-blur-xl sticky top-0 h-screen">
+      <aside className="hidden lg:block w-[264px] shrink-0 border-r border-champagne/18 bg-[#100817]/92 backdrop-blur-xl sticky top-0 h-screen">
         {sidebar}
       </aside>
       <div className="flex-1 min-w-0 flex flex-col">
-        <div className="sticky top-0 z-40 glass-strong border-b border-rosegold/20 shadow-[0_6px_26px_-14px_rgba(255,61,154,0.3)]">
-          <div className="flex items-center justify-between px-3 sm:px-4 md:px-8 h-[68px] gap-2">
+        <div className="sticky top-0 z-40 bg-[#0b0612]/90 backdrop-blur-xl border-b border-rosegold/22 shadow-[0_6px_26px_-16px_rgba(232,74,168,0.28)]">
+          <div className="relative flex items-center justify-between px-3 sm:px-4 md:px-8 h-[68px] gap-2">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
               <button
-                className="lg:hidden text-2xl text-ivory min-h-[44px] min-w-[44px] flex items-center justify-center -ml-2 rounded-xl active:bg-white/10 touch-manipulation shrink-0"
+                className="lg:hidden text-ivory min-h-[44px] min-w-[44px] flex items-center justify-center -ml-2 rounded-xl active:bg-white/10 touch-manipulation shrink-0"
                 onClick={() => setMobileOpen(true)}
                 aria-label="Open menu"
               >
-                ☰
+                <Menu size={22} />
               </button>
               <Link
                 to="/app"
-                className="sm:hidden min-h-[44px] flex items-center px-1"
+                className="sm:hidden absolute left-1/2 -translate-x-1/2 min-h-[44px] flex items-center justify-center px-1"
                 aria-label="Member dashboard"
               >
                 <BrandWordmark
                   text="Datevra"
-                  heartSize={11}
-                  className="font-display text-[1.35rem] leading-none tracking-[0.08em] text-gradient-dream whitespace-nowrap"
+                  heartSize={12}
+                  className="font-display text-[1.42rem] leading-none tracking-[0.1em] text-gradient-dream whitespace-nowrap"
                 />
               </Link>
               <p className="font-display text-xl text-ivory hidden sm:block truncate">
@@ -656,8 +677,18 @@ export function UserShell() {
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <Bell />
               <Link to="/profile" aria-label="Your profile" className="min-h-[44px] min-w-[44px] flex items-center justify-center touch-manipulation">
-                <span className="inline-flex h-10 w-10 rounded-full bg-gradient-to-br from-burgundy to-burgundy-deep border border-rosegold/50 shadow-[0_0_16px_-4px_rgba(255,61,154,0.45)] hover:shadow-[0_0_22px_-2px_rgba(255,61,154,0.65)] transition-shadow items-center justify-center font-display text-champagne">
-                  {user?.firstName?.[0] ?? "?"}
+                <span className="relative inline-flex h-10 w-10 rounded-full overflow-hidden bg-gradient-to-br from-[#28112f] to-[#160b20] border border-rosegold/55 shadow-[0_0_16px_-4px_rgba(232,74,168,0.48)] hover:shadow-[0_0_22px_-2px_rgba(232,74,168,0.68)] transition-shadow items-center justify-center font-display text-champagne">
+                  {user?.photos?.[0] ? (
+                    <img
+                      src={user.photos[0]}
+                      alt=""
+                      className="h-full w-full object-cover"
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  ) : (
+                    user?.firstName?.[0] ?? "?"
+                  )}
                 </span>
               </Link>
             </div>
@@ -918,7 +949,7 @@ export function AdminShell() {
   };
 
   const desktopSidebar = (
-    <div className="flex flex-col h-full bg-[#0b0614]/95 backdrop-blur-2xl">
+    <div className="flex flex-col h-full bg-[#0b0612]/96 backdrop-blur-2xl">
       {/* Brand Header */}
       <div
         className={`flex items-center border-b hairline h-[68px] ${
@@ -1001,7 +1032,7 @@ export function AdminShell() {
   );
 
   const mobileSidebar = (
-    <div className="flex flex-col h-full bg-[#0d0718] text-ivory">
+    <div className="flex flex-col h-full bg-[#100817] text-ivory">
       {/* Mobile Header */}
       <div className="flex items-center justify-between px-5 h-[68px] border-b hairline">
         <Link to={isDesignatedAdminOnly ? "/admin" : "/"} className="flex items-center gap-2">
@@ -1045,7 +1076,7 @@ export function AdminShell() {
   );
 
   return (
-    <div className="min-h-screen lg:flex overflow-x-clip bg-[#0b0614] text-ivory antialiased selection:bg-rosegold/30 selection:text-ivory">
+    <div className="min-h-screen lg:flex overflow-x-clip bg-[#0b0612] text-ivory antialiased selection:bg-rosegold/30 selection:text-ivory">
       <GlowOrbs />
 
       {/* Desktop Collapsible Sidebar */}
@@ -1060,7 +1091,7 @@ export function AdminShell() {
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top Navigation Bar */}
-        <header className="sticky top-0 z-30 glass-strong border-b hairline bg-[#0b0614]/85 backdrop-blur-xl">
+        <header className="sticky top-0 z-30 glass-strong border-b border-rosegold/20 bg-[#0b0612]/90 backdrop-blur-xl">
           <div className="flex items-center justify-between px-3 sm:px-6 md:px-8 h-[68px] gap-2 sm:gap-3">
             {/* Left: Mobile trigger & Breadcrumbs */}
             <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
@@ -1091,12 +1122,12 @@ export function AdminShell() {
               {/* Quick Route Search Button */}
               <button
                 onClick={() => setSearchOpen(true)}
-                className="flex items-center gap-2 px-2.5 sm:px-3 min-h-[44px] rounded-xl glass hover:border-rosegold/40 active:bg-white/10 text-xs text-mist hover:text-ivory transition-all group touch-manipulation"
+                className="search-neon flex items-center gap-2 px-3 sm:px-3.5 min-h-[42px] rounded-full text-xs text-mist hover:text-ivory transition-all group touch-manipulation"
                 aria-label="Search admin navigation"
               >
-                <Search size={14} className="text-mist group-hover:text-rosegold transition-colors" />
+                <Search size={14} className="text-rosegold/90 group-hover:text-rosegold transition-colors" />
                 <span className="hidden sm:inline">Search...</span>
-                <kbd className="hidden md:inline-block px-1.5 py-0.5 rounded bg-white/10 text-[0.62rem] text-ivory-dim font-mono border border-white/10">
+                <kbd className="hidden md:inline-block px-1.5 py-0.5 rounded-full bg-white/10 text-[0.62rem] text-ivory-dim font-mono border border-white/10">
                   ⌘K
                 </kbd>
               </button>
@@ -1169,7 +1200,7 @@ export function AdminShell() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: -10 }}
               transition={{ duration: 0.15 }}
-              className="relative w-full max-w-lg max-h-[85dvh] flex flex-col rounded-2xl glass-strong border hairline shadow-2xl overflow-hidden bg-[#120a20] z-50"
+              className="relative w-full max-w-lg max-h-[85dvh] flex flex-col rounded-2xl glass-strong glow-border overflow-hidden bg-[#160b20] z-50"
             >
               {/* Search input */}
               <div className="flex items-center px-4 py-3 border-b hairline gap-3">

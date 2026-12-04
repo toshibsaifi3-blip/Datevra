@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useBackend } from "../lib/data";
@@ -9,7 +9,8 @@ import {
   type DateOfferCelebrationPayload,
 } from "../lib/dateOfferCelebration";
 import type { AutomaticDateOffer, ManualDateOffer } from "../lib/types";
-import DateOfferCelebrationOverlay from "./DateOfferCelebrationOverlay";
+
+const DateOfferCelebrationOverlay = lazy(() => import("./DateOfferCelebrationOverlay"));
 
 /**
  * Global authenticated member host that listens to Datevra's existing
@@ -123,13 +124,15 @@ export default function DateOfferCelebrationHost() {
     [getController],
   );
 
-  if (!userId) return null;
+  if (!userId || !celebration) return null;
 
   return (
-    <DateOfferCelebrationOverlay
-      celebration={celebration}
-      onViewOffer={handleViewOffer}
-      onSkip={handleSkip}
-    />
+    <Suspense fallback={null}>
+      <DateOfferCelebrationOverlay
+        celebration={celebration}
+        onViewOffer={handleViewOffer}
+        onSkip={handleSkip}
+      />
+    </Suspense>
   );
 }

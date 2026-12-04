@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useAuth } from "../../context/AuthContext";
@@ -12,8 +12,9 @@ import {
   Skeleton,
   useToast,
 } from "../../components/ui";
-import PassCelebrationOverlay from "../../components/PassCelebrationOverlay";
 import { markSelectKeychainPending } from "../../components/SelectMugKeychain";
+
+const PassCelebrationOverlay = lazy(() => import("../../components/PassCelebrationOverlay"));
 import { SubscriptionComparisonTable } from "../../components/SubscriptionComparisonTable";
 import { createCelebrationSessionController } from "../../lib/membershipCelebration";
 import {
@@ -891,11 +892,15 @@ export default function Membership() {
         </div>
       </Modal>
 
-      <PassCelebrationOverlay
-        celebration={celebration}
-        onContinue={dismissCelebration}
-        onSkip={dismissCelebration}
-      />
+      {celebration && (
+        <Suspense fallback={null}>
+          <PassCelebrationOverlay
+            celebration={celebration}
+            onContinue={dismissCelebration}
+            onSkip={dismissCelebration}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -119,13 +119,27 @@ export default function Cafes() {
         {error && <p className="mt-6 text-sm text-rosegold">Couldn&apos;t load cafés: {error}</p>}
 
         <div className="mt-8 glass rounded-2xl p-4 flex flex-col sm:flex-row gap-3 sm:items-center">
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search name, city or address…"
-            className={inputCls}
-          />
-          <button onClick={openNew} className="btn-gold rounded-xl px-5 py-3 text-sm w-full sm:w-auto sm:ml-auto whitespace-nowrap min-h-[44px]">
+          <div className="relative flex-1 min-w-0 flex items-center">
+            <svg
+              aria-hidden
+              className="pointer-events-none absolute left-4 h-4 w-4 text-champagne/90"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" strokeLinecap="round" />
+            </svg>
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search name, city or address…"
+              className="search-neon w-full rounded-full pl-10 pr-4 py-2.5 min-h-[44px] text-sm"
+            />
+          </div>
+          <button onClick={openNew} className="btn-gold rounded-full px-5 py-3 text-sm w-full sm:w-auto sm:ml-auto whitespace-nowrap min-h-[44px]">
             + Add café
           </button>
         </div>

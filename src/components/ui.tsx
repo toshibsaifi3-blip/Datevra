@@ -35,15 +35,15 @@ export function OutlinedHeart({
     >
       <defs>
         <linearGradient id={gradId} x1="2" y1="2" x2="18" y2="16" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#ffc2e0" />
-          <stop offset="52%" stopColor="#ff66b5" />
-          <stop offset="100%" stopColor="#d8b4ff" />
+          <stop offset="0%" stopColor="#f7a9da" />
+          <stop offset="52%" stopColor="#e84aa8" />
+          <stop offset="100%" stopColor="#c68adb" />
         </linearGradient>
       </defs>
       <path
         d="M10 16.2C9.7 16 2 11.2 2 5.9C2 3.3 4 1.5 6.4 1.5C7.9 1.5 9.2 2.3 10 3.5C10.8 2.3 12.1 1.5 13.6 1.5C16 1.5 18 3.3 18 5.9C18 11.2 10.3 16 10 16.2Z"
         stroke={`url(#${gradId})`}
-        strokeWidth="1.5"
+        strokeWidth="1.45"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -65,7 +65,7 @@ export function BrandWordmark({
   heartSize?: number;
 }) {
   return (
-    <span className="relative inline-flex items-baseline pr-3 pt-1.5 select-none">
+    <span className="relative inline-flex items-baseline pr-3.5 pt-1.5 select-none">
       <span className={className}>{text}</span>
       <span
         aria-hidden="true"
@@ -89,21 +89,21 @@ export function Logo({ size = 38, withWordmark = true }: { size?: number; withWo
         viewBox="0 0 48 48"
         fill="none"
         aria-hidden="true"
-        className="shrink-0 drop-shadow-[0_0_10px_rgba(255,61,154,0.34)]"
+        className="shrink-0 drop-shadow-[0_0_10px_rgba(232,74,168,0.38)]"
       >
         <defs>
           <linearGradient id={goldId} x1="0" y1="0" x2="48" y2="48">
-            <stop offset="0%" stopColor="#ffc8e4" />
-            <stop offset="52%" stopColor="#ff58ae" />
-            <stop offset="100%" stopColor="#cfaeff" />
+            <stop offset="0%" stopColor="#f7a9da" />
+            <stop offset="52%" stopColor="#e84aa8" />
+            <stop offset="100%" stopColor="#c68adb" />
           </linearGradient>
           <radialGradient id={glowId} cx="50%" cy="40%" r="62%">
-            <stop offset="0%" stopColor="#581d80" stopOpacity="0.95" />
-            <stop offset="100%" stopColor="#1b0b34" stopOpacity="0.96" />
+            <stop offset="0%" stopColor="#28112f" stopOpacity="0.98" />
+            <stop offset="100%" stopColor="#0b0612" stopOpacity="0.98" />
           </radialGradient>
         </defs>
         <circle cx="24" cy="24" r="22" fill={`url(#${glowId})`} stroke={`url(#${goldId})`} strokeWidth="1.6" />
-        <circle cx="24" cy="24" r="18.5" stroke={`url(#${goldId})`} strokeWidth="0.7" opacity="0.52" />
+        <circle cx="24" cy="24" r="18.5" stroke={`url(#${goldId})`} strokeWidth="0.7" opacity="0.48" />
         {/* Interlocking D + V monogram */}
         <path
           d="M15 14h6.2c5.4 0 9.3 4.4 9.3 10s-3.9 10-9.3 10H15V14z"
@@ -137,9 +137,16 @@ export function HeartDivider({ className = "my-7" }: { className?: string }) {
 /* ============================== Ambient ============================== */
 
 export function PetalField({ count = 14 }: { count?: number }) {
+  const reducedMotion = useReducedMotion();
+  const isMobile =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(max-width: 767px)").matches;
+  const effectiveCount = reducedMotion ? 0 : isMobile ? Math.min(count, 5) : count;
+
   const petals = useMemo(
     () =>
-      Array.from({ length: count }, (_, i) => ({
+      Array.from({ length: effectiveCount }, (_, i) => ({
         id: i,
         left: (i * 97) % 100,
         delay: -((i * 37) % 140) / 10,
@@ -147,8 +154,9 @@ export function PetalField({ count = 14 }: { count?: number }) {
         size: 7 + ((i * 29) % 8),
         hue: i % 3,
       })),
-    [count],
+    [effectiveCount],
   );
+  if (effectiveCount === 0) return null;
   return (
     <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden>
       {petals.map((p) => (
@@ -181,12 +189,14 @@ export function PetalField({ count = 14 }: { count?: number }) {
 
 export function GlowOrbs() {
   return (
-    <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden>
-      <div className="absolute -top-32 right-[-10%] h-[500px] w-[500px] rounded-full bg-burgundy/30 blur-[140px]" />
-      <div className="absolute bottom-[-16%] left-[-8%] h-[460px] w-[460px] rounded-full bg-burgundy-deep/45 blur-[130px]" />
-      <div className="absolute top-[32%] left-[52%] h-[340px] w-[340px] rounded-full bg-rosegold/12 blur-[125px]" />
-      <div className="absolute top-[14%] left-[-6%] h-[280px] w-[280px] rounded-full bg-rosegold/10 blur-[120px]" />
-    </div>
+    <div
+      className="pointer-events-none fixed inset-0 overflow-hidden"
+      aria-hidden
+      style={{
+        background:
+          "radial-gradient(540px 440px at 94% 4%, rgba(68, 22, 92, 0.18), transparent 70%), radial-gradient(500px 420px at 4% 96%, rgba(40, 17, 47, 0.34), transparent 72%), radial-gradient(360px 300px at 64% 38%, rgba(232, 74, 168, 0.065), transparent 72%), radial-gradient(300px 260px at 4% 22%, rgba(232, 74, 168, 0.055), transparent 70%)",
+      }}
+    />
   );
 }
 
@@ -346,7 +356,7 @@ export function Badge({
   };
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[0.72rem] tracking-wide ${tones[tone]}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[0.72rem] tracking-wide ${tones[tone]}`}
     >
       {children}
     </span>
@@ -471,7 +481,7 @@ export function Modal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-sm"
+          className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 bg-[#050209]/80 backdrop-blur-sm"
           onClick={onClose}
           role="dialog"
           aria-modal="true"

@@ -457,7 +457,7 @@ export default function Chat() {
                 <div className="relative">
                   <svg
                     aria-hidden
-                    className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-mist"
+                    className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-champagne/90"
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
@@ -467,7 +467,8 @@ export default function Chat() {
                     <path d="m20 20-3.5-3.5" strokeLinecap="round" />
                   </svg>
                   <input
-                    className={`${inputCls} pl-10 rounded-full`}
+                    type="search"
+                    className="search-neon w-full rounded-full pl-10 pr-4 py-2.5 min-h-[44px] text-sm"
                     placeholder="Search conversations…"
                     value={convSearch}
                     onChange={(e) => setConvSearch(e.target.value)}
@@ -735,13 +736,27 @@ export default function Chat() {
                         className="overflow-hidden border-b border-white/10"
                       >
                         <div className="px-4 py-2.5">
-                          <input
-                            className="input-lux rounded-full px-4 py-2 text-base w-full"
-                            placeholder="Search in this conversation…"
-                            value={msgSearch}
-                            onChange={(e) => setMsgSearch(e.target.value)}
-                            aria-label="Search messages in this conversation"
-                          />
+                          <div className="relative flex items-center">
+                            <svg
+                              aria-hidden
+                              className="pointer-events-none absolute left-4 h-4 w-4 text-champagne/90"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                            >
+                              <circle cx="11" cy="11" r="7" />
+                              <path d="m20 20-3.5-3.5" strokeLinecap="round" />
+                            </svg>
+                            <input
+                              type="search"
+                              className="search-neon rounded-full pl-10 pr-4 py-2 min-h-[44px] text-base w-full"
+                              placeholder="Search in this conversation…"
+                              value={msgSearch}
+                              onChange={(e) => setMsgSearch(e.target.value)}
+                              aria-label="Search messages in this conversation"
+                            />
+                          </div>
                         </div>
                       </motion.div>
                     )}

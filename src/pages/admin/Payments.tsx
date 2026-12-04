@@ -439,13 +439,13 @@ export default function Payments() {
         {/* Filter, Search & Sort Control Bar */}
         <div className="glass rounded-2xl p-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
           <div className="relative flex-1 min-w-0 sm:min-w-[260px]">
-            <Search className="w-4 h-4 text-mist absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="pointer-events-none w-4 h-4 text-champagne/90 absolute left-4 top-1/2 -translate-y-1/2" />
             <input
-              type="text"
+              type="search"
               value={searchQuery}
               onChange={(e) => handleSearchChange(e.target.value)}
               placeholder="Search by member, email, payment ID, order ID, gateway pay ID..."
-              className={`${inputCls} pl-10 pr-14 w-full`}
+              className="search-neon rounded-full pl-11 pr-14 py-2.5 min-h-[44px] text-sm w-full"
             />
             {searchQuery && (
               <button

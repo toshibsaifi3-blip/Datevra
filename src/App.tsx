@@ -2,7 +2,7 @@ import { Suspense, lazy, type ReactNode } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { motion } from "framer-motion";
 import { AuthProvider } from "./context/AuthContext";
-import { ToastProvider, Logo } from "./components/ui";
+import { ToastProvider, Logo, BrandWordmark } from "./components/ui";
 import {
   PublicLayout,
   ProtectedRoute,
@@ -81,14 +81,17 @@ export function BrandedLoader() {
       >
         <Logo size={72} withWordmark={false} />
       </motion.div>
-      <motion.p
+      <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ delay: 0.4 }}
-        className="font-display text-2xl tracking-[0.3em] text-shimmer"
       >
-        DATEVRA
-      </motion.p>
+        <BrandWordmark
+          text="DATEVRA"
+          heartSize={15}
+          className="font-display text-2xl tracking-[0.3em] text-shimmer"
+        />
+      </motion.div>
       <div className="w-40 h-[3px] rounded-full overflow-hidden bg-white/5">
         <motion.div
           className="h-full w-1/2 rounded-full bg-gradient-to-r from-transparent via-rosegold to-transparent"

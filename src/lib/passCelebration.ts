@@ -18,6 +18,12 @@ import type {
 export const PASS_CELEBRATION_VIDEO_SRC =
   "/assets/aistudio/DATEVRA-congratulations-no-watermark_aec64944.mp4";
 
+export const PASS_CELEBRATION_VIDEO_WEBM_SRC =
+  "/assets/aistudio/DATEVRA-congratulations-no-watermark_aec64944.webm";
+
+export const PASS_CELEBRATION_POSTER_SRC =
+  "/assets/aistudio/DATEVRA-congratulations-poster.jpg";
+
 export type PassCelebrationEventType = "purchase" | "redemption";
 
 export interface PassCelebrationCopy {

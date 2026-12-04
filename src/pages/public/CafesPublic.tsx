@@ -59,7 +59,14 @@ export default function CafesPublic({ hideHero = false }: { hideHero?: boolean }
   return (
     <div className="relative overflow-x-clip">
       {/* dreamy ambience */}
-      <div className="pointer-events-none absolute top-0 left-1/4 h-96 w-96 rounded-full bg-burgundy/25 blur-[130px] animate-aura-shift" />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute top-0 left-1/4 h-96 w-96 rounded-full"
+        style={{
+          background:
+            "radial-gradient(circle, rgba(89, 32, 116, 0.2) 0%, rgba(232, 74, 168, 0.06) 45%, transparent 72%)",
+        }}
+      />
       {[10, 34, 58, 82].map((left, i) => (
         <span
           key={i}

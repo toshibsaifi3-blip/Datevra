@@ -269,13 +269,13 @@ export default function Users() {
         <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center">
           {/* Universal Search Input */}
           <div className="relative flex-1 min-w-0">
-            <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-mist" />
+            <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-champagne/90" />
             <input
-              type="text"
+              type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search by full name, user ID, email address, or city..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white/[0.03] border hairline text-xs text-ivory placeholder-mist/70 focus:outline-none focus:border-rosegold/40 transition-colors"
+              className="search-neon w-full pl-11 pr-9 py-2.5 min-h-[44px] rounded-full text-xs text-ivory"
             />
             {searchQuery && (
               <button
@@ -296,9 +296,9 @@ export default function Users() {
               onChange={(e) => setVerificationFilter(e.target.value as VerificationFilter)}
               className="w-full sm:w-auto px-3 py-2 rounded-xl bg-white/[0.04] border hairline text-xs text-ivory focus:outline-none focus:border-rosegold/40"
             >
-              <option value="all" className="bg-[#120a20] text-ivory">All Verification States</option>
-              <option value="verified" className="bg-[#120a20] text-ivory">Verified Only</option>
-              <option value="unverified" className="bg-[#120a20] text-ivory">Unverified Only</option>
+              <option value="all" className="bg-[#160b20] text-ivory">All Verification States</option>
+              <option value="verified" className="bg-[#160b20] text-ivory">Verified Only</option>
+              <option value="unverified" className="bg-[#160b20] text-ivory">Unverified Only</option>
             </select>
 
             {/* Plan filter */}
@@ -307,11 +307,11 @@ export default function Users() {
               onChange={(e) => setPlanFilter(e.target.value as PlanFilter)}
               className="w-full sm:w-auto px-3 py-2 rounded-xl bg-white/[0.04] border hairline text-xs text-ivory focus:outline-none focus:border-rosegold/40"
             >
-              <option value="all" className="bg-[#120a20] text-ivory">All Membership Tiers</option>
-              <option value="connect" className="bg-[#120a20] text-ivory">Select (Connect)</option>
-              <option value="plus" className="bg-[#120a20] text-ivory">Signature (Plus)</option>
-              <option value="elite" className="bg-[#120a20] text-ivory">Privé (Elite)</option>
-              <option value="free" className="bg-[#120a20] text-ivory">Free Tier Only</option>
+              <option value="all" className="bg-[#160b20] text-ivory">All Membership Tiers</option>
+              <option value="connect" className="bg-[#160b20] text-ivory">Select (Connect)</option>
+              <option value="plus" className="bg-[#160b20] text-ivory">Signature (Plus)</option>
+              <option value="elite" className="bg-[#160b20] text-ivory">Privé (Elite)</option>
+              <option value="free" className="bg-[#160b20] text-ivory">Free Tier Only</option>
             </select>
 
             {/* Sort toggle */}
