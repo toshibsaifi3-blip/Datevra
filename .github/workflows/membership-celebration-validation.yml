@@ -18,6 +18,7 @@ on:
       - "db/migrations/042_complimentary_date_booking_repair.sql"
       - "db/migrations/043_harden_booking_notification_search_path.sql"
       - "db/migrations/044_optimize_remaining_rls_policies.sql"
+      - "db/migrations/045_add_missing_foreign_key_indexes.sql"
       - ".github/workflows/membership-celebration-validation.yml"
   pull_request:
     branches: [main]
