@@ -14,6 +14,7 @@ import type {
   ComplimentaryPass,
   Conversation,
   CreateDateInvitationInput,
+  CreateExperienceOrderInput,
   CreateManualDateOfferInput,
   DailyUsage,
   DateApplication,
@@ -48,6 +49,7 @@ import type {
   Subscription,
   UserProfile,
   RevokeComplimentaryPassResult,
+  VerifyExperiencePaymentResult,
 } from "./types";
 
 /* =====================================================================
@@ -163,6 +165,12 @@ export interface Backend {
   extendSubscription(subscriptionId: string, extensionDays: number, actorId: string, reason?: string): Promise<Subscription>;
   purchaseMembership(userId: string, planId: PlanId, amount: number): Promise<Payment>;
   verifyPayment(paymentId: string, actorId: string, razorpayDetails?: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string }): Promise<Payment | undefined>;
+  createExperienceOrder(userId: string, input: CreateExperienceOrderInput): Promise<Payment>;
+  verifyExperiencePayment(
+    paymentId: string,
+    userId: string,
+    razorpayDetails?: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string },
+  ): Promise<VerifyExperiencePaymentResult>;
   recordCashPayment(userId: string, amount: number, note: string, actorId: string): Promise<Payment>;
   refundPayment(paymentId: string, actorId: string, reason?: string): Promise<void>;
   paymentsFor(userId: string): Promise<Payment[]>;
@@ -255,7 +263,7 @@ const DEMO_EVENT_MAP: Record<BackendEvent, string | null> = {
   matches: "matches",
   notifications: "notifications",
   applications: null,
-  bookings: null,
+  bookings: "bookings",
   cafes: null,
   payments: "payments",
   subscriptions: "payments",
@@ -345,6 +353,8 @@ export const demoBackend: Backend = {
   extendSubscription: (id, d, a, r) => Promise.resolve(mock.extendSubscription(id, d, a, r)),
   purchaseMembership: (u, p, a) => Promise.resolve(mock.purchaseMembership(u, p, a)),
   verifyPayment: (id, a) => Promise.resolve(mock.verifyPayment(id, a)),
+  createExperienceOrder: (u, i) => Promise.resolve(mock.createExperienceOrder(u, i)),
+  verifyExperiencePayment: (pid, uid) => Promise.resolve(mock.verifyExperiencePayment(pid, uid)),
   recordCashPayment: (u, a, n, ac) => Promise.resolve(mock.recordCashPayment(u, a, n, ac)),
   refundPayment: (id, a, r) => Promise.resolve(mock.refundPayment(id, a, r)),
   paymentsFor: (u) => Promise.resolve(mock.paymentsFor(u)),
