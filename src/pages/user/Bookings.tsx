@@ -68,11 +68,29 @@ function BookingCard({ booking, exp, partner }: BookingRow) {
           <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-sm text-ivory-dim">
             <span>📅 {booking.date}</span>
             <span>🕰 {booking.time}</span>
-            {partner && <span>with {partner.firstName}</span>}
+            {partner ? (
+              <span>with {partner.firstName}</span>
+            ) : (
+              <span>
+                {booking.guestCount && booking.guestCount > 1
+                  ? `Direct reservation · ${booking.guestCount} guests`
+                  : "Solo / Direct reservation"}
+              </span>
+            )}
           </div>
-          {booking.amount > 0 && (
-            <p className="text-sm text-champagne mt-2">{inr(booking.amount)}</p>
+          {booking.note && (
+            <p className="text-xs text-ivory-dim/80 italic mt-2 break-words">“{booking.note}”</p>
           )}
+          <div className="flex flex-wrap items-center gap-3 mt-2">
+            {booking.amount > 0 && (
+              <p className="text-sm text-champagne font-medium">{inr(booking.amount)}</p>
+            )}
+            {booking.confirmationEmailSentAt && (
+              <span className="text-[0.7rem] text-emerald-300/90">
+                ✓ Confirmation email sent
+              </span>
+            )}
+          </div>
         </div>
         <div className="flex flex-row sm:flex-col items-center sm:items-end gap-2">
           <Badge tone={booking.status === "upcoming" ? "gold" : booking.status === "completed" ? "green" : "muted"}>
@@ -532,4 +550,3 @@ export default function Bookings() {
     </div>
   );
 }
-
