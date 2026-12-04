@@ -31,12 +31,6 @@ import {
   validateBasicIdentity,
 } from "../../lib/profileFields";
 import { sanitizeRealLocation } from "../../data/worldLocations";
-import {
-  COUNTRY_CODES,
-  DEFAULT_COUNTRY_CODE,
-  splitE164Phone,
-  validatePhoneNumber,
-} from "../../lib/phone";
 import type { Gender, InterestedIn, Subscription } from "../../lib/types";
 import selectHeroArt from "../../assets/images/profile_tier_select_1796369253557.jpg";
 import signatureHeroArt from "../../assets/images/profile_tier_signature_1796369256212.jpg";
@@ -264,8 +258,6 @@ export default function Profile() {
 
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
-  const [countryCode, setCountryCode] = useState(DEFAULT_COUNTRY_CODE);
-  const [phoneDigits, setPhoneDigits] = useState("");
   const [age, setAge] = useState(25);
   const [city, setCity] = useState(CITIES[0]);
   const [bio, setBio] = useState("");
@@ -284,9 +276,6 @@ export default function Profile() {
     if (!user) return;
     setFirstName(user.firstName);
     setLastName(user.lastName ?? "");
-    const split = splitE164Phone(user.phone);
-    setCountryCode(split.countryCode);
-    setPhoneDigits(split.nationalNumber);
     setAge(user.age);
     setCity(sanitizeRealLocation(user.city));
     setBio(user.bio);
@@ -333,21 +322,11 @@ export default function Profile() {
       toast("Please select a valid city or town.", "rose");
       return;
     }
-    let validatedPhone = "";
-    if (phoneDigits.trim()) {
-      const check = validatePhoneNumber(countryCode, phoneDigits);
-      if (!check.ok) {
-        toast(check.error, "rose");
-        return;
-      }
-      validatedPhone = check.e164;
-    }
     setSaving(true);
     try {
       await db.updateUser(user.id, {
         firstName: firstName.trim(),
         lastName: lastName.trim(),
-        phone: validatedPhone,
         age: Number(age),
         city: sanitizeRealLocation(city),
         bio: bio.trim(),
@@ -646,7 +625,7 @@ export default function Profile() {
                 />
               </Field>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mt-5">
               <Field label="Age (18+)">
                 <input
                   type="number"
@@ -662,30 +641,6 @@ export default function Profile() {
                   value={city}
                   onChange={(nextCity) => setCity(nextCity)}
                 />
-              </Field>
-              <Field label="Phone number" hint="Private — never shown in discovery">
-                <div className="grid grid-cols-[100px_1fr] gap-2">
-                  <select
-                    aria-label="Country dial code"
-                    className={inputCls}
-                    value={countryCode}
-                    onChange={(e) => setCountryCode(e.target.value)}
-                  >
-                    {COUNTRY_CODES.map((c) => (
-                      <option key={c.code} value={c.code} className="bg-onyx text-ivory">
-                        {c.iso} {c.code}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    className={inputCls}
-                    type="tel"
-                    inputMode="numeric"
-                    value={phoneDigits}
-                    onChange={(e) => setPhoneDigits(e.target.value.replace(/[^\d\s-]/g, "").slice(0, 15))}
-                    placeholder="98765 43210"
-                  />
-                </div>
               </Field>
             </div>
             <Field label="Bio" hint="A few honest lines about you — what a great first date looks like, what you're into.">

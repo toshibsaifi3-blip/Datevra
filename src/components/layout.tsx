@@ -35,7 +35,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { hasStoredAuthHint, useAuth } from "../context/AuthContext";
-import { Logo, GlowOrbs, PetalField, Badge } from "./ui";
+import { Logo, BrandWordmark, GlowOrbs, PetalField, Badge } from "./ui";
 import { useBackend, useAsync } from "../lib/data";
 import { partnerOf } from "../pages/user/shared";
 import DateOfferCelebrationHost from "./DateOfferCelebrationHost";
@@ -86,7 +86,9 @@ export function PublicNav() {
   return (
     <header
       className={`fixed top-0 inset-x-0 z-50 transition-all duration-300 ${
-        scrolled ? "glass-strong shadow-2xl" : "bg-transparent"
+        scrolled
+          ? "glass-strong border-b border-rosegold/20 shadow-[0_8px_30px_-12px_rgba(255,61,154,0.3)]"
+          : "bg-transparent"
       }`}
     >
       <div className="max-w-7xl mx-auto px-3 sm:px-5 h-[72px] flex items-center justify-between">
@@ -98,11 +100,13 @@ export function PublicNav() {
         >
           {open ? "×" : "☰"}
         </button>
-        {/* Mobile: centered script logo */}
-        <Link to={isDesignatedAdminOnly ? "/admin" : "/"} aria-label={isDesignatedAdminOnly ? "Datevra Admin" : "Datevra home"} className="lg:hidden absolute left-1/2 -translate-x-1/2 max-w-[44vw] min-h-[44px] flex items-center justify-center">
-          <span className="font-display text-[1.18rem] min-[360px]:text-[1.45rem] min-[400px]:text-[1.65rem] tracking-[0.08em] min-[360px]:tracking-[0.12em] sm:tracking-[0.14em] text-gradient-dream whitespace-nowrap truncate">
-            Datevra
-          </span>
+        {/* Mobile: centered Datevra wordmark with delicate glowing outlined heart */}
+        <Link to={isDesignatedAdminOnly ? "/admin" : "/"} aria-label={isDesignatedAdminOnly ? "Datevra Admin" : "Datevra home"} className="lg:hidden absolute left-1/2 -translate-x-1/2 max-w-[48vw] min-h-[44px] flex items-center justify-center">
+          <BrandWordmark
+            text="Datevra"
+            heartSize={12}
+            className="font-display text-[1.24rem] min-[360px]:text-[1.48rem] min-[400px]:text-[1.68rem] leading-none tracking-[0.08em] min-[360px]:tracking-[0.12em] sm:tracking-[0.14em] text-gradient-dream whitespace-nowrap"
+          />
         </Link>
         {/* Mobile: search + notifications right (min 44x44 touch target) */}
         <div className="lg:hidden flex items-center gap-0.5 sm:gap-1 -mr-1.5 sm:-mr-2 shrink-0">
@@ -136,8 +140,10 @@ export function PublicNav() {
               key={l.to}
               to={l.to}
               className={({ isActive }) =>
-                `text-[0.92rem] tracking-wide transition-colors ${
-                  isActive ? "text-champagne" : "text-ivory-dim/85 hover:text-ivory"
+                `text-[0.92rem] tracking-wide transition-all ${
+                  isActive
+                    ? "text-blush drop-shadow-[0_0_10px_rgba(255,61,154,0.48)]"
+                    : "text-ivory-dim/85 hover:text-ivory"
                 }`
               }
             >
@@ -217,7 +223,7 @@ export function PublicNav() {
 
 export function Footer() {
   return (
-    <footer className="relative border-t hairline mt-16 sm:mt-24 bg-onyx/60">
+    <footer className="relative border-t border-rosegold/20 mt-16 sm:mt-24 bg-onyx/75 backdrop-blur-xl shadow-[0_-12px_40px_-20px_rgba(255,61,154,0.24)]">
       <div className="max-w-7xl mx-auto px-4 sm:px-5 py-10 sm:py-14 grid gap-8 sm:gap-10 md:grid-cols-4">
         <div>
           <Logo size={34} />
@@ -433,7 +439,7 @@ function BottomNav({ badges }: { badges?: MemberBadges }) {
   return (
     <nav
       aria-label="Primary"
-      className="lg:hidden fixed bottom-0 inset-x-0 z-50 glass-strong border-t hairline"
+      className="lg:hidden fixed bottom-0 inset-x-0 z-50 glass-strong border-t border-rosegold/25 shadow-[0_-8px_28px_-14px_rgba(255,61,154,0.32)]"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       <div className="grid grid-cols-5 h-[68px]">
@@ -522,7 +528,7 @@ function Bell() {
   return (
     <button
       onClick={() => nav("/notifications")}
-      className="relative rounded-full min-h-[44px] min-w-[44px] p-2 flex items-center justify-center glass hover:border-rosegold/40 active:bg-white/10 transition-colors touch-manipulation"
+      className="relative rounded-full min-h-[44px] min-w-[44px] p-2 flex items-center justify-center glass hover:border-rosegold/55 hover:shadow-[0_0_18px_-4px_rgba(255,61,154,0.45)] active:bg-white/10 transition-all touch-manipulation"
       aria-label={`Notifications, ${count} unread`}
     >
       <span className="text-lg">◉</span>
@@ -577,7 +583,7 @@ export function UserShell() {
               className={({ isActive }) =>
                 `flex items-center gap-3 px-4 py-2.5 min-h-[44px] rounded-xl text-[0.93rem] transition-all ${
                   isActive
-                    ? "bg-gradient-to-r from-burgundy/70 to-burgundy-deep/40 text-ivory border border-rosegold/25"
+                    ? "bg-gradient-to-r from-burgundy/80 via-burgundy-deep/55 to-rosegold/15 text-ivory border border-rosegold/40 shadow-[0_0_20px_-8px_rgba(255,61,154,0.45)]"
                     : "text-ivory-dim/80 hover:text-ivory hover:bg-white/5 border border-transparent"
                 }`
               }
@@ -618,11 +624,11 @@ export function UserShell() {
   return (
     <div className="min-h-screen lg:flex overflow-x-clip">
       <GlowOrbs />
-      <aside className="hidden lg:block w-[264px] shrink-0 border-r hairline bg-onyx/70 backdrop-blur-xl sticky top-0 h-screen">
+      <aside className="hidden lg:block w-[264px] shrink-0 border-r border-champagne/20 bg-onyx/80 backdrop-blur-xl sticky top-0 h-screen">
         {sidebar}
       </aside>
       <div className="flex-1 min-w-0 flex flex-col">
-        <div className="sticky top-0 z-40 glass-strong border-b hairline">
+        <div className="sticky top-0 z-40 glass-strong border-b border-rosegold/20 shadow-[0_6px_26px_-14px_rgba(255,61,154,0.3)]">
           <div className="flex items-center justify-between px-3 sm:px-4 md:px-8 h-[68px] gap-2">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
               <button
@@ -634,10 +640,14 @@ export function UserShell() {
               </button>
               <Link
                 to="/app"
-                className="sm:hidden font-display text-lg tracking-[0.08em] text-gradient-dream min-h-[44px] flex items-center px-1 truncate"
+                className="sm:hidden min-h-[44px] flex items-center px-1"
                 aria-label="Member dashboard"
               >
-                Datevra
+                <BrandWordmark
+                  text="Datevra"
+                  heartSize={11}
+                  className="font-display text-[1.35rem] leading-none tracking-[0.08em] text-gradient-dream whitespace-nowrap"
+                />
               </Link>
               <p className="font-display text-xl text-ivory hidden sm:block truncate">
                 Welcome back, <span className="text-gradient-gold">{user?.firstName}</span>
@@ -646,7 +656,7 @@ export function UserShell() {
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <Bell />
               <Link to="/profile" aria-label="Your profile" className="min-h-[44px] min-w-[44px] flex items-center justify-center touch-manipulation">
-                <span className="inline-flex h-10 w-10 rounded-full bg-gradient-to-br from-burgundy to-burgundy-deep border border-rosegold/40 items-center justify-center font-display text-champagne">
+                <span className="inline-flex h-10 w-10 rounded-full bg-gradient-to-br from-burgundy to-burgundy-deep border border-rosegold/50 shadow-[0_0_16px_-4px_rgba(255,61,154,0.45)] hover:shadow-[0_0_22px_-2px_rgba(255,61,154,0.65)] transition-shadow items-center justify-center font-display text-champagne">
                   {user?.firstName?.[0] ?? "?"}
                 </span>
               </Link>
@@ -674,7 +684,7 @@ export function UserShell() {
               animate={reducedMotion ? { opacity: 1 } : { x: 0 }}
               exit={reducedMotion ? { opacity: 0 } : { x: -300 }}
               transition={reducedMotion ? { duration: 0.12 } : { type: "spring", damping: 30, stiffness: 300 }}
-              className="fixed left-0 top-0 bottom-0 w-[280px] z-[61] bg-onyx border-r hairline lg:hidden"
+              className="fixed left-0 top-0 bottom-0 w-[280px] z-[61] bg-onyx border-r border-rosegold/25 shadow-[8px_0_36px_-12px_rgba(255,61,154,0.28)] lg:hidden"
             >
               {sidebar}
             </motion.aside>

@@ -38,8 +38,8 @@ export default function MembershipPublic() {
                   transition={{ type: "spring", stiffness: 260, damping: 22 }}
                   className={`relative rounded-[2rem] p-6 sm:p-8 h-full flex flex-col ${
                     elite
-                      ? "glass-strong glow-border animate-glow-pulse"
-                      : "glass border border-white/10 card-hover"
+                      ? "glass-strong glow-border card-hover"
+                      : "glass card-hover"
                   }`}
                 >
                   <div className="absolute inset-0 rounded-[2rem] overflow-hidden pointer-events-none">

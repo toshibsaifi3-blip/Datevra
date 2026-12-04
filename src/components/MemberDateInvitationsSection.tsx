@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useAsync, useBackend } from "../lib/data";
-import { Badge, Modal, Skeleton, inputCls, useToast } from "./ui";
+import { Badge, HeartDivider, Modal, Skeleton, inputCls, useToast } from "./ui";
 import { MembershipTierBadge } from "./MembershipTierBadge";
 import { derivePublicMemberCode, SIGNATURE_MONTHLY_DATE_INVITATION_LIMIT } from "../lib/subscriptionPlans";
 import { timeAgo, useDbRefresh } from "../pages/user/shared";
@@ -586,7 +586,7 @@ export function MemberDateInvitationsSection({
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Search by name or member code..."
             autoComplete="off"
-            className="w-full rounded-full bg-white/[0.06] border border-white/15 hover:border-white/25 focus:border-rosegold/70 focus:bg-white/[0.08] focus:outline-none focus:ring-2 focus:ring-rosegold/20 text-ivory placeholder:text-mist/75 text-sm sm:text-[0.95rem] pl-11 sm:pl-12 pr-11 min-h-[52px] transition-all"
+            className="input-lux w-full rounded-full text-sm sm:text-[0.95rem] pl-11 sm:pl-12 pr-11 min-h-[52px]"
           />
           {searchInput && (
             <button
@@ -602,7 +602,7 @@ export function MemberDateInvitationsSection({
 
         {/* Search results: STRICTLY hidden when search bar is empty */}
         {searchInput.trim().length > 0 && (
-          <div className="mt-3 rounded-2xl bg-obsidian/80 border border-white/12 divide-y divide-white/5 overflow-hidden backdrop-blur-md">
+          <div className="mt-3 rounded-2xl glass-strong border-rosegold/25 divide-y divide-white/5 overflow-hidden">
             {searching ? (
               <div className="p-4 space-y-2.5">
                 <Skeleton className="h-12" />
@@ -672,7 +672,7 @@ export function MemberDateInvitationsSection({
       </div>
 
       {/* Compact Invite by Member Code card */}
-      <div className="glass rounded-[1.75rem] p-5 sm:p-6 border border-white/12">
+      <div className="glass glow-border rounded-[1.75rem] p-5 sm:p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="font-display text-2xl text-ivory leading-snug">
             Invite by Member Code
@@ -699,7 +699,7 @@ export function MemberDateInvitationsSection({
             onChange={(e) => setMemberCodeInput(e.target.value)}
             placeholder={myPublicCode || "DVR-XXXXXX"}
             autoComplete="off"
-            className="flex-1 min-w-0 rounded-full bg-white/[0.06] border border-white/15 hover:border-white/25 focus:border-rosegold/70 focus:bg-white/[0.08] focus:outline-none focus:ring-2 focus:ring-rosegold/20 px-4 min-h-[46px] text-sm font-mono uppercase tracking-[0.06em] text-ivory placeholder:text-mist/65 transition-all"
+            className="input-lux flex-1 min-w-0 rounded-full px-4 min-h-[46px] text-sm font-mono uppercase tracking-[0.06em]"
           />
           <button
             type="submit"
@@ -712,9 +712,7 @@ export function MemberDateInvitationsSection({
       </div>
 
       {/* Heart divider beneath the card */}
-      <div className="ornament-divider my-7" aria-hidden="true">
-        <span className="text-base leading-none">♡</span>
-      </div>
+      <HeartDivider className="my-7" />
 
       {loadError && (
         <p className="text-xs text-rosegold">

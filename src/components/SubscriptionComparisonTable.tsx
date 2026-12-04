@@ -40,14 +40,14 @@ function renderCellValue(value: string, isPrive: boolean) {
 export function SubscriptionComparisonTable() {
   return (
     <div className="space-y-4">
-      <div className="glass-strong rounded-[2rem] border border-white/10 overflow-hidden">
+      <div className="glass-strong glow-border rounded-[2rem] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[520px] text-sm border-collapse">
             <thead>
-              <tr className="border-b border-white/10">
+              <tr className="border-b hairline">
                 <th
                   scope="col"
-                  className="sticky left-0 z-10 bg-obsidian/95 backdrop-blur-md text-left py-4 px-4 sm:p-5 text-mist font-normal text-[0.7rem] uppercase tracking-[0.2em]"
+                  className="sticky left-0 z-10 bg-onyx/95 backdrop-blur-md text-left py-4 px-4 sm:p-5 text-mist font-normal text-[0.7rem] uppercase tracking-[0.2em]"
                 >
                   Feature
                 </th>
@@ -87,7 +87,7 @@ export function SubscriptionComparisonTable() {
                   <th
                     scope="row"
                     className={`sticky left-0 z-10 text-left font-normal py-3.5 px-4 sm:p-4 sm:pl-5 text-xs sm:text-sm text-ivory-dim/95 whitespace-nowrap ${
-                      idx % 2 === 1 ? "bg-[#141016]/95" : "bg-obsidian/95"
+                      idx % 2 === 1 ? "bg-coal/95" : "bg-onyx/95"
                     } backdrop-blur-md`}
                   >
                     {row.feature}

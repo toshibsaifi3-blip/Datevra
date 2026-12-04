@@ -743,17 +743,31 @@ function withEffectiveTier(
   return { ...u, plan: effectivePlan };
 }
 
+/** Strips private contact fields (`phone`, `email`) for public discovery and cross-member lookups. */
+function toPublicProfile(u: UserProfile): UserProfile {
+  const { phone: _phone, ...rest } = u;
+  void _phone;
+  return { ...rest, email: "", isAdmin: false };
+}
+
 export function getUser(id: string): UserProfile | undefined {
   const db = load();
   const u = db.users.find((x) => x.id === id);
-  return u ? withEffectiveTier(u, db) : undefined;
+  if (!u) return undefined;
+  const effective = withEffectiveTier(u, db);
+  // If a regular member is looking up another member, never expose phone or email.
+  const session = getSession();
+  if (session && session.role !== "admin" && session.userId !== id) {
+    return toPublicProfile(effective);
+  }
+  return effective;
 }
 
 export function listProfiles(): UserProfile[] {
   const db = load();
   return db.users
     .filter((u) => u.id !== "admin-1")
-    .map((u) => withEffectiveTier(u, db));
+    .map((u) => toPublicProfile(withEffectiveTier(u, db)));
 }
 
 export function updateUser(id: string, patch: Partial<UserProfile>): UserProfile | undefined {
@@ -762,7 +776,7 @@ export function updateUser(id: string, patch: Partial<UserProfile>): UserProfile
   if (!u) return undefined;
   const originalRegisteredCity = u.registeredCity ?? u.city;
   const previousCity = u.city;
-  // Membership tier and verification fields are strictly server/admin-managed and cannot be self-edited via profile updates
+  // Membership tier, verification fields, and private registration phone are never overwritten via public profile edits
   const {
     plan: _ignoredPlan,
     planExpiresAt: _ignoredExpiry,
@@ -772,6 +786,7 @@ export function updateUser(id: string, patch: Partial<UserProfile>): UserProfile
     verificationReviewedBy: _ignoredVerBy,
     verificationNote: _ignoredVerNote,
     isAdmin: _ignoredIsAdmin,
+    phone: _ignoredPhone,
     ...safePatch
   } = patch;
   void _ignoredPlan;
@@ -782,6 +797,7 @@ export function updateUser(id: string, patch: Partial<UserProfile>): UserProfile
   void _ignoredVerBy;
   void _ignoredVerNote;
   void _ignoredIsAdmin;
+  void _ignoredPhone;
   Object.assign(u, safePatch);
   if (safePatch.city !== undefined) {
     const cleanCity = sanitizeRealLocation(safePatch.city);

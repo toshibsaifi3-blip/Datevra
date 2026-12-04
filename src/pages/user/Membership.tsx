@@ -713,8 +713,8 @@ export default function Membership() {
                     transition={{ type: "spring", stiffness: 240, damping: 22 }}
                     className={`relative rounded-[2rem] p-5 sm:p-7 h-full flex flex-col ${
                       featured
-                        ? "glass-strong glow-border animate-glow-pulse"
-                        : "glass border border-white/10 card-hover"
+                        ? "glass-strong glow-border card-hover"
+                        : "glass card-hover"
                     } ${isCurrent ? "ring-1 ring-rosegold/60" : ""}`}
                   >
                     <div className="absolute inset-0 rounded-[2rem] overflow-hidden pointer-events-none">

@@ -1,6 +1,6 @@
 /**
  * Phone number helpers with country code selection and ITU-T E.164 validation.
- * Used across Sign-Up, Login (Phone OTP), Onboarding, and Profile settings.
+ * Used across Sign-Up (profile contact field), Onboarding, and Profile settings.
  */
 
 export interface CountryDialCode {
@@ -113,4 +113,43 @@ export function splitE164Phone(phone: string | null | undefined): {
     countryCode: DEFAULT_COUNTRY_CODE,
     nationalNumber: normalizeNationalDigits(clean),
   };
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const E164_PATTERN = /^\+[1-9]\d{6,14}$/;
+
+export function isValidEmail(email: string): boolean {
+  return EMAIL_PATTERN.test(String(email ?? "").trim());
+}
+
+export function isValidE164Phone(phone: string): boolean {
+  return E164_PATTERN.test(String(phone ?? "").trim());
+}
+
+export type RegistrationContactValidationResult =
+  | { ok: true; email: string; phoneE164: string }
+  | { ok: false; error: string };
+
+/**
+ * Validates that both Email Address and Phone Number are present and well-formed
+ * during Datevra registration. OTP is sent to Email ONLY; phone is stored as
+ * mandatory profile contact info and never triggers SMS verification.
+ */
+export function validateRegistrationContact(
+  email: string,
+  countryCode: string,
+  phoneDigits: string,
+): RegistrationContactValidationResult {
+  const cleanEmail = String(email ?? "").trim().toLowerCase();
+  if (!cleanEmail) {
+    return { ok: false, error: "Please enter your email address." };
+  }
+  if (!isValidEmail(cleanEmail)) {
+    return { ok: false, error: "Please enter a valid email address." };
+  }
+  const phoneCheck = validatePhoneNumber(countryCode, phoneDigits);
+  if (!phoneCheck.ok) {
+    return { ok: false, error: phoneCheck.error };
+  }
+  return { ok: true, email: cleanEmail, phoneE164: phoneCheck.e164 };
 }

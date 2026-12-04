@@ -41,6 +41,7 @@ import {
   formatE164Phone,
   splitE164Phone,
   validatePhoneNumber,
+  validateRegistrationContact,
 } from "./src/lib/phone";
 import {
   hasSeenSelectKeychain,
@@ -48,6 +49,14 @@ import {
   markSelectKeychainSeen,
   shouldTriggerSelectMugAnimation,
 } from "./src/components/SelectMugKeychain";
+import {
+  MEMBER_PROFILE_COLUMNS,
+  MEMBER_PROFILE_COLUMNS_BASE,
+  mapMemberSearchCandidate,
+  mapProfile,
+  mapPublicProfile,
+  unmapProfilePatch,
+} from "./src/lib/supabase/mappers";
 import * as mockDb from "./src/lib/mockDb";
 import type { MatchPreferences, UserProfile } from "./src/lib/types";
 
@@ -275,7 +284,7 @@ describe("DATEVRA MASTER PRODUCTION REPAIRS (ALL 10 TASKS)", () => {
     assert.match(m040, /WHEN cp\.interested_in IN \('women', 'woman', 'female'\)[\s\S]*lower\(btrim\(COALESCE\(p\.gender, ''\)\)\) IN \('woman', 'female'\)/);
   });
 
-  it("TASK 5: Last Name, Phone Number (E.164 + country codes), Google OAuth, Apple OAuth, and Phone OTP", () => {
+  it("TASK 5: Email-only OTP auth, mandatory Email + Phone registration validation, Google/Apple OAuth, and zero SMS/Phone OTP", () => {
     assert.ok(COUNTRY_CODES.length >= 10);
     assert.equal(DEFAULT_COUNTRY_CODE, "+91");
     assert.equal(formatE164Phone("+91", "98765 43210"), "+919876543210");
@@ -283,7 +292,19 @@ describe("DATEVRA MASTER PRODUCTION REPAIRS (ALL 10 TASKS)", () => {
     assert.equal(validatePhoneNumber("+91", "123").ok, false);
     assert.deepEqual(splitE164Phone("+919876543210"), { countryCode: "+91", nationalNumber: "9876543210" });
 
-    // Demo registration persists lastName + phone
+    // Registration validation: valid email + phone accepted; missing/invalid email or phone rejected
+    const validContact = validateRegistrationContact("kabir.m@datevra.test", "+91", "98112 23344");
+    assert.equal(validContact.ok, true);
+    if (validContact.ok) {
+      assert.equal(validContact.email, "kabir.m@datevra.test");
+      assert.equal(validContact.phoneE164, "+919811223344");
+    }
+    assert.equal(validateRegistrationContact("", "+91", "9811223344").ok, false, "Missing email must be rejected");
+    assert.equal(validateRegistrationContact("kabir.m@datevra.test", "+91", "").ok, false, "Missing phone must be rejected");
+    assert.equal(validateRegistrationContact("not-an-email", "+91", "9811223344").ok, false, "Invalid email must be rejected");
+    assert.equal(validateRegistrationContact("kabir.m@datevra.test", "+91", "12345").ok, false, "Invalid phone must be rejected");
+
+    // Demo registration persists lastName + phone and rejects duplicate email
     const reg = mockDb.register({
       firstName: "Kabir",
       lastName: "Malhotra",
@@ -301,25 +322,57 @@ describe("DATEVRA MASTER PRODUCTION REPAIRS (ALL 10 TASKS)", () => {
     assert.equal(saved?.lastName, "Malhotra");
     assert.equal(saved?.phone, "+919811223344");
 
-    // Auth service wires Google, Apple, Phone OTP, and zero datevra.com redirects
+    // Existing-user email/password login works and rejects wrong password
+    mockDb.logout();
+    const badLogin = mockDb.login("kabir.m@datevra.test", "WrongPass!");
+    assert.equal(badLogin.ok, false);
+    const goodLogin = mockDb.login("kabir.m@datevra.test", "Password123!");
+    assert.equal(goodLogin.ok, true);
+
+    // Auth service wires Email OTP (signUp + verifyOtp type signup), Google & Apple OAuth, zero SMS/Phone OTP/Twilio
     const authTs = read("src/lib/supabase/auth.ts");
+    const authCtx = read("src/context/AuthContext.tsx");
+    const envExample = read(".env.example");
     assert.match(authTs, /supaSignInWithOAuth/);
     assert.match(authTs, /provider:\s*"google" \| "apple"/);
     assert.match(authTs, /const redirectTo = `\$\{window\.location\.origin\}\/app`;/);
-    assert.match(authTs, /supaSendPhoneOtp/);
-    assert.match(authTs, /supaVerifyPhoneOtp/);
+    assert.match(authTs, /c\.auth\.signUp\(/);
+    assert.match(authTs, /verifyOtp\(\{[\s\S]*type:\s*"signup"/);
+    assert.match(authTs, /supaResendSignupOtp/);
     assert.match(authTs, /supaEnsureProfile/);
+    assert.doesNotMatch(authTs, /supaSendPhoneOtp|supaVerifyPhoneOtp|signInWithOtp|type:\s*"sms"|twilio/i);
+    assert.doesNotMatch(authCtx, /sendPhoneOtp|verifyPhoneOtp|supaSendPhoneOtp|supaVerifyPhoneOtp/);
+    assert.doesNotMatch(envExample, /TWILIO|MSG91/);
     assert.doesNotMatch(authTs, /datevra\.com/i);
 
+    // Register: single panel, both Email & Phone mandatory, exact button text, email OTP only, no tabs/SMS
     const registerTsx = read("src/pages/public/Register.tsx");
-    const loginTsx = read("src/pages/public/Login.tsx");
     assert.match(registerTsx, /Last name/i);
+    assert.match(registerTsx, /Email address/i);
     assert.match(registerTsx, /Phone number/i);
+    assert.match(registerTsx, /Send Email Verification Code/);
+    assert.match(registerTsx, /verifySignupOtp/);
+    assert.match(registerTsx, /resendSignupOtp/);
     assert.match(registerTsx, /Continue with Google/);
     assert.match(registerTsx, /Continue with Apple/);
+    assert.doesNotMatch(registerTsx, /sendPhoneOtp|verifyPhoneOtp|phone_otp|Phone Number OTP|Email & Password/);
+
+    // Login: restored email + password + Google & Apple OAuth, zero Phone OTP or tab switcher
+    const loginTsx = read("src/pages/public/Login.tsx");
+    assert.match(loginTsx, /Email address/i);
+    assert.match(loginTsx, /Password/i);
+    assert.match(loginTsx, /Sign in/);
+    assert.match(loginTsx, /Forgot password\?/);
     assert.match(loginTsx, /oauthBusy === "google"/);
     assert.match(loginTsx, /oauthBusy === "apple"/);
-    assert.match(loginTsx, /Phone OTP/);
+    assert.doesNotMatch(loginTsx, /sendPhoneOtp|verifyPhoneOtp|Phone OTP|setMode\(/);
+
+    // Preserved Dates & Invitations UI refinements
+    const bookingsTsx = read("src/pages/user/Bookings.tsx");
+    const memberInvTsx = read("src/components/MemberDateInvitationsSection.tsx");
+    assert.match(bookingsTsx, /Find &amp; Invite Members|Find & Invite Members/);
+    assert.match(memberInvTsx, /Invite by Member Code/);
+    assert.match(memberInvTsx, /Search by name or member code\.\.\./);
   });
 
   it("TASK 6: Membership pass code input is wide enough on desktop for full 18-character MEM-XXXX-XXXX-XXXX code", () => {
@@ -416,5 +469,144 @@ describe("DATEVRA MASTER PRODUCTION REPAIRS (ALL 10 TASKS)", () => {
     assert.match(m040NoComments, /ADD COLUMN IF NOT EXISTS confirmation_email_sent_at/);
     assert.match(m040NoComments, /CREATE OR REPLACE FUNCTION public\.service_activate_verified_experience_payment/);
     assert.match(m040NoComments, /CREATE OR REPLACE FUNCTION public\.service_mark_booking_email_sent/);
+  });
+
+  it("TASK 11: Phone number privacy — mandatory at registration, stored internally, never exposed in public profiles, discovery, search, or client profile queries", () => {
+    // 1. Member column projections strictly exclude `phone`
+    assert.doesNotMatch(MEMBER_PROFILE_COLUMNS, /\bphone\b/i);
+    assert.doesNotMatch(MEMBER_PROFILE_COLUMNS_BASE, /\bphone\b/i);
+
+    // 2. Mappers strip phone by default & on public profiles; only authorized admin option includes phone
+    const rawRow = {
+      id: "user-privacy-1",
+      email: "private@datevra.test",
+      first_name: "Ananya",
+      last_name: "Verma",
+      phone: "+919822334455",
+      age: 26,
+      gender: "woman",
+      interested_in: "men",
+      city: "Mumbai",
+      created_at: new Date().toISOString(),
+    };
+    const memberMapped = mapProfile(rawRow);
+    assert.equal(memberMapped.phone, undefined, "Default mapProfile must NOT expose phone");
+    assert.equal("phone" in memberMapped, false, "Default mapProfile must NOT include phone key");
+
+    const publicMapped = mapPublicProfile(rawRow);
+    assert.equal(publicMapped.phone, undefined, "mapPublicProfile must NOT expose phone");
+    assert.equal("phone" in publicMapped, false, "mapPublicProfile must NOT include phone key");
+    assert.equal(publicMapped.email, "", "mapPublicProfile must NOT expose email");
+
+    const adminMapped = mapProfile(rawRow, { includePhone: true });
+    assert.equal(adminMapped.phone, "+919822334455", "Authorized admin mapper retains phone");
+
+    // 3. Routine profile edits cannot overwrite/clear phone
+    const patchRow = unmapProfilePatch({ firstName: "Ananya", phone: "" });
+    assert.equal("phone" in patchRow, false, "unmapProfilePatch must never mutate profiles.phone");
+
+    // 4. Demo backend stores phone at registration, preserves it across profile edits,
+    //    and NEVER exposes it in listProfiles(), cross-member getUser(), or member search
+    const regA = mockDb.register({
+      firstName: "Meera",
+      lastName: "Kapoor",
+      phone: "+919800112233",
+      email: "meera.privacy@datevra.test",
+      password: "Password123!",
+      age: 26,
+      gender: "woman",
+      interestedIn: "men",
+      city: "Mumbai",
+    });
+    assert.equal(regA.ok, true);
+    if (!regA.ok) throw new Error(regA.error);
+
+    // Profile edit must preserve stored registration phone
+    mockDb.updateUser(regA.session.userId, { bio: "Updated bio", phone: "" });
+    const internalRecord = mockDb.allUsers().find((u) => u.id === regA.session.userId);
+    assert.equal(internalRecord?.phone, "+919800112233", "Profile edit must preserve stored phone internally");
+
+    // Public discovery list must NEVER expose phone or email
+    const publicList = mockDb.listProfiles();
+    for (const p of publicList) {
+      assert.equal(p.phone, undefined, `Public discovery profile ${p.id} must not expose phone`);
+      assert.equal("phone" in p, false, `Public discovery profile ${p.id} must not contain phone key`);
+      assert.equal(p.email, "", `Public discovery profile ${p.id} must not expose email`);
+    }
+
+    // Another signed-in member looking up Meera via getUser or search must NEVER see her phone
+    const regB = mockDb.register({
+      firstName: "Rohan",
+      lastName: "Joshi",
+      phone: "+919800445566",
+      email: "rohan.privacy@datevra.test",
+      password: "Password123!",
+      age: 28,
+      gender: "man",
+      interestedIn: "women",
+      city: "Mumbai",
+    });
+    assert.equal(regB.ok, true);
+    if (!regB.ok) throw new Error(regB.error);
+
+    const viewedOther = mockDb.getUser(regA.session.userId);
+    assert.ok(viewedOther, "Other member profile should be readable");
+    assert.equal(viewedOther.phone, undefined, "Cross-member getUser must NOT expose phone");
+    assert.equal("phone" in viewedOther, false, "Cross-member getUser must NOT contain phone key");
+    assert.equal(viewedOther.email, "", "Cross-member getUser must NOT expose email");
+
+    // Member search candidate mapper NEVER includes phone or email even if passed in a row
+    const candidate = mapMemberSearchCandidate({
+      id: regA.session.userId,
+      first_name: "Meera",
+      age: 26,
+      city: "Mumbai",
+      photo: "",
+      verified: true,
+      plan_id: "free",
+      public_member_code: "DV-123456",
+      phone: "+919800112233",
+      email: "meera.privacy@datevra.test",
+    });
+    assert.equal("phone" in (candidate as unknown as Record<string, unknown>), false, "Member search candidate must NEVER expose phone");
+    assert.equal("email" in (candidate as unknown as Record<string, unknown>), false, "Member search candidate must NEVER expose email");
+
+    // 5. Public/member UI pages never display phone numbers
+    const memberUiFiles = [
+      "src/pages/user/Profile.tsx",
+      "src/pages/user/Onboarding.tsx",
+      "src/pages/user/Discover.tsx",
+      "src/pages/public/DiscoverPublic.tsx",
+      "src/pages/user/Likes.tsx",
+      "src/pages/user/Matches.tsx",
+      "src/pages/user/Chat.tsx",
+      "src/pages/user/Bookings.tsx",
+      "src/pages/user/Dashboard.tsx",
+      "src/components/MemberDateInvitationsSection.tsx",
+    ];
+    for (const file of memberUiFiles) {
+      const content = read(file);
+      assert.doesNotMatch(content, /\.phone\b|phoneDigits|Phone number/i, `${file} must not display or reference phone`);
+    }
+
+    // 6. Supabase auth/db member queries use explicit phone-free column projection & mapPublicProfile
+    const authTs = read("src/lib/supabase/auth.ts");
+    const dbTs = read("src/lib/supabase/db.ts");
+    assert.match(authTs, /select\(MEMBER_PROFILE_COLUMNS\)/);
+    assert.doesNotMatch(authTs, /from\("profiles"\)\s*\.select\("\*"\)/);
+    assert.match(dbTs, /select\(MEMBER_PROFILE_COLUMNS\)/);
+    assert.match(dbTs, /mapPublicProfile\(row\)/);
+    assert.match(dbTs, /mapPublicProfile\(r\)/);
+    assert.match(dbTs, /includePhone:\s*true/);
+
+    // 7. SQL public discovery and member search functions never select or return phone
+    const m036 = read("db/migrations/036_discovery_active_membership_tier.sql");
+    const m038 = read("db/migrations/038_member_date_invitations_and_reservations.sql");
+    const m040 = read("db/migrations/040_master_production_repairs.sql");
+    const discoveryFn = m040.slice(m040.indexOf("CREATE OR REPLACE FUNCTION public.discovery_profiles("));
+    assert.doesNotMatch(discoveryFn.slice(0, discoveryFn.indexOf("$$;")), /\bp\.phone\b|\bphone\s+text\b/i);
+    assert.doesNotMatch(m036, /\bp\.phone\b|\bphone\s+text\b/i);
+    const searchFn = m038.slice(m038.indexOf("CREATE OR REPLACE FUNCTION public.search_members_for_date_invitation("));
+    assert.doesNotMatch(searchFn.slice(0, searchFn.indexOf("$$;")), /\bp\.phone\b|\bphone\s+text\b/i);
   });
 });

@@ -83,8 +83,11 @@ import {
   mapNotification,
   mapPayment,
   mapPlan,
+  MEMBER_PROFILE_COLUMNS,
+  MEMBER_PROFILE_COLUMNS_BASE,
   mapPrefs,
   mapProfile,
+  mapPublicProfile,
   mapReport,
   mapSettings,
   mapSubscription,
@@ -138,28 +141,42 @@ function ordered(a: string, b: string): [string, string] {
 
 /* ---------------- profiles & prefs ---------------- */
 
+function isMissingColumnError(err: { code?: string } | null | undefined): boolean {
+  return err?.code === "42703" || err?.code === "PGRST204";
+}
+
 async function getUser(id: string): Promise<UserProfile | undefined> {
   const uid = await me().catch(() => null);
   if (uid && uid === id) {
-    const res = await sb().from("profiles").select("*").eq("id", id).maybeSingle();
+    let res = await sb()
+      .from("profiles")
+      .select(MEMBER_PROFILE_COLUMNS)
+      .eq("id", id)
+      .maybeSingle();
+    if (res.error && isMissingColumnError(res.error)) {
+      res = await sb()
+        .from("profiles")
+        .select(MEMBER_PROFILE_COLUMNS_BASE)
+        .eq("id", id)
+        .maybeSingle();
+    }
     if (res.error || !res.data) return undefined;
     return mapProfile(res.data as Record<string, unknown>);
   }
-  // Member-safe lookup via SECURITY DEFINER function (migration 003).
-  // The old profiles_public view cannot be used: views run with the
-  // caller's privileges, so its underlying own-row RLS would hide everyone.
+  // Member-safe lookup via SECURITY DEFINER function (migration 003 / 036).
+  // Maps through mapPublicProfile so phone and email are guaranteed absent.
   const res = await sb().rpc("discovery_profile", { p_id: id });
   if (res.error) throw new Error(`Could not load profile: ${res.error.message}`);
   const row = (res.data as Record<string, unknown>[] | null)?.[0];
-  return row ? mapProfile(row) : undefined;
+  return row ? mapPublicProfile(row) : undefined;
 }
 
 async function listProfiles(): Promise<UserProfile[]> {
-  // Member-safe discovery set via SECURITY DEFINER function (migration 003).
+  // Member-safe discovery set via SECURITY DEFINER function (migration 003 / 040).
   const res = await sb().rpc("discovery_profiles");
   const rows = throwIf(res, "Could not load profiles") as Record<string, unknown>[];
   return rows
-    .map((r) => mapProfile(r))
+    .map((r) => mapPublicProfile(r))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 200);
 }
@@ -180,12 +197,21 @@ async function updateUser(id: string, patch: Partial<UserProfile>): Promise<User
     }
   }
   const dbPatch = unmapProfilePatch(patchWithCompleteness);
-  const res = await sb()
+  const payload = { ...dbPatch, last_active: new Date().toISOString() };
+  let res = await sb()
     .from("profiles")
-    .update({ ...dbPatch, last_active: new Date().toISOString() })
+    .update(payload)
     .eq("id", id)
-    .select("*")
+    .select(MEMBER_PROFILE_COLUMNS)
     .maybeSingle();
+  if (res.error && isMissingColumnError(res.error)) {
+    res = await sb()
+      .from("profiles")
+      .update(payload)
+      .eq("id", id)
+      .select(MEMBER_PROFILE_COLUMNS_BASE)
+      .maybeSingle();
+  }
   if (res.error || !res.data) return undefined;
   return mapProfile(res.data as Record<string, unknown>);
 }
@@ -1320,8 +1346,11 @@ async function saveSettings(s: PlatformSettings, actorId: string): Promise<void>
 /* ---------------- admin: users & analytics ---------------- */
 
 async function allUsers(): Promise<UserProfile[]> {
+  // Admin-only query enforced by profiles_admin_all RLS; preserves internal phone access for authorized admins.
   const res = await sb().from("profiles").select("*").order("created_at", { ascending: false }).limit(500);
-  return throwIf(res, "Could not load users").map((r) => mapProfile(r as Record<string, unknown>));
+  return throwIf(res, "Could not load users").map((r) =>
+    mapProfile(r as Record<string, unknown>, { includePhone: true }),
+  );
 }
 
 async function setUserVerified(

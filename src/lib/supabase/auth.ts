@@ -1,12 +1,18 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabase } from "../supabase";
-import { mapProfile, unmapPrefs } from "./mappers";
+import { isValidE164Phone, isValidEmail } from "../phone";
+import {
+  MEMBER_PROFILE_COLUMNS,
+  MEMBER_PROFILE_COLUMNS_BASE,
+  mapProfile,
+  unmapPrefs,
+} from "./mappers";
 import type { UserProfile } from "../types";
 
 export interface AuthResult {
   ok: boolean;
   error?: string;
-  /** Set when sign-up succeeded but email verification is still pending. */
+  /** Set when sign-up succeeded and 6-digit email OTP verification is still pending. */
   needsVerification?: boolean;
   userId?: string;
 }
@@ -22,19 +28,31 @@ export async function supaGetUserId(): Promise<string | null> {
   return data.session?.user.id ?? null;
 }
 
+function isMissingColumnError(err: { code?: string } | null | undefined): boolean {
+  return err?.code === "42703" || err?.code === "PGRST204";
+}
+
 export async function supaGetProfile(userId: string): Promise<UserProfile | null> {
-  const { data, error } = await client()
+  const c = client();
+  let res = await c
     .from("profiles")
-    .select("*")
+    .select(MEMBER_PROFILE_COLUMNS)
     .eq("id", userId)
     .maybeSingle();
-  if (error || !data) return null;
-  return mapProfile(data as Record<string, unknown>);
+  if (res.error && isMissingColumnError(res.error)) {
+    res = await c
+      .from("profiles")
+      .select(MEMBER_PROFILE_COLUMNS_BASE)
+      .eq("id", userId)
+      .maybeSingle();
+  }
+  if (res.error || !res.data) return null;
+  return mapProfile(res.data as Record<string, unknown>);
 }
 
 /**
- * Ensures an authenticated Supabase user (Email, Google OAuth, Apple OAuth,
- * or Phone OTP) has a corresponding `profiles` + `match_preferences` row.
+ * Ensures an authenticated Supabase user (Email, Google OAuth, or Apple OAuth)
+ * has a corresponding `profiles` + `match_preferences` row.
  * Uses idempotent upserts (`ignoreDuplicates: true`) so existing accounts
  * are never overwritten or duplicated.
  */
@@ -42,10 +60,21 @@ export async function supaEnsureProfile(
   userId: string,
   overrides?: Partial<SupaSignUpInput>,
 ): Promise<UserProfile | null> {
-  const existing = await supaGetProfile(userId);
-  if (existing) return existing;
-
   const c = client();
+  const existing = await supaGetProfile(userId);
+  if (existing) {
+    const cleanOverridePhone = overrides?.phone?.trim() || "";
+    if (cleanOverridePhone) {
+      // Backfill phone server-side only when null/empty so phone is never fetched to the client.
+      await c
+        .from("profiles")
+        .update({ phone: cleanOverridePhone, last_active: new Date().toISOString() })
+        .eq("id", userId)
+        .or("phone.is.null,phone.eq.");
+    }
+    return existing;
+  }
+
   const { data: userRes } = await c.auth.getUser();
   const authUser = userRes.user;
   if (!authUser || authUser.id !== userId) return null;
@@ -70,12 +99,11 @@ export async function supaEnsureProfile(
   const phone =
     overrides?.phone?.trim() ||
     (typeof meta.phone === "string" && meta.phone.trim()) ||
-    authUser.phone?.trim() ||
     "";
   const email =
     overrides?.email?.trim().toLowerCase() ||
     authUser.email?.trim().toLowerCase() ||
-    (phone ? `${phone.replace(/\D/g, "")}@phone.datevra.local` : `${userId}@member.datevra.local`);
+    `${userId}@member.datevra.local`;
   const rawAge = Number(overrides?.age ?? meta.age);
   const safeAge = Number.isFinite(rawAge) && rawAge >= 18 && rawAge <= 100 ? rawAge : 18;
   const gender = (overrides?.gender ?? (meta.gender as UserProfile["gender"])) || "woman";
@@ -131,15 +159,16 @@ export async function supaSignIn(
   password: string,
 ): Promise<AuthResult> {
   const c = client();
+  const cleanEmail = email.trim().toLowerCase();
   const { data, error } = await c.auth.signInWithPassword({
-    email: email.trim().toLowerCase(),
+    email: cleanEmail,
     password,
   });
   if (error) return { ok: false, error: friendlyAuthError(error.message) };
   const uid = data.user?.id;
   if (!uid) return { ok: false, error: "Sign-in failed. Please try again." };
 
-  const profile = await supaEnsureProfile(uid, { email: email.trim().toLowerCase() });
+  const profile = await supaEnsureProfile(uid, { email: cleanEmail });
   if (!profile) {
     return { ok: false, error: "Signed in, but your profile could not be loaded. Contact support." };
   }
@@ -149,7 +178,8 @@ export async function supaSignIn(
 export interface SupaSignUpInput {
   firstName: string;
   lastName?: string;
-  phone?: string;
+  /** Mandatory E.164 phone number stored on `profiles.phone` as profile contact info only (never triggers SMS). */
+  phone: string;
   email: string;
   password: string;
   age: number;
@@ -158,11 +188,30 @@ export interface SupaSignUpInput {
   city: string;
 }
 
+/**
+ * Registers a member using Supabase Email Auth (sends email OTP via configured Resend SMTP).
+ * Both email and phone number are mandatory; phone is stored in profile metadata/column only
+ * and is never used as an SMS or phone authentication factor.
+ */
 export async function supaSignUp(input: SupaSignUpInput): Promise<AuthResult> {
-  const c = client();
   const email = input.email.trim().toLowerCase();
+  const phone = input.phone.trim();
   const lastName = input.lastName?.trim() || "";
-  const phone = input.phone?.trim() || "";
+
+  if (!email) {
+    return { ok: false, error: "Please enter your email address." };
+  }
+  if (!isValidEmail(email)) {
+    return { ok: false, error: "Please enter a valid email address." };
+  }
+  if (!phone) {
+    return { ok: false, error: "Please enter your phone number." };
+  }
+  if (!isValidE164Phone(phone)) {
+    return { ok: false, error: "Please enter a valid phone number including country code." };
+  }
+
+  const c = client();
   const { data, error } = await c.auth.signUp({
     email,
     password: input.password,
@@ -191,8 +240,8 @@ export async function supaSignUp(input: SupaSignUpInput): Promise<AuthResult> {
     };
   }
 
-  // No session yet → email confirmation is on. Profile row is created
-  // on OTP verification or first sign-in once the user verifies.
+  // No session yet → email OTP confirmation via Resend SMTP is pending.
+  // Profile row is created only after email OTP verification succeeds.
   if (!data.session) {
     return { ok: true, userId: uid, needsVerification: true };
   }
@@ -249,49 +298,6 @@ export async function supaSignInWithOAuth(
   return { ok: true };
 }
 
-/**
- * Sends a 6-digit SMS OTP to an E.164 phone number via Supabase Auth.
- * Requires an SMS provider configured in Supabase Auth Dashboard.
- */
-export async function supaSendPhoneOtp(phoneE164: string): Promise<AuthResult> {
-  const c = client();
-  const { error } = await c.auth.signInWithOtp({
-    phone: phoneE164.trim(),
-  });
-  if (error) return { ok: false, error: friendlyAuthError(error.message) };
-  return { ok: true };
-}
-
-/**
- * Verifies a 6-digit SMS OTP for Phone Sign-In / Sign-Up and ensures
- * the member's `profiles` + `match_preferences` rows exist cleanly.
- */
-export async function supaVerifyPhoneOtp(
-  phoneE164: string,
-  token: string,
-  profile?: Partial<SupaSignUpInput>,
-): Promise<AuthResult> {
-  const c = client();
-  const cleanPhone = phoneE164.trim();
-  const { data, error } = await c.auth.verifyOtp({
-    phone: cleanPhone,
-    token: token.trim(),
-    type: "sms",
-  });
-  if (error) return { ok: false, error: friendlyOtpError(error.message) };
-  const uid = data.user?.id;
-  if (!uid) return { ok: false, error: "Phone verification failed. Please try again." };
-
-  const ensured = await supaEnsureProfile(uid, {
-    ...profile,
-    phone: cleanPhone,
-  });
-  if (!ensured) {
-    return { ok: false, error: "Phone verified, but your profile could not be loaded. Contact support." };
-  }
-  return { ok: true, userId: uid };
-}
-
 export async function supaSignOut(): Promise<void> {
   await client().auth.signOut();
 }
@@ -307,9 +313,9 @@ export async function supaSendPasswordReset(email: string): Promise<AuthResult> 
 }
 
 /**
- * Verify the 6-digit email OTP sent at signup. On success Supabase creates
- * a session; we then create the profile + match preferences so the user
- * lands authenticated (mirrors the confirmed-signup branch of supaSignUp).
+ * Verify the 6-digit email OTP sent at signup via Resend SMTP. On success Supabase creates
+ * a session; we then create the profile (including the mandatory phone contact field) +
+ * match preferences so the user lands authenticated without creating duplicates.
  */
 export async function supaVerifySignupOtp(
   email: string,
@@ -318,6 +324,7 @@ export async function supaVerifySignupOtp(
 ): Promise<AuthResult> {
   const c = client();
   const cleanEmail = email.trim().toLowerCase();
+  const cleanPhone = profile.phone.trim();
   const { data, error } = await c.auth.verifyOtp({
     email: cleanEmail,
     token: token.trim(),
@@ -335,7 +342,7 @@ export async function supaVerifySignupOtp(
       email: cleanEmail,
       first_name: profile.firstName.trim(),
       last_name: profile.lastName?.trim() || "",
-      phone: profile.phone?.trim() || "",
+      phone: cleanPhone,
       age: profile.age,
       gender: profile.gender,
       interested_in: profile.interestedIn,
@@ -359,6 +366,13 @@ export async function supaVerifySignupOtp(
         minSharedInterests: 1,
       }),
     });
+  } else if (cleanPhone) {
+    // Backfill phone server-side only when null/empty without exposing phone to the client.
+    await c
+      .from("profiles")
+      .update({ phone: cleanPhone, last_active: new Date().toISOString() })
+      .eq("id", uid)
+      .or("phone.is.null,phone.eq.");
   }
   return { ok: true, userId: uid };
 }
@@ -399,13 +413,9 @@ export function friendlyAuthError(message: string): string {
   if (m.includes("email not confirmed")) return "Please verify your email first — check your inbox for the 6-digit code.";
   if (
     m.includes("unsupported provider") ||
-    m.includes("provider is not enabled") ||
-    m.includes("phone_provider_disabled")
+    m.includes("provider is not enabled")
   ) {
     return "This sign-in provider is not enabled in Supabase Auth yet. Please use email sign-in or contact support.";
-  }
-  if (m.includes("sms") && (m.includes("provider") || m.includes("not configured") || m.includes("failed"))) {
-    return "SMS OTP delivery is not configured on the server yet. Please sign in with email or try again later.";
   }
   if (
     m.includes("already registered") ||

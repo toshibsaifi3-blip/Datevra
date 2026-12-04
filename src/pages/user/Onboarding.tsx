@@ -31,12 +31,6 @@ import {
   type BasicIdentityErrors,
 } from "../../lib/profileFields";
 import { sanitizeRealLocation } from "../../data/worldLocations";
-import {
-  COUNTRY_CODES,
-  DEFAULT_COUNTRY_CODE,
-  splitE164Phone,
-  validatePhoneNumber,
-} from "../../lib/phone";
 import type { Gender, InterestedIn, UserProfile } from "../../lib/types";
 
 const STEPS = [
@@ -64,8 +58,6 @@ export default function Onboarding() {
   const [step, setStep] = useState(1);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
-  const [countryCode, setCountryCode] = useState(DEFAULT_COUNTRY_CODE);
-  const [phoneDigits, setPhoneDigits] = useState("");
   const [age, setAge] = useState(25);
   const [gender, setGender] = useState<Gender>("woman");
   const [city, setCity] = useState(CITIES[0]);
@@ -99,9 +91,6 @@ export default function Onboarding() {
 
     setFirstName(user.firstName || "");
     setLastName(user.lastName || "");
-    const split = splitE164Phone(user.phone);
-    setCountryCode(split.countryCode);
-    setPhoneDigits(split.nationalNumber);
     setAge(user.age >= 18 ? user.age : 18);
     setGender(user.gender || "woman");
     setCity(sanitizeRealLocation(user.city) || CITIES[0]);
@@ -150,15 +139,9 @@ export default function Onboarding() {
 
   const buildPatchForStep = (currentStep: number): Partial<UserProfile> | null => {
     if (currentStep === 1) {
-      let phoneVal = "";
-      if (phoneDigits.trim()) {
-        const res = validatePhoneNumber(countryCode, phoneDigits);
-        if (res.ok) phoneVal = res.e164;
-      }
       return {
         firstName: firstName.trim(),
         lastName: lastName.trim(),
-        phone: phoneVal,
         age: Number(age),
         gender,
         city: sanitizeRealLocation(city) || CITIES[0],
@@ -195,13 +178,6 @@ export default function Onboarding() {
         setFieldErrors(errs);
         setError(errs.firstName || errs.age || "Please check your details.");
         return false;
-      }
-      if (phoneDigits.trim()) {
-        const phoneCheck = validatePhoneNumber(countryCode, phoneDigits);
-        if (!phoneCheck.ok) {
-          setError(phoneCheck.error);
-          return false;
-        }
       }
     }
     return true;
@@ -416,34 +392,6 @@ export default function Onboarding() {
                         </p>
                       )}
                     </Field>
-                    <Field label="Phone number" hint="Private — kept for security & bookings">
-                      <div className="grid grid-cols-[105px_1fr] gap-2">
-                        <select
-                          aria-label="Country dial code"
-                          className={inputCls}
-                          value={countryCode}
-                          onChange={(e) => setCountryCode(e.target.value)}
-                        >
-                          {COUNTRY_CODES.map((c) => (
-                            <option key={c.code} value={c.code} className="bg-onyx text-ivory">
-                              {c.iso} {c.code}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          className={inputCls}
-                          type="tel"
-                          inputMode="numeric"
-                          value={phoneDigits}
-                          onChange={(e) => setPhoneDigits(e.target.value.replace(/[^\d\s-]/g, "").slice(0, 15))}
-                          placeholder="98765 43210"
-                          autoComplete="tel-national"
-                        />
-                      </div>
-                    </Field>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                     <Field label="I identify as">
                       <select
                         className={inputCls}
@@ -457,13 +405,14 @@ export default function Onboarding() {
                         ))}
                       </select>
                     </Field>
-                    <Field label="City">
-                      <IndiaLocationPicker
-                        value={city}
-                        onChange={(nextCity) => setCity(nextCity)}
-                      />
-                    </Field>
                   </div>
+
+                  <Field label="City">
+                    <IndiaLocationPicker
+                      value={city}
+                      onChange={(nextCity) => setCity(nextCity)}
+                    />
+                  </Field>
                 </div>
               )}
 

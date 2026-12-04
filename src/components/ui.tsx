@@ -15,45 +15,122 @@ import { MembershipTierBadge } from "./MembershipTierBadge";
 
 /* ============================== Logo ============================== */
 
+/** Delicate outlined romantic heart motif with subtle pink/lavender neon glow. */
+export function OutlinedHeart({
+  size = 14,
+  className = "",
+}: {
+  size?: number;
+  className?: string;
+}) {
+  const gradId = useId();
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 20 18"
+      fill="none"
+      aria-hidden="true"
+      className={`neon-heart-glow shrink-0 ${className}`}
+    >
+      <defs>
+        <linearGradient id={gradId} x1="2" y1="2" x2="18" y2="16" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ffc2e0" />
+          <stop offset="52%" stopColor="#ff66b5" />
+          <stop offset="100%" stopColor="#d8b4ff" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M10 16.2C9.7 16 2 11.2 2 5.9C2 3.3 4 1.5 6.4 1.5C7.9 1.5 9.2 2.3 10 3.5C10.8 2.3 12.1 1.5 13.6 1.5C16 1.5 18 3.3 18 5.9C18 11.2 10.3 16 10 16.2Z"
+        stroke={`url(#${gradId})`}
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Shared Datevra wordmark featuring the delicate glowing outlined heart
+ * positioned above and slightly to the right of the wordmark.
+ */
+export function BrandWordmark({
+  text = "DATEVRA",
+  className = "font-display text-[1.55rem] leading-none tracking-[0.22em] text-gradient-gold font-semibold",
+  heartSize = 13,
+}: {
+  text?: string;
+  className?: string;
+  heartSize?: number;
+}) {
+  return (
+    <span className="relative inline-flex items-baseline pr-3 pt-1.5 select-none">
+      <span className={className}>{text}</span>
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-0.5 right-0 rotate-[10deg]"
+      >
+        <OutlinedHeart size={heartSize} />
+      </span>
+    </span>
+  );
+}
+
 export function Logo({ size = 38, withWordmark = true }: { size?: number; withWordmark?: boolean }) {
+  const goldId = useId();
+  const glowId = useId();
+  const heartSize = size <= 30 ? 11 : size >= 48 ? 15 : 13;
   return (
     <span className="inline-flex items-center gap-2.5 select-none">
-      <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden>
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 48 48"
+        fill="none"
+        aria-hidden="true"
+        className="shrink-0 drop-shadow-[0_0_10px_rgba(255,61,154,0.34)]"
+      >
         <defs>
-          <linearGradient id="dv-gold" x1="0" y1="0" x2="48" y2="48">
-            <stop offset="0%" stopColor="#f0dcae" />
-            <stop offset="55%" stopColor="#e2a183" />
-            <stop offset="100%" stopColor="#c97e5f" />
+          <linearGradient id={goldId} x1="0" y1="0" x2="48" y2="48">
+            <stop offset="0%" stopColor="#ffc8e4" />
+            <stop offset="52%" stopColor="#ff58ae" />
+            <stop offset="100%" stopColor="#cfaeff" />
           </linearGradient>
-          <radialGradient id="dv-glow" cx="50%" cy="42%" r="60%">
-            <stop offset="0%" stopColor="#6e1b2e" stopOpacity="0.9" />
-            <stop offset="100%" stopColor="#2a0e18" stopOpacity="0.9" />
+          <radialGradient id={glowId} cx="50%" cy="40%" r="62%">
+            <stop offset="0%" stopColor="#581d80" stopOpacity="0.95" />
+            <stop offset="100%" stopColor="#1b0b34" stopOpacity="0.96" />
           </radialGradient>
         </defs>
-        <circle cx="24" cy="24" r="22" fill="url(#dv-glow)" stroke="url(#dv-gold)" strokeWidth="1.6" />
-        <circle cx="24" cy="24" r="18.5" stroke="url(#dv-gold)" strokeWidth="0.7" opacity="0.5" />
+        <circle cx="24" cy="24" r="22" fill={`url(#${glowId})`} stroke={`url(#${goldId})`} strokeWidth="1.6" />
+        <circle cx="24" cy="24" r="18.5" stroke={`url(#${goldId})`} strokeWidth="0.7" opacity="0.52" />
         {/* Interlocking D + V monogram */}
         <path
           d="M15 14h6.2c5.4 0 9.3 4.4 9.3 10s-3.9 10-9.3 10H15V14z"
-          stroke="url(#dv-gold)"
+          stroke={`url(#${goldId})`}
           strokeWidth="2.2"
           strokeLinejoin="round"
         />
         <path
           d="M27 15l4.6 9.4L36.5 15"
-          stroke="url(#dv-gold)"
+          stroke={`url(#${goldId})`}
           strokeWidth="2.2"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
-        <circle cx="31.6" cy="31.5" r="1.7" fill="url(#dv-gold)" />
+        <circle cx="31.6" cy="31.5" r="1.7" fill={`url(#${goldId})`} />
       </svg>
-      {withWordmark && (
-        <span className="font-display text-[1.55rem] leading-none tracking-[0.22em] text-gradient-gold font-semibold">
-          DATEVRA
-        </span>
-      )}
+      {withWordmark && <BrandWordmark text="DATEVRA" heartSize={heartSize} />}
     </span>
+  );
+}
+
+/** Restrained glowing outlined-heart divider for major romantic/editorial sections. */
+export function HeartDivider({ className = "my-7" }: { className?: string }) {
+  return (
+    <div className={`ornament-divider ${className}`} aria-hidden="true">
+      <OutlinedHeart size={15} />
+    </div>
   );
 }
 
@@ -105,9 +182,10 @@ export function PetalField({ count = 14 }: { count?: number }) {
 export function GlowOrbs() {
   return (
     <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden>
-      <div className="absolute -top-32 right-[-10%] h-[480px] w-[480px] rounded-full bg-burgundy/25 blur-[130px]" />
-      <div className="absolute bottom-[-15%] left-[-8%] h-[420px] w-[420px] rounded-full bg-burgundy-deep/40 blur-[120px]" />
-      <div className="absolute top-[38%] left-[55%] h-[300px] w-[300px] rounded-full bg-rosegold/8 blur-[110px]" />
+      <div className="absolute -top-32 right-[-10%] h-[500px] w-[500px] rounded-full bg-burgundy/30 blur-[140px]" />
+      <div className="absolute bottom-[-16%] left-[-8%] h-[460px] w-[460px] rounded-full bg-burgundy-deep/45 blur-[130px]" />
+      <div className="absolute top-[32%] left-[52%] h-[340px] w-[340px] rounded-full bg-rosegold/12 blur-[125px]" />
+      <div className="absolute top-[14%] left-[-6%] h-[280px] w-[280px] rounded-full bg-rosegold/10 blur-[120px]" />
     </div>
   );
 }
@@ -137,9 +215,7 @@ export function SectionHead({
       <p className="text-[0.72rem] uppercase tracking-[0.32em] text-rosegold/90">{kicker}</p>
       <h2 className="font-display text-3xl sm:text-4xl md:text-5xl mt-3 text-ivory leading-tight">{title}</h2>
       {sub && <p className="mt-4 text-ivory-dim/90 leading-relaxed">{sub}</p>}
-      <div className={`ornament-divider mt-6 ${align === "center" ? "max-w-xs mx-auto" : "max-w-xs"}`}>
-        <span className="text-lg">✦</span>
-      </div>
+      <HeartDivider className={`mt-6 ${align === "center" ? "max-w-xs mx-auto" : "max-w-xs"}`} />
     </motion.div>
   );
 }
@@ -311,10 +387,10 @@ export function EmptyState({
     <motion.div
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
-      className="glass rounded-3xl px-5 sm:px-8 py-10 sm:py-14 text-center max-w-md mx-auto"
+      className="glass glow-border rounded-3xl px-5 sm:px-8 py-10 sm:py-14 text-center max-w-md mx-auto"
     >
-      <div className="mx-auto mb-5 h-16 w-16 rounded-full bg-gradient-to-br from-burgundy to-burgundy-deep flex items-center justify-center border border-rosegold/30">
-        <span className="font-display text-3xl text-champagne">✦</span>
+      <div className="mx-auto mb-5 h-16 w-16 rounded-full bg-gradient-to-br from-burgundy/80 to-burgundy-deep flex items-center justify-center border border-rosegold/40 shadow-[0_0_24px_-4px_rgba(255,61,154,0.45)]">
+        <OutlinedHeart size={24} />
       </div>
       <h3 className="font-display text-2xl text-ivory">{title}</h3>
       <p className="mt-2 text-sm text-ivory-dim/85 leading-relaxed">{body}</p>
@@ -408,7 +484,7 @@ export function Modal({
             animate={reducedMotion ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
             exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 12 }}
             transition={reducedMotion ? { duration: 0.1 } : { type: "spring", damping: 26, stiffness: 300 }}
-            className={`glass-strong rounded-3xl p-5 sm:p-6 md:p-8 w-full ${wide ? "max-w-2xl" : "max-w-md"} max-h-[90dvh] overflow-y-auto focus:outline-none`}
+            className={`glass-strong glow-border rounded-3xl p-5 sm:p-6 md:p-8 w-full ${wide ? "max-w-2xl" : "max-w-md"} max-h-[90dvh] overflow-y-auto focus:outline-none`}
             onClick={(e) => e.stopPropagation()}
           >
             {title && (
@@ -472,8 +548,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 12, scale: 0.96 }}
               className={`glass-strong rounded-full px-5 py-3 text-sm border ${
-                t.tone === "gold" ? "border-rosegold/40 text-ivory" : "border-burgundy-soft/60 text-ivory"
-              } shadow-2xl`}
+                t.tone === "gold"
+                  ? "border-rosegold/45 text-ivory shadow-[0_0_26px_-6px_rgba(255,61,154,0.45)]"
+                  : "border-burgundy-soft/65 text-ivory shadow-[0_0_26px_-6px_rgba(157,91,214,0.45)]"
+              }`}
             >
               {t.message}
             </motion.div>
@@ -497,9 +575,9 @@ export function Field({
 }) {
   return (
     <label className="block">
-      <span className="text-[0.72rem] uppercase tracking-[0.2em] text-mist">{label}</span>
+      <span className="text-[0.72rem] uppercase tracking-[0.2em] text-ivory-dim/80">{label}</span>
       <div className="mt-1.5">{children}</div>
-      {hint && <span className="block mt-1 text-xs text-mist/80">{hint}</span>}
+      {hint && <span className="block mt-1 text-xs text-mist/85">{hint}</span>}
     </label>
   );
 }

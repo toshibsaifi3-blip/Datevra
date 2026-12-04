@@ -59,7 +59,24 @@ const iso = (v: unknown): string =>
 const isoNull = (v: unknown): string | null =>
   typeof v === "string" ? v : null;
 
-export function mapProfile(r: Row): UserProfile {
+/**
+ * Explicit column projection for member-facing `profiles` reads — strictly excludes `phone`
+ * so member client queries never fetch phone numbers unnecessarily.
+ * Authorized internal/admin reads (`allUsers`) query under admin RLS with `includePhone: true`.
+ */
+export const MEMBER_PROFILE_COLUMNS =
+  "id, email, first_name, last_name, age, gender, interested_in, city, bio, interests, hobbies, relationship_intent, lifestyle, photos, verified, verification_status, verification_reviewed_at, verification_reviewed_by, verification_note, online, last_active, profile_complete, plan_id, plan_expires_at, public_member_code, is_admin, created_at";
+
+/** Fallback projection for databases missing newer columns from migrations 018/038/040 (also excludes `phone`). */
+export const MEMBER_PROFILE_COLUMNS_BASE =
+  "id, email, first_name, age, gender, interested_in, city, bio, interests, hobbies, relationship_intent, lifestyle, photos, verified, online, last_active, profile_complete, plan_id, plan_expires_at, is_admin, created_at";
+
+export interface MapProfileOptions {
+  /** Only set to `true` for authorized internal/admin queries protected by admin RLS. */
+  includePhone?: boolean;
+}
+
+export function mapProfile(r: Row, options?: MapProfileOptions): UserProfile {
   const city = sanitizeRealLocation(str(r.city, "")) || "Mumbai";
   const planExpiresAt = isoNull(r.plan_expires_at);
   const rawExpiry =
@@ -71,12 +88,11 @@ export function mapProfile(r: Row): UserProfile {
     planExpiresAt: rawExpiry,
   });
 
-  return {
+  const profile: UserProfile = {
     id: str(r.id),
     email: str(r.email),
     firstName: str(r.first_name, "Member"),
     lastName: str(r.last_name),
-    phone: str(r.phone),
     age: num(r.age, 18),
     gender: (str(r.gender, "woman") as UserProfile["gender"]),
     interestedIn: (str(r.interested_in, "everyone") as UserProfile["interestedIn"]),
@@ -102,14 +118,32 @@ export function mapProfile(r: Row): UserProfile {
     isAdmin: bool(r.is_admin),
     createdAt: iso(r.created_at),
   };
+
+  if (options?.includePhone) {
+    profile.phone = str(r.phone);
+  }
+
+  return profile;
 }
 
-/** App → DB for profile updates (only member-writable columns; membership tier is server-managed). */
+/**
+ * Strictly public member profile mapper used for discovery, profile previews, and other-member lookups.
+ * Guarantees private contact fields (`phone`, `email`) and admin flags are NEVER exposed.
+ */
+export function mapPublicProfile(r: Row): UserProfile {
+  const mapped = mapProfile(r, { includePhone: false });
+  return {
+    ...mapped,
+    email: "",
+    isAdmin: false,
+  };
+}
+
+/** App → DB for profile updates (only member-writable public columns; phone and membership tier are never overwritten here). */
 export function unmapProfilePatch(patch: Partial<UserProfile>): Row {
   const out: Row = {};
   if (patch.firstName !== undefined) out.first_name = patch.firstName;
   if (patch.lastName !== undefined) out.last_name = patch.lastName;
-  if (patch.phone !== undefined) out.phone = patch.phone;
   if (patch.age !== undefined) out.age = patch.age;
   if (patch.gender !== undefined) out.gender = patch.gender;
   if (patch.interestedIn !== undefined) out.interested_in = patch.interestedIn;
