@@ -75,6 +75,56 @@ export async function activateVerifiedPayment(
   return (data ?? {}) as ActivatedPaymentResult;
 }
 
+export interface ActivatedExperiencePaymentResult {
+  already_verified: boolean;
+  payment_id: string;
+  booking_id: string | null;
+  experience_id: string | null;
+  experience_title: string | null;
+  venue: string | null;
+  date: string | null;
+  time: string | null;
+  guest_count: number | null;
+  amount: number | null;
+  contact_name: string | null;
+  contact_email: string | null;
+  verified_at: string | null;
+  confirmation_email_sent_at: string | null;
+}
+
+/**
+ * Atomically verify a pending experience reservation payment and create the
+ * confirmed date_bookings record (partner-free supported via partner_id = NULL).
+ */
+export async function activateVerifiedExperiencePayment(
+  db: SupabaseClient,
+  paymentId: string,
+  razorpayPaymentId: string,
+  method = "razorpay",
+): Promise<ActivatedExperiencePaymentResult> {
+  const { data, error } = await db.rpc("service_activate_verified_experience_payment", {
+    p_payment_id: paymentId,
+    p_razorpay_payment_id: razorpayPaymentId,
+    p_method: method,
+  });
+  if (error) {
+    throw new Error(`Could not activate verified experience payment: ${error.message}`);
+  }
+  return (data ?? {}) as ActivatedExperiencePaymentResult;
+}
+
+export async function markBookingEmailSent(
+  db: SupabaseClient,
+  bookingId: string,
+): Promise<void> {
+  const { error } = await db.rpc("service_mark_booking_email_sent", {
+    p_booking_id: bookingId,
+  });
+  if (error) {
+    console.warn("[email] Could not stamp confirmation_email_sent_at:", error.message);
+  }
+}
+
 /**
  * Atomically reconcile a Razorpay refund webhook: marks payment refunded,
  * cancels the linked subscription, and recalculates profile entitlement.
