@@ -8,6 +8,14 @@ on:
       - "src/lib/supabase/db.ts"
       - "src/pages/user/Membership.tsx"
       - "test_membership_celebration.ts"
+      - "src/lib/types.ts"
+      - "src/lib/supabase/mappers.ts"
+      - "src/pages/user/Bookings.tsx"
+      - "src/pages/admin/Bookings.tsx"
+      - "src/components/PassCelebrationOverlay.tsx"
+      - "src/lib/passCelebration.ts"
+      - "db/migrations/041_hide_retired_demo_cafes.sql"
+      - "db/migrations/042_complimentary_date_booking_repair.sql"
       - ".github/workflows/membership-celebration-validation.yml"
   pull_request:
     branches: [main]
