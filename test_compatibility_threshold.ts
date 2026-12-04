@@ -258,14 +258,20 @@ describe("DATEVRA 60% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
     const man = makeProfile({ id: "orientation-man", gender: "man" });
     const woman = makeProfile({ id: "orientation-woman", gender: "woman" });
 
-    const results = rankCandidates(
-      me,
-      [man, woman],
-      { ...BROAD_DEFAULT_PREFS, interestedIn: "everyone" },
-      new Set(),
-    );
+    for (const prefsInterest of ["everyone", "women"] as const) {
+      const results = rankCandidates(
+        me,
+        [man, woman],
+        { ...BROAD_DEFAULT_PREFS, interestedIn: prefsInterest },
+        new Set(),
+      );
 
-    assert.deepEqual(results.map((entry) => entry.profile.id), ["orientation-man"]);
+      assert.deepEqual(
+        results.map((entry) => entry.profile.id),
+        ["orientation-man"],
+        `Profile-level men-only choice must override stale ${prefsInterest} discovery preference`,
+      );
+    }
   });
 
   it("exposes a single centralized 60% constant and exact boundary threshold semantics", () => {
