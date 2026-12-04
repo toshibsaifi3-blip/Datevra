@@ -364,4 +364,3 @@ button, a, input, select, textarea, [role="button"], [role="tab"] {
     max-height: calc(100dvh - 72px - 68px - env(safe-area-inset-bottom));
   }
 }
-
