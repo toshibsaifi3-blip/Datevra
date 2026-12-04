@@ -1,7 +1,6 @@
 import { Link } from "react-router-dom";
 import { Modal } from "./ui";
 import {
-  COMPATIBILITY_THRESHOLD_MESSAGE,
   MIN_COMPATIBILITY_SCORE,
 } from "../lib/compat";
 
