@@ -40,18 +40,48 @@ export default function PassCelebrationOverlay({
 
   const activeEventId = celebration?.eventId ?? null;
   const activeEventType = celebration?.eventType ?? null;
+  const isPurchase = activeEventType === "purchase";
+  const autoDismissedRef = useRef(false);
 
   // Reset media state whenever a new celebration event opens
   useEffect(() => {
     if (!activeEventId || !activeEventType) return;
+    autoDismissedRef.current = false;
     setIsLoading(true);
     setHasError(false);
     setIsEnded(false);
-    setNeedsPlayPrompt(reducedMotion);
+    setNeedsPlayPrompt(reducedMotion && activeEventType !== "purchase");
     setIsMuted(false);
   }, [activeEventId, activeEventType, reducedMotion]);
 
-  // Body scroll lock, focus trap, Escape key dismissal, and focus restoration
+  const finishPurchaseAuto = useCallback(
+    (payload: PassCelebrationPayload) => {
+      if (autoDismissedRef.current) return;
+      autoDismissedRef.current = true;
+      onContinue(payload);
+    },
+    [onContinue],
+  );
+
+  // Safe non-trapping auto-dismiss for purchase celebrations if video errors,
+  // reduced-motion is enabled, or strict autoplay prevents playback.
+  useEffect(() => {
+    if (!celebration || !isPurchase) return;
+    if (hasError || reducedMotion) {
+      const timer = window.setTimeout(() => {
+        finishPurchaseAuto(celebration);
+      }, 2400);
+      return () => window.clearTimeout(timer);
+    }
+    if (needsPlayPrompt) {
+      const timer = window.setTimeout(() => {
+        finishPurchaseAuto(celebration);
+      }, 8000);
+      return () => window.clearTimeout(timer);
+    }
+  }, [celebration, isPurchase, hasError, reducedMotion, needsPlayPrompt, finishPurchaseAuto]);
+
+  // Body scroll lock, focus trap, Escape key dismissal (redemption only), and focus restoration
   useEffect(() => {
     if (!celebration) return;
 
@@ -64,11 +94,17 @@ export default function PassCelebrationOverlay({
     document.body.style.overflow = "hidden";
 
     const focusTimer = window.setTimeout(() => {
-      primaryBtnRef.current?.focus();
+      if (!isPurchase) {
+        primaryBtnRef.current?.focus();
+      }
     }, 30);
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (isPurchase) {
+          e.preventDefault();
+          return;
+        }
         e.preventDefault();
         onSkip(celebration);
         return;
@@ -98,7 +134,7 @@ export default function PassCelebrationOverlay({
       document.body.style.overflow = prevOverflow;
       previousFocusRef.current?.focus?.();
     };
-  }, [celebration, onSkip]);
+  }, [celebration, isPurchase, onSkip]);
 
   // Autoplay with graceful browser policy & prefers-reduced-motion fallback
   useEffect(() => {
@@ -108,7 +144,9 @@ export default function PassCelebrationOverlay({
 
     if (reducedMotion) {
       video.pause();
-      setNeedsPlayPrompt(true);
+      if (!isPurchase) {
+        setNeedsPlayPrompt(true);
+      }
       return;
     }
 
@@ -155,11 +193,13 @@ export default function PassCelebrationOverlay({
       video.pause();
       backdropVideoRef.current?.pause();
     };
-  }, [celebration, reducedMotion]);
+  }, [celebration, isPurchase, reducedMotion]);
 
   const handleManualPlay = useCallback(async () => {
     const video = videoRef.current;
     if (!video) return;
+    // Purchase celebration never allows replaying after completion
+    if (isPurchase && (video.ended || isEnded)) return;
     setIsEnded(false);
     video.playbackRate = isPurchase ? 1.4 : 1;
     if (backdropVideoRef.current) {
@@ -186,7 +226,7 @@ export default function PassCelebrationOverlay({
         setNeedsPlayPrompt(true);
       }
     }
-  }, []);
+  }, [isPurchase, isEnded]);
 
   const handleToggleMute = useCallback(() => {
     const video = videoRef.current;
@@ -210,7 +250,10 @@ export default function PassCelebrationOverlay({
   const handleVideoEnded = useCallback(() => {
     setIsEnded(true);
     backdropVideoRef.current?.pause();
-  }, []);
+    if (celebration && celebration.eventType === "purchase") {
+      finishPurchaseAuto(celebration);
+    }
+  }, [celebration, finishPurchaseAuto]);
 
   const copy = celebration ? PASS_CELEBRATION_COPY[celebration.eventType] : null;
 
@@ -287,7 +330,7 @@ export default function PassCelebrationOverlay({
                 : { type: "spring", damping: 24, stiffness: 230 }
             }
           >
-            {/* Top floating utility bar (audio toggle & dismiss/skip) */}
+            {/* Top floating utility bar: audio toggle only for purchase; audio + skip for redemption */}
             <div className="absolute top-3 left-3 right-3 z-20 flex items-center justify-between pointer-events-none">
               {!hasError ? (
                 <button
@@ -306,14 +349,16 @@ export default function PassCelebrationOverlay({
                 <span />
               )}
 
-              <button
-                type="button"
-                onClick={() => onSkip(celebration)}
-                aria-label="Skip celebration"
-                className="pointer-events-auto h-10 w-10 rounded-full bg-midnight/70 hover:bg-midnight/90 border border-white/20 text-ivory-dim hover:text-ivory flex items-center justify-center backdrop-blur-md transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              {!isPurchase && (
+                <button
+                  type="button"
+                  onClick={() => onSkip(celebration)}
+                  aria-label="Skip celebration"
+                  className="pointer-events-auto h-10 w-10 rounded-full bg-midnight/70 hover:bg-midnight/90 border border-white/20 text-ivory-dim hover:text-ivory flex items-center justify-center backdrop-blur-md transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
 
             {/* Vertical 9:16 video stage preserving original content without stretching or cropping */}
@@ -324,6 +369,7 @@ export default function PassCelebrationOverlay({
                     ref={videoRef}
                     src={PASS_CELEBRATION_VIDEO_SRC}
                     playsInline
+                    autoPlay
                     preload="auto"
                     muted={isMuted}
                     onLoadedData={handleCanPlay}
@@ -348,7 +394,7 @@ export default function PassCelebrationOverlay({
                     </div>
                   )}
 
-                  {/* Explicit Play control when autoplay is blocked or prefers-reduced-motion is active */}
+                  {/* Explicit Play control ONLY if browser hard-blocks autoplay */}
                   {!isLoading && needsPlayPrompt && (
                     <button
                       type="button"
@@ -365,8 +411,8 @@ export default function PassCelebrationOverlay({
                     </button>
                   )}
 
-                  {/* Replay control once video finishes */}
-                  {!isLoading && !needsPlayPrompt && isEnded && (
+                  {/* Replay control ONLY for redemption (strictly absent for purchase) */}
+                  {!isPurchase && !isLoading && !needsPlayPrompt && isEnded && (
                     <button
                       type="button"
                       onClick={() => void handleManualPlay()}
@@ -379,7 +425,7 @@ export default function PassCelebrationOverlay({
                   )}
                 </div>
               ) : (
-                /* Graceful non-blocking error fallback preserving full celebration copy and actions */
+                /* Graceful non-blocking error fallback */
                 <div
                   data-testid="pass-celebration-video-fallback"
                   className="w-full py-12 px-6 flex flex-col items-center justify-center text-center bg-gradient-to-b from-burgundy-deep/60 via-midnight to-midnight"
@@ -397,7 +443,7 @@ export default function PassCelebrationOverlay({
               )}
             </div>
 
-            {/* Bottom celebration copy & action bar */}
+            {/* Bottom celebration copy & action bar (purchase auto-dismisses on video end with zero Skip/Continue buttons) */}
             <div className="relative z-10 px-5 sm:px-7 pt-5 pb-5 sm:pb-6 bg-gradient-to-t from-midnight via-midnight/98 to-midnight/90 border-t border-champagne/20 text-center">
               <p className="text-[0.68rem] uppercase tracking-[0.28em] text-champagne flex items-center justify-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5" />
@@ -425,23 +471,25 @@ export default function PassCelebrationOverlay({
                 </p>
               )}
 
-              <div className="mt-5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                <button
-                  ref={primaryBtnRef}
-                  type="button"
-                  onClick={() => onContinue(celebration)}
-                  className="btn-gold rounded-full px-6 py-3 min-h-[46px] text-xs sm:text-sm font-semibold tracking-[0.12em] uppercase flex-1"
-                >
-                  {copy.continueLabel}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSkip(celebration)}
-                  className="btn-ghost rounded-full px-5 py-3 min-h-[44px] text-xs sm:text-sm font-medium tracking-[0.14em] uppercase text-mist hover:text-ivory sm:w-auto"
-                >
-                  {copy.skipLabel}
-                </button>
-              </div>
+              {!isPurchase && (
+                <div className="mt-5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                  <button
+                    ref={primaryBtnRef}
+                    type="button"
+                    onClick={() => onContinue(celebration)}
+                    className="btn-gold rounded-full px-6 py-3 min-h-[46px] text-xs sm:text-sm font-semibold tracking-[0.12em] uppercase flex-1"
+                  >
+                    {copy.continueLabel}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSkip(celebration)}
+                    className="btn-ghost rounded-full px-5 py-3 min-h-[44px] text-xs sm:text-sm font-medium tracking-[0.14em] uppercase text-mist hover:text-ivory sm:w-auto"
+                  >
+                    {copy.skipLabel}
+                  </button>
+                </div>
+              )}
             </div>
           </motion.div>
         </motion.div>
