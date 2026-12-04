@@ -18,6 +18,7 @@ const PAY_TONE: Record<DateBooking["paymentStatus"], "gold" | "rose" | "muted" |
   pending: "gold",
   paid: "green",
   refunded: "muted",
+  not_required: "muted",
 };
 
 const OFFER_TONE: Record<string, "gold" | "rose" | "muted" | "green"> = {
@@ -77,7 +78,7 @@ function BookingCard({ booking, exp, partner }: BookingRow) {
           <Badge tone={booking.status === "upcoming" ? "gold" : booking.status === "completed" ? "green" : "muted"}>
             {booking.status}
           </Badge>
-          <Badge tone={PAY_TONE[booking.paymentStatus]}>{booking.paymentStatus}</Badge>
+          <Badge tone={PAY_TONE[booking.paymentStatus]}>{booking.paymentStatus === "not_required" ? "No payment required" : booking.paymentStatus}</Badge>
         </div>
       </div>
     </div>
