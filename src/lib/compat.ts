@@ -10,7 +10,7 @@ import { sameSavedLocation, sanitizeRealLocation } from "../data/worldLocations"
  * Authoritative minimum compatibility percentage required to form a match.
  * Centralized single source of truth across UI indicators and matchmaking logic.
  */
-export const MIN_COMPATIBILITY_SCORE = 75;
+export const MIN_COMPATIBILITY_SCORE = 60;
 
 export const COMPATIBILITY_THRESHOLD_MESSAGE =
   `Not quite a match yet! You need at least ${MIN_COMPATIBILITY_SCORE}% compatibility to create a match. Keep discovering and find someone who connects with you better.`;
@@ -32,7 +32,7 @@ export interface MatchEligibilityResult {
 }
 
 /**
- * Strict threshold check: only finite scores >= MIN_COMPATIBILITY_SCORE (75) are eligible.
+ * Strict threshold check: only finite scores >= MIN_COMPATIBILITY_SCORE (60) are eligible.
  * Null, undefined, or non-finite scores fail closed (return false).
  */
 export function isCompatibilityEligible(score: number | null | undefined): boolean {
@@ -41,7 +41,7 @@ export function isCompatibilityEligible(score: number | null | undefined): boole
 }
 
 /**
- * Evaluates whether two profiles meet the minimum compatibility threshold (75%).
+ * Evaluates whether two profiles meet the minimum compatibility threshold (60%).
  * Fails closed when either profile or required numeric fields are unavailable.
  */
 export function evaluateMatchEligibility(
@@ -181,12 +181,41 @@ export interface PairwiseCompatibilityAssessment {
   insufficientInfo: boolean;
 }
 
-/** Check if a candidate's gender aligns with a user's interestedIn orientation. */
-export function isGenderOriented(interestedIn: InterestedIn | undefined, gender: Gender | undefined): boolean {
-  if (!interestedIn || interestedIn === "everyone") return true;
-  if (!gender) return true; // missing info is not proof of incompatibility
-  if (interestedIn === "women") return gender === "woman";
-  if (interestedIn === "men") return gender === "man";
+/** Normalize legacy/case-variant gender labels to canonical values. */
+export function normalizeGender(raw: string | null | undefined): Gender | null {
+  const clean = (raw ?? "").trim().toLowerCase();
+  if (!clean) return null;
+  if (clean === "man" || clean === "male" || clean === "men" || clean === "m") return "man";
+  if (clean === "woman" || clean === "female" || clean === "women" || clean === "f") return "woman";
+  if (clean === "nonbinary" || clean === "non-binary" || clean === "non binary" || clean === "nb") {
+    return "nonbinary";
+  }
+  return null;
+}
+
+/** Normalize legacy/case-variant interestedIn labels to canonical values. */
+export function normalizeInterestedIn(raw: string | null | undefined): InterestedIn {
+  const clean = (raw ?? "").trim().toLowerCase();
+  if (clean === "men" || clean === "man" || clean === "male") return "men";
+  if (clean === "women" || clean === "woman" || clean === "female") return "women";
+  return "everyone";
+}
+
+/**
+ * Strict orientation check:
+ * - "men" / "Man" -> ONLY candidates whose gender normalizes to "man".
+ * - "women" / "Woman" -> ONLY candidates whose gender normalizes to "woman".
+ * - "everyone" -> all candidates.
+ */
+export function isGenderOriented(
+  interestedIn: InterestedIn | string | undefined,
+  gender: Gender | string | undefined,
+): boolean {
+  const target = normalizeInterestedIn(interestedIn);
+  if (target === "everyone") return true;
+  const candidateGender = normalizeGender(gender);
+  if (target === "women") return candidateGender === "woman";
+  if (target === "men") return candidateGender === "man";
   return true;
 }
 
@@ -304,9 +333,10 @@ export function matchesPreferences(
   candidate: UserProfile,
   prefs: MatchPreferences | null,
 ): boolean {
+  const effectiveInterestedIn = prefs?.interestedIn ?? me.interestedIn ?? "everyone";
+  if (!isGenderOriented(effectiveInterestedIn, candidate.gender)) return false;
   if (!prefs) return true;
   if (candidate.age < prefs.ageMin || candidate.age > prefs.ageMax) return false;
-  if (!isGenderOriented(prefs.interestedIn, candidate.gender)) return false;
 
   if (prefs.cities.length > 0) {
     const candCity = sanitizeRealLocation(candidate.city);
@@ -379,4 +409,3 @@ export function rankCandidates(
     })
     .sort((a, b) => b.score - a.score);
 }
-
