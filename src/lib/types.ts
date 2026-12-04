@@ -26,6 +26,8 @@ export interface UserProfile {
   id: string;
   email: string;
   firstName: string;
+  lastName?: string;
+  phone?: string;
   age: number;
   gender: Gender;
   interestedIn: InterestedIn;
@@ -190,7 +192,32 @@ export interface DateBooking {
   status: BookingStatus;
   amount: number;
   paymentStatus: "pending" | "paid" | "refunded" | "not_required";
+  guestCount?: number;
+  contactName?: string | null;
+  contactEmail?: string | null;
+  note?: string | null;
+  paymentId?: string | null;
+  confirmationEmailSentAt?: string | null;
   createdAt: string;
+}
+
+export interface CreateExperienceOrderInput {
+  experienceId: string;
+  slotDate: string;
+  slotTime: string;
+  cafeId?: string | null;
+  venue?: string | null;
+  guestCount?: number;
+  contactName?: string;
+  contactEmail?: string;
+  note?: string;
+}
+
+export interface VerifyExperiencePaymentResult {
+  payment: Payment;
+  bookingId: string | null;
+  emailSent: boolean;
+  emailReason?: string;
 }
 
 export interface Cafe {
@@ -234,6 +261,9 @@ export interface Payment {
   kind: PaymentKind;
   amount: number;
   planId: PlanId | null;
+  experienceId?: string | null;
+  bookingId?: string | null;
+  metadata?: Record<string, unknown> | null;
   status: PaymentStatus;
   razorpayOrderId: string | null;
   razorpayPaymentId: string | null;
@@ -712,4 +742,3 @@ export interface SubmitDateInvitationReservationInput {
   guestCount: number;
   specialRequests?: string;
 }
-
