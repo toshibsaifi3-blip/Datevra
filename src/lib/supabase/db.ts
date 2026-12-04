@@ -890,7 +890,7 @@ async function createBooking(
     p_venue: input.venue,
     p_status: input.status === "upcoming" ? "confirmed" : input.status,
     p_amount: input.amount,
-    p_payment_status: input.paymentStatus,
+    p_payment_status: input.paymentStatus === "not_required" ? "verified" : input.paymentStatus,
   });
   return mapBooking(throwIf(res, "Could not create booking") as Record<string, unknown>);
 }

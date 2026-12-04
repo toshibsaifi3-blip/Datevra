@@ -96,7 +96,11 @@ interface AuthContextValue {
   sendPasswordReset: (email: string) => Promise<AuthResult>;
 }
 
-const AuthContext = createContext<AuthContextValue | null>(null);
+const AUTH_CONTEXT_KEY = Symbol.for("__datevra_auth_context__");
+const globalAuthStore = globalThis as Record<symbol, ReturnType<typeof createContext<AuthContextValue | null>> | undefined>;
+const AuthContext =
+  globalAuthStore[AUTH_CONTEXT_KEY] ??
+  (globalAuthStore[AUTH_CONTEXT_KEY] = createContext<AuthContextValue | null>(null));
 
 async function supaRole(userId: string): Promise<"user" | "admin"> {
   const c = getSupabase();
