@@ -20,9 +20,12 @@
 
 import { serve } from "https://deno.land/std@0.208.0/http/server.ts";
 import { verifyRazorpayWebhookSignature } from "../_shared/crypto.ts";
+import { sendExperienceConfirmationEmail } from "../_shared/email.ts";
 import {
   serviceRole,
   activateVerifiedPayment,
+  activateVerifiedExperiencePayment,
+  markBookingEmailSent,
   reconcileRefundedPayment,
   json,
 } from "../_shared/supabase.ts";
@@ -97,7 +100,7 @@ serve(async (req) => {
 
     const { data: existing } = await db
       .from("payments")
-      .select("id, user_id, kind, status, plan_id, amount")
+      .select("id, user_id, kind, status, plan_id, experience_id, amount, metadata")
       .eq("razorpay_order_id", orderId)
       .maybeSingle();
 
@@ -141,6 +144,39 @@ serve(async (req) => {
     }
 
     try {
+      if (existing.kind === "experience") {
+        const activated = await activateVerifiedExperiencePayment(
+          db,
+          existing.id,
+          paymentRzpId,
+          "razorpay",
+        );
+        if (!activated.confirmation_email_sent_at && activated.booking_id && activated.contact_email) {
+          const meta = (existing.metadata ?? {}) as Record<string, unknown>;
+          const emailRes = await sendExperienceConfirmationEmail({
+            to: activated.contact_email,
+            contactName: activated.contact_name ?? "Datevra Member",
+            bookingId: activated.booking_id,
+            experienceTitle: activated.experience_title ?? "Datevra Experience",
+            venue: activated.venue ?? "Curated Venue",
+            date: activated.date ?? "",
+            time: activated.time ?? "",
+            guestCount: activated.guest_count ?? 1,
+            amountInr: activated.amount ?? Number(existing.amount),
+            note: typeof meta.note === "string" ? meta.note : null,
+          });
+          if (emailRes.sent) {
+            await markBookingEmailSent(db, activated.booking_id);
+          }
+        }
+        return json({
+          ok: true,
+          already: Boolean(activated.already_verified),
+          paymentId: activated.payment_id,
+          bookingId: activated.booking_id,
+        });
+      }
+
       const activated = await activateVerifiedPayment(db, existing.id, paymentRzpId, "razorpay");
       return json({ ok: true, already: Boolean(activated.already_verified), paymentId: activated.payment_id });
     } catch (e) {
