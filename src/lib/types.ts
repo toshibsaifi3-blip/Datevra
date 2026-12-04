@@ -191,7 +191,7 @@ export interface DateBooking {
   venue: string;
   status: BookingStatus;
   amount: number;
-  paymentStatus: "pending" | "paid" | "refunded";
+  paymentStatus: "pending" | "paid" | "refunded" | "not_required";
   guestCount?: number;
   contactName?: string | null;
   contactEmail?: string | null;

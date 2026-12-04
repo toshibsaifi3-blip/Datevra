@@ -362,6 +362,16 @@ test("C6: Membership.tsx removes localStorage permanent suppression and wires Pa
   assert.match(membershipSrc, /retryAcknowledgeIfPending/);
   assert.match(membershipSrc, /acknowledgeMembershipCelebration/);
   assert.match(membershipSrc, /PassCelebrationOverlay/);
+  assert.match(
+    membershipSrc,
+    /unshownVerified\.planId === "connect"[\s\S]*markSelectKeychainPending\(user\.id, unshownVerified\.id\)/,
+    "Webhook/reload-verified Select purchases must queue the profile mug animation",
+  );
+  assert.match(
+    membershipSrc,
+    /unshownRedemption\.planId === "connect"[\s\S]*markSelectKeychainPending\(user\.id, unshownRedemption\.id\)/,
+    "Reload-verified Select redemptions must queue the profile mug animation",
+  );
 
   // Overlay design & accessibility invariants preserved
   assert.match(overlaySrc, /useReducedMotion/);

@@ -37,14 +37,7 @@ export default function MembershipCelebrationOverlay({
     const timer = window.setTimeout(() => {
       onDismiss();
     }, durationMs);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onDismiss();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("keydown", onKey);
-    };
+    return () => window.clearTimeout(timer);
   }, [celebration, durationMs, onDismiss]);
 
   return (
@@ -63,7 +56,6 @@ export default function MembershipCelebrationOverlay({
           {/* Backdrop */}
           <div
             className="absolute inset-0 bg-midnight/90 backdrop-blur-2xl"
-            onClick={onDismiss}
             aria-hidden
           />
 
@@ -97,15 +89,6 @@ export default function MembershipCelebrationOverlay({
                 : { type: "spring", damping: 22, stiffness: 210 }
             }
           >
-            <button
-              type="button"
-              onClick={onDismiss}
-              aria-label="Close celebration"
-              className="absolute top-4 right-4 h-10 w-10 rounded-full btn-ghost flex items-center justify-center text-mist hover:text-ivory text-sm"
-            >
-              ✕
-            </button>
-
             <motion.div
               initial={reducedMotion ? { opacity: 1 } : { scale: 0.6, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
@@ -143,15 +126,6 @@ export default function MembershipCelebrationOverlay({
               />
             </div>
 
-            <div className="mt-6 pb-[env(safe-area-inset-bottom)]">
-              <button
-                type="button"
-                onClick={onDismiss}
-                className="btn-gold rounded-full px-8 py-3 min-h-[44px] text-sm font-semibold w-full"
-              >
-                Continue to Datevra
-              </button>
-            </div>
           </motion.div>
         </motion.div>
       )}

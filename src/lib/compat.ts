@@ -333,7 +333,14 @@ export function matchesPreferences(
   candidate: UserProfile,
   prefs: MatchPreferences | null,
 ): boolean {
-  const effectiveInterestedIn = prefs?.interestedIn ?? me.interestedIn ?? "everyone";
+  // A specific profile-level "Interested in" choice is authoritative.
+  // Only fall back to discovery preferences when the profile allows everyone.
+  // This prevents a stale/default "everyone" preference row from broadening
+  // a member's explicit men-only or women-only selection.
+  const profileOrientation = normalizeInterestedIn(me.interestedIn);
+  const discoveryOrientation = normalizeInterestedIn(prefs?.interestedIn);
+  const effectiveInterestedIn =
+    profileOrientation !== "everyone" ? profileOrientation : discoveryOrientation;
   if (!isGenderOriented(effectiveInterestedIn, candidate.gender)) return false;
   if (!prefs) return true;
   if (candidate.age < prefs.ageMin || candidate.age > prefs.ageMax) return false;

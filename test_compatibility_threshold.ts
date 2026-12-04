@@ -33,6 +33,8 @@ import {
   computeCompatibility,
   evaluateMatchEligibility,
   isCompatibilityEligible,
+  rankCandidates,
+  BROAD_DEFAULT_PREFS,
 } from "./src/lib/compat";
 import * as mockDb from "./src/lib/mockDb";
 import type { MatchPreferences, UserProfile } from "./src/lib/types";
@@ -245,6 +247,31 @@ function registerProfile(profile: UserProfile, email: string): UserProfile {
 describe("DATEVRA 60% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
   beforeEach(() => {
     mockDb.resetDemo();
+  });
+
+  it("keeps the profile-level gender preference strict even when discovery prefs default to everyone", () => {
+    const me = makeProfile({
+      id: "orientation-me",
+      gender: "woman",
+      interestedIn: "men",
+    });
+    const man = makeProfile({ id: "orientation-man", gender: "man" });
+    const woman = makeProfile({ id: "orientation-woman", gender: "woman" });
+
+    for (const prefsInterest of ["everyone", "women"] as const) {
+      const results = rankCandidates(
+        me,
+        [man, woman],
+        { ...BROAD_DEFAULT_PREFS, interestedIn: prefsInterest },
+        new Set(),
+      );
+
+      assert.deepEqual(
+        results.map((entry) => entry.profile.id),
+        ["orientation-man"],
+        `Profile-level men-only choice must override stale ${prefsInterest} discovery preference`,
+      );
+    }
   });
 
   it("exposes a single centralized 60% constant and exact boundary threshold semantics", () => {

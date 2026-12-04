@@ -70,13 +70,13 @@ export default function PassCelebrationOverlay({
     if (hasError || reducedMotion) {
       const timer = window.setTimeout(() => {
         finishPurchaseAuto(celebration);
-      }, 2400);
+      }, 5700);
       return () => window.clearTimeout(timer);
     }
     if (needsPlayPrompt) {
       const timer = window.setTimeout(() => {
         finishPurchaseAuto(celebration);
-      }, 8000);
+      }, 5700);
       return () => window.clearTimeout(timer);
     }
   }, [celebration, isPurchase, hasError, reducedMotion, needsPlayPrompt, finishPurchaseAuto]);
@@ -395,7 +395,7 @@ export default function PassCelebrationOverlay({
                   )}
 
                   {/* Explicit Play control ONLY if browser hard-blocks autoplay */}
-                  {!isLoading && needsPlayPrompt && (
+                  {!isPurchase && !isLoading && needsPlayPrompt && (
                     <button
                       type="button"
                       onClick={() => void handleManualPlay()}

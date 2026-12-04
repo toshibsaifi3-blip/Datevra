@@ -140,6 +140,8 @@ export default function App() {
                 <Route element={<UserShell />}>
                   <Route path="app" element={<Dashboard />} />
                   <Route path="likes" element={<Likes />} />
+                  {/* Legacy notification links use /app/likes; keep them routed to the same page. */}
+                  <Route path="app/likes" element={<Likes />} />
                   <Route path="matches" element={<Matches />} />
                   <Route path="bookings" element={<Bookings />} />
                   <Route path="passes" element={<MyPasses />} />
