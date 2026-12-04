@@ -99,6 +99,12 @@ jobs:
         run: npm run test:repairs
       - name: Master requirement tests
         run: npx tsx test_master_requirements.ts
+      - name: Compatibility and Discover preference tests
+        run: npx tsx --test test_compatibility_threshold.ts
+      - name: Membership pass input tests
+        run: npx tsx --test test_membership_pass_input.ts
+      - name: Pass celebration tests
+        run: npx tsx --test test_pass_celebration.ts
       - name: Membership celebration tests
         run: npx tsx --test test_membership_celebration.ts
       - name: Booking security workflow tests
