@@ -998,3 +998,73 @@ export function MemberDateInvitationsSection({
                     rows={3}
                     maxLength={1000}
                     value={resNotes}
+                    onChange={(e) => setResNotes(e.target.value)}
+                    placeholder="Window table, dietary preferences, quiet corner…"
+                    className={`${inputCls} resize-none`}
+                  />
+                </div>
+
+                <div className="flex flex-wrap justify-end gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setReserveInvite(null)}
+                    disabled={submittingRes}
+                    className="btn-ghost rounded-full px-5 py-2.5 min-h-[44px] text-sm"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submittingRes}
+                    className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm font-medium disabled:opacity-50"
+                  >
+                    {submittingRes ? "Submitting…" : "Submit Reservation Request"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      {/* Modal: Manage by Own confirmation */}
+      <Modal
+        open={!!manageOwnTarget}
+        onClose={() => !busyId && setManageOwnTarget(null)}
+        title="Manage Date Independently"
+      >
+        {manageOwnTarget && (
+          <div className="space-y-4">
+            <p className="text-sm text-ivory-dim leading-relaxed">
+              Confirm that you and{" "}
+              <span className="text-ivory font-medium">
+                {manageOwnTarget.senderId === user.id
+                  ? manageOwnTarget.recipient.firstName
+                  : manageOwnTarget.sender.firstName}
+              </span>{" "}
+              will plan this date on your own. No café reservation request will be submitted, and the other participant will be notified.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setManageOwnTarget(null)}
+                disabled={busyId === manageOwnTarget.id}
+                className="btn-ghost rounded-full px-5 py-2.5 min-h-[44px] text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmManageByOwn}
+                disabled={busyId === manageOwnTarget.id}
+                className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm font-medium disabled:opacity-50"
+              >
+                {busyId === manageOwnTarget.id ? "Saving…" : "Confirm Manage by Own"}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </section>
+  );
+}
