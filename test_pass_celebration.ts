@@ -584,6 +584,14 @@ test("10. Video presentation supports 9:16 layout, safe areas, audio/skip contro
   assert.match(overlaySrc, /onClick=\{\(\) => onContinue\(celebration\)\}/);
   assert.match(overlaySrc, /onClick=\{\(\) => onSkip\(celebration\)\}/);
 
+  // Purchase is fully automatic: no skip, replay, continue, or manual-play controls.
+  assert.match(overlaySrc, /\{!isPurchase && \([\s\S]*aria-label="Skip celebration"/);
+  assert.match(overlaySrc, /\{!isPurchase && !isLoading && needsPlayPrompt && \(/);
+  assert.match(overlaySrc, /\{!isPurchase && !isLoading && !needsPlayPrompt && isEnded && \(/);
+  const membershipOverlaySrc = read("src/components/MembershipCelebrationOverlay.tsx");
+  assert.doesNotMatch(membershipOverlaySrc, /aria-label="Close celebration"|Continue to Datevra/);
+  assert.match(membershipOverlaySrc, /window\.setTimeout\(\(\) => \{\s*onDismiss\(\);\s*\}, durationMs\)/);
+
   // Graceful autoplay restriction handling (muted retry + explicit manual Play prompt)
   assert.match(overlaySrc, /video\.muted = true/);
   assert.match(overlaySrc, /needsPlayPrompt/);
