@@ -81,6 +81,17 @@ export default function PassCelebrationOverlay({
     }
   }, [celebration, isPurchase, hasError, reducedMotion, needsPlayPrompt, finishPurchaseAuto]);
 
+  // Hard failsafe: a stalled media request or a browser that never emits
+  // canplay/ended must never leave a purchase celebration blocking the member.
+  // Normal playback finishes earlier through onEnded (~5.7s at 1.4x).
+  useEffect(() => {
+    if (!celebration || !isPurchase) return;
+    const timer = window.setTimeout(() => {
+      finishPurchaseAuto(celebration);
+    }, 7200);
+    return () => window.clearTimeout(timer);
+  }, [celebration, isPurchase, finishPurchaseAuto]);
+
   // Body scroll lock, focus trap, Escape key dismissal (redemption only), and focus restoration
   useEffect(() => {
     if (!celebration) return;
