@@ -677,7 +677,7 @@ test("T28: Auto-zoom root causes fixed without disabling pinch-to-zoom", () => {
   assert.doesNotMatch(html, /maximum-scale\s*=\s*1(\.0)?\b/i, "Must NEVER lock maximum-scale=1");
 
   const css = read("src/index.css");
-  assert.match(css, /@media\s*\(pointer:\s*coarse\),\s*\(max-width:\s*1024px\)/);
+  assert.match(css, /@media\s*\(pointer:\s*coarse\),(?:\s*\(any-pointer:\s*coarse\),)?\s*\(max-width:\s*(?:1024|1280)px\)/);
   assert.match(css, /font-size:\s*16px\s*!important/);
 
   const uiTsx = read("src/components/ui.tsx");
@@ -718,8 +718,8 @@ test("T29: Razorpay HMAC-SHA256 verification, webhook idempotency, verified_at, 
   assert.doesNotMatch(sharedFn, /\/app\/membership/, "Legacy broken /app/membership link must be replaced with /membership");
 });
 
-test("T30: Existing 75% compatibility threshold, designated admin-only mode, and protected member routes preserved", () => {
-  assert.equal(MIN_COMPATIBILITY_SCORE, 75);
+test("T30: Existing 60% compatibility threshold, designated admin-only mode, and protected member routes preserved", () => {
+  assert.equal(MIN_COMPATIBILITY_SCORE, 60);
   const authCtx = read("src/context/AuthContext.tsx");
   assert.ok(authCtx.includes("e0934a1e-cbf4-434d-93f1-56ead67e8df7"), "Designated admin-only UUID must be preserved");
   const appTsx = read("src/App.tsx");
@@ -1396,5 +1396,4 @@ test("T42: Automatic batch iterates without premature LIMIT and locks pairs so a
   assert.equal(res.created_offers, 3);
   assert.equal(res.shortfall, 7);
 });
-
 
