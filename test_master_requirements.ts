@@ -658,12 +658,13 @@ test("T23: Celebration acknowledgment is idempotent and enforces ownership", () 
   assert.equal(ts2, ts1, "Second acknowledgement must be idempotent");
 });
 
-test("T24: MembershipCelebrationOverlay enforces 5-6s duration, reduced-motion, and safe dismiss", () => {
+test("T24: MembershipCelebrationOverlay runs for 5-6s and dismisses automatically without manual controls", () => {
   const overlaySrc = read("src/components/MembershipCelebrationOverlay.tsx");
   const membershipSrc = read("src/pages/user/Membership.tsx");
   assert.match(overlaySrc, /durationMs\s*=\s*5500/);
   assert.match(overlaySrc, /useReducedMotion/);
-  assert.match(overlaySrc, /Escape/);
+  assert.match(overlaySrc, /window\.setTimeout\(\(\) => \{\s*onDismiss\(\);\s*\}, durationMs\)/);
+  assert.doesNotMatch(overlaySrc, /Escape|Close celebration|Continue to Datevra|onClick=\{onDismiss\}/);
   assert.match(membershipSrc, /p\.status === "verified"/);
   assert.match(membershipSrc, /acknowledgeMembershipCelebration/);
 });
