@@ -24,6 +24,7 @@ const PAY_TONES: Record<DateBooking["paymentStatus"], "gold" | "green" | "muted"
   pending: "gold",
   paid: "green",
   refunded: "muted",
+  not_required: "muted",
 };
 
 const RES_STATUS_TONES: Record<
@@ -424,7 +425,7 @@ export default function Bookings() {
                               {inr(b.amount)}
                             </td>
                             <td className={tdCls}>
-                              <Badge tone={PAY_TONES[b.paymentStatus]}>{b.paymentStatus}</Badge>
+                              <Badge tone={PAY_TONES[b.paymentStatus]}>{b.paymentStatus === "not_required" ? "No payment required" : b.paymentStatus}</Badge>
                             </td>
                             <td className={tdCls}>
                               <Badge tone={STATUS_TONES[b.status]}>{b.status}</Badge>
