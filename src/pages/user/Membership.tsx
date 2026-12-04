@@ -13,6 +13,7 @@ import {
   useToast,
 } from "../../components/ui";
 import PassCelebrationOverlay from "../../components/PassCelebrationOverlay";
+import { markSelectKeychainPending } from "../../components/SelectMugKeychain";
 import { SubscriptionComparisonTable } from "../../components/SubscriptionComparisonTable";
 import { createCelebrationSessionController } from "../../lib/membershipCelebration";
 import {
@@ -73,7 +74,7 @@ export default function Membership() {
   const { toast } = useToast();
   const db = useBackend();
   const navigate = useNavigate();
-  const tick = useDbRefresh("payments", "profiles");
+  const tick = useDbRefresh("payments", "subscriptions", "profiles");
 
   const [termsFor, setTermsFor] = useState<PlanId | null>(null);
   const [agreed, setAgreed] = useState(false);
@@ -283,8 +284,11 @@ export default function Membership() {
     }
     const verifiedPlan = result.planId ? PLANS.find((x) => x.id === result.planId) : undefined;
     setPending(null);
-    refresh();
+    if (result.planId === "connect") {
+      markSelectKeychainPending(me.id, result.id);
+    }
     refreshData();
+    await refresh();
     toast(`Payment verified — welcome to ${verifiedPlan?.name ?? "your plan"}.`, "gold");
 
     if (isVerifiedPassPurchasePayment(result) && !result.celebrationShownAt) {
@@ -455,7 +459,15 @@ export default function Membership() {
         const planName =
           planObj?.name ??
           (res.planId === "elite" ? "Privé" : res.planId === "plus" ? "Signature" : "Select");
-        toast(`Membership pass activated — welcome to ${planName}.`, "gold");
+        if (res.planId === "connect" && !res.queued) {
+          markSelectKeychainPending(me.id, res.paymentId);
+        }
+        toast(
+          res.queued && res.startsAt
+            ? `Membership pass redeemed — ${planName} is scheduled to start on ${new Date(res.startsAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.`
+            : `Membership pass activated — welcome to ${planName}.`,
+          "gold",
+        );
         setPassCode("");
 
         // Trigger Pass Redemption celebration immediately upon confirmed backend redemption
@@ -600,7 +612,7 @@ export default function Membership() {
                   onSubmit={handleRedeemPass}
                   className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full lg:w-auto lg:shrink-0"
                 >
-                  <div className="relative flex-1 min-w-0 lg:flex-none">
+                  <div className="relative flex-1 min-w-0 sm:min-w-[20.5rem] lg:flex-none lg:w-[22.5rem] xl:w-[24rem]">
                     <input
                       ref={passInputRef}
                       type="text"
@@ -609,12 +621,14 @@ export default function Membership() {
                       autoCorrect="off"
                       autoCapitalize="characters"
                       spellCheck={false}
+                      size={22}
+                      maxLength={24}
                       value={passCode}
                       onChange={handlePassCodeChange}
                       onPaste={handlePassCodePaste}
                       placeholder="MEM-XXXX-XXXX-XXXX"
                       disabled={redeeming}
-                      className="bg-black/40 border border-white/15 focus:border-champagne/60 rounded-full px-4 py-2.5 min-h-[44px] text-base font-mono tracking-[0.04em] text-ivory placeholder:text-mist/40 outline-none w-full sm:min-w-[18.5rem] lg:w-[19rem] xl:w-[20rem] transition-all uppercase"
+                      className="bg-black/40 border border-white/15 focus:border-champagne/60 rounded-full px-4 py-2.5 min-h-[44px] text-base font-mono tracking-[0.04em] text-ivory placeholder:text-mist/40 outline-none w-full min-w-0 box-border transition-all uppercase"
                       aria-label="Membership pass code"
                     />
                   </div>
