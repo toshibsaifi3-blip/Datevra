@@ -116,6 +116,12 @@ export default function PassCelebrationOverlay({
 
     const startPlayback = async () => {
       try {
+        // The approved source clip is 7.93s; speed purchase playback to ~5.7s
+        // while preserving the full clip and keeping redemption at normal speed.
+        video.playbackRate = isPurchase ? 1.4 : 1;
+        if (backdropVideoRef.current) {
+          backdropVideoRef.current.playbackRate = video.playbackRate;
+        }
         video.muted = false;
         setIsMuted(false);
         await video.play();
@@ -155,6 +161,10 @@ export default function PassCelebrationOverlay({
     const video = videoRef.current;
     if (!video) return;
     setIsEnded(false);
+    video.playbackRate = isPurchase ? 1.4 : 1;
+    if (backdropVideoRef.current) {
+      backdropVideoRef.current.playbackRate = video.playbackRate;
+    }
     if (video.ended) {
       video.currentTime = 0;
       if (backdropVideoRef.current) {
