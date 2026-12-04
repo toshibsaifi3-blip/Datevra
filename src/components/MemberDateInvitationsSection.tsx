@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useAsync, useBackend } from "../lib/data";
 import { Badge, Modal, Skeleton, inputCls, useToast } from "./ui";
 import { MembershipTierBadge } from "./MembershipTierBadge";
 import { derivePublicMemberCode, SIGNATURE_MONTHLY_DATE_INVITATION_LIMIT } from "../lib/subscriptionPlans";
-import { fmtDate, timeAgo, useDbRefresh } from "../pages/user/shared";
+import { timeAgo, useDbRefresh } from "../pages/user/shared";
 import type {
   Cafe,
   DateInvitationAllowance,
@@ -99,6 +98,10 @@ export function MemberDateInvitationsSection({
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const searchReqIdRef = useRef(0);
+
+  // Direct member-code invite state
+  const [memberCodeInput, setMemberCodeInput] = useState("");
+  const [lookingUpCode, setLookingUpCode] = useState(false);
 
   // Send modal state
   const [inviteTarget, setInviteTarget] = useState<MemberSearchCandidate | null>(null);
@@ -263,6 +266,55 @@ export function MemberDateInvitationsSection({
     [allowance, toast],
   );
 
+  const handleInviteByCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || lookingUpCode) return;
+    const raw = memberCodeInput.trim();
+    if (!raw) {
+      toast("Enter a member code to send a direct invitation.", "rose");
+      return;
+    }
+    const normalized = raw.toUpperCase();
+    if (myPublicCode && normalized === myPublicCode.toUpperCase()) {
+      toast("You cannot send a Date Invitation to yourself.", "rose");
+      return;
+    }
+    if (!allowance?.eligible) {
+      toast(
+        allowance?.reason === "SELECT_NOT_ELIGIBLE"
+          ? "Select members cannot send Date Invitations. Upgrade to Signature or Privé."
+          : "Upgrade to Signature (50/period) or Privé (unlimited) to send Date Invitations.",
+        "rose",
+      );
+      return;
+    }
+    setLookingUpCode(true);
+    try {
+      const digits = raw.replace(/[^0-9]/g, "");
+      const rows = await db.searchMembersForDateInvitation(user.id, raw, 10);
+      const match =
+        rows.find((c) => c.publicMemberCode.toUpperCase() === normalized) ||
+        (digits.length >= 4
+          ? rows.find((c) => c.publicMemberCode.replace(/[^0-9]/g, "") === digits)
+          : undefined) ||
+        (rows.length === 1 ? rows[0] : undefined);
+
+      if (!match) {
+        toast("No Datevra member found with that member code.", "rose");
+        return;
+      }
+      if (pendingPairIds.has(match.id)) {
+        toast("You already have a pending Date Invitation with this member.", "rose");
+        return;
+      }
+      openSendModal(match);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not look up member code.", "rose");
+    } finally {
+      setLookingUpCode(false);
+    }
+  };
+
   const confirmSendInvite = async () => {
     if (!user || !inviteTarget || sendingInvite) return;
     setSendingInvite(true);
@@ -271,6 +323,7 @@ export function MemberDateInvitationsSection({
       toast(`Date Invitation sent to ${inviteTarget.firstName}`, "gold");
       setInviteTarget(null);
       setInviteNote("");
+      setMemberCodeInput("");
       refresh();
     } catch (e) {
       toast(e instanceof Error ? e.message : "Could not send Date Invitation", "rose");
@@ -513,219 +566,154 @@ export function MemberDateInvitationsSection({
   };
 
   return (
-    <section className="mb-12 space-y-6">
-      {/* Header + Allowance Banner */}
-      <div className="glass-strong rounded-[2rem] p-5 sm:p-7 border border-champagne/20 relative overflow-hidden">
-        <div className="pointer-events-none absolute -top-20 -right-16 h-56 w-56 rounded-full bg-champagne/10 blur-[90px]" />
-
-        <div className="relative flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-          <div className="min-w-0">
-            <p className="text-[0.7rem] uppercase tracking-[0.28em] text-rosegold">
-              Member Date Invitations
-            </p>
-            <h2 className="font-display text-2xl sm:text-3xl text-ivory mt-1">
-              Invite someone out
-            </h2>
-            <p className="text-xs sm:text-sm text-mist mt-1 leading-relaxed max-w-xl">
-              Search a Datevra member by name or public member code to send a personal Date Invitation.
-            </p>
-          </div>
-          {myPublicCode && (
-            <div className="shrink-0 self-start rounded-2xl bg-white/[0.04] border border-white/10 px-3.5 py-2 text-xs">
-              <span className="text-mist">Your code: </span>
-              <span className="font-mono text-champagne font-medium">{myPublicCode}</span>
-            </div>
+    <section className="mb-10 space-y-6">
+      {/* Prominent full-width rounded search input */}
+      <div className="relative">
+        <label htmlFor="date-invite-member-search" className="sr-only">
+          Search Datevra members by name or member code
+        </label>
+        <div className="relative flex items-center">
+          <span
+            aria-hidden
+            className="pointer-events-none absolute left-4 sm:left-5 text-mist text-base leading-none"
+          >
+            ⌕
+          </span>
+          <input
+            id="date-invite-member-search"
+            type="search"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Search by name or member code..."
+            autoComplete="off"
+            className="w-full rounded-full bg-white/[0.06] border border-white/15 hover:border-white/25 focus:border-rosegold/70 focus:bg-white/[0.08] focus:outline-none focus:ring-2 focus:ring-rosegold/20 text-ivory placeholder:text-mist/75 text-sm sm:text-[0.95rem] pl-11 sm:pl-12 pr-11 min-h-[52px] transition-all"
+          />
+          {searchInput && (
+            <button
+              type="button"
+              onClick={() => setSearchInput("")}
+              aria-label="Clear search"
+              className="absolute right-2.5 h-9 w-9 rounded-full text-mist hover:text-ivory hover:bg-white/10 flex items-center justify-center text-xs transition-colors"
+            >
+              ✕
+            </button>
           )}
         </div>
 
-        {/* Allowance status strip */}
-        {!loading && allowance && (
-          <div className="relative mt-5 rounded-2xl bg-white/[0.03] border border-white/10 p-4">
-            {allowance.unlimited ? (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone="gold">Privé · Unlimited</Badge>
-                    <span className="text-sm text-ivory font-medium">
-                      Unlimited Date Invitations
-                    </span>
-                  </div>
-                  <p className="text-xs text-mist mt-1">
-                    {allowance.usedCount} sent in your current billing period
-                    {allowance.billingPeriodEnd ? ` · renews ${fmtDate(allowance.billingPeriodEnd)}` : ""}.
-                  </p>
-                </div>
+        {/* Search results: STRICTLY hidden when search bar is empty */}
+        {searchInput.trim().length > 0 && (
+          <div className="mt-3 rounded-2xl bg-obsidian/80 border border-white/12 divide-y divide-white/5 overflow-hidden backdrop-blur-md">
+            {searching ? (
+              <div className="p-4 space-y-2.5">
+                <Skeleton className="h-12" />
+                <Skeleton className="h-12" />
               </div>
-            ) : allowance.eligible && allowance.quotaLimit !== null ? (
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone="gold">Signature</Badge>
-                    <span className="text-sm text-ivory font-medium">
-                      {allowance.remainingCount ?? 0} of {allowance.quotaLimit} invitations remaining
-                    </span>
-                  </div>
-                  {allowance.billingPeriodEnd && (
-                    <span className="text-xs text-mist">
-                      Resets {fmtDate(allowance.billingPeriodEnd)}
-                    </span>
-                  )}
-                </div>
-                <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-rosegold to-champagne transition-all"
-                    style={{
-                      width: `${Math.min(
-                        100,
-                        Math.round((allowance.usedCount / Math.max(1, allowance.quotaLimit)) * 100),
-                      )}%`,
-                    }}
-                  />
-                </div>
-                {(allowance.remainingCount ?? 0) === 0 && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <p className="text-xs text-rosegold">
-                      You&apos;ve reached your 50-invitation Signature limit for this billing period.
-                    </p>
-                    <Link
-                      to="/membership"
-                      className="text-xs text-champagne hover:underline font-medium"
-                    >
-                      Upgrade to Privé for unlimited →
-                    </Link>
-                  </div>
-                )}
+            ) : searchError ? (
+              <p className="p-4 text-xs text-rosegold">{searchError}</p>
+            ) : searchResults.length === 0 ? (
+              <div className="p-5 text-center">
+                <p className="text-sm text-ivory">No matching members found</p>
+                <p className="text-xs text-mist mt-1">
+                  Try another spelling or search by the digits in their public Datevra code.
+                </p>
               </div>
             ) : (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm text-ivory font-medium">
-                    {allowance.reason === "SELECT_NOT_ELIGIBLE"
-                      ? "Select members cannot send Date Invitations"
-                      : "Signature or Privé membership required to send Date Invitations"}
-                  </p>
-                  <p className="text-xs text-mist mt-0.5 leading-relaxed">
-                    Upgrade to Signature (up to 50 invitations per billing period) or Privé (unlimited). You can still receive and respond to invitations from other members.
-                  </p>
-                </div>
-                <Link
-                  to="/membership"
-                  className="btn-gold rounded-full px-5 py-2.5 min-h-[44px] inline-flex items-center justify-center text-xs sm:text-sm font-medium shrink-0"
-                >
-                  Upgrade membership
-                </Link>
-              </div>
+              searchResults.map((candidate) => {
+                const hasPending = pendingPairIds.has(candidate.id);
+                return (
+                  <div
+                    key={candidate.id}
+                    className="flex flex-wrap sm:flex-nowrap items-center gap-3 px-3.5 py-3 hover:bg-white/[0.03] transition-colors"
+                  >
+                    <CandidateAvatar candidate={candidate} />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm font-medium text-ivory truncate">
+                          {candidate.firstName}
+                        </span>
+                        {candidate.verified && (
+                          <span
+                            title="Verified member"
+                            className="text-[0.68rem] text-champagne"
+                            aria-label="Verified"
+                          >
+                            ✦
+                          </span>
+                        )}
+                        <MembershipTierBadge plan={candidate.plan} size="xs" />
+                      </div>
+                      <p className="text-xs text-mist truncate">
+                        {candidate.age} · {candidate.city} · {candidate.publicMemberCode}
+                      </p>
+                    </div>
+                    <div className="w-full sm:w-auto flex justify-end shrink-0">
+                      {hasPending ? (
+                        <Badge tone="gold">Pending</Badge>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openSendModal(candidate)}
+                          className={`rounded-full px-4 py-2 min-h-[38px] text-xs font-medium transition-all w-full sm:w-auto ${
+                            canSend
+                              ? "btn-gold"
+                              : "btn-ghost text-mist hover:text-ivory"
+                          }`}
+                        >
+                          Send Date Invitation
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
             )}
           </div>
         )}
+      </div>
 
-        {/* Instagram-style live search bar */}
-        <div className="relative mt-5">
-          <label htmlFor="date-invite-member-search" className="sr-only">
-            Search Datevra members by name or member code
-          </label>
-          <div className="relative flex items-center">
-            <span
-              aria-hidden
-              className="pointer-events-none absolute left-4 text-mist text-sm"
-            >
-              ⌕
+      {/* Compact Invite by Member Code card */}
+      <div className="glass rounded-[1.75rem] p-5 sm:p-6 border border-white/12">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-display text-2xl text-ivory leading-snug">
+            Invite by Member Code
+          </h2>
+          {myPublicCode && (
+            <span className="text-xs text-mist/85">
+              Your code:{" "}
+              <span className="font-mono text-champagne font-medium">{myPublicCode}</span>
             </span>
-            <input
-              id="date-invite-member-search"
-              type="search"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search by display name or member code digits…"
-              autoComplete="off"
-              className={`${inputCls} pl-10 pr-10 min-h-[46px]`}
-            />
-            {searchInput && (
-              <button
-                type="button"
-                onClick={() => setSearchInput("")}
-                aria-label="Clear search"
-                className="absolute right-3 h-7 w-7 rounded-full text-mist hover:text-ivory hover:bg-white/10 flex items-center justify-center text-xs"
-              >
-                ✕
-              </button>
-            )}
-          </div>
-
-          {/* Search results: STRICTLY hidden when search bar is empty */}
-          {searchInput.trim().length === 0 ? (
-            <p className="text-xs text-mist/75 mt-2.5">
-              Start typing a member&apos;s name or code digits to find them. No profiles are shown until you search.
-            </p>
-          ) : (
-            <div className="mt-3 rounded-2xl bg-obsidian/70 border border-white/10 divide-y divide-white/5 overflow-hidden">
-              {searching ? (
-                <div className="p-4 space-y-2.5">
-                  <Skeleton className="h-12" />
-                  <Skeleton className="h-12" />
-                </div>
-              ) : searchError ? (
-                <p className="p-4 text-xs text-rosegold">{searchError}</p>
-              ) : searchResults.length === 0 ? (
-                <div className="p-5 text-center">
-                  <p className="text-sm text-ivory">No matching members found</p>
-                  <p className="text-xs text-mist mt-1">
-                    Try another spelling or search by the digits in their public Datevra code.
-                  </p>
-                </div>
-              ) : (
-                searchResults.map((candidate) => {
-                  const hasPending = pendingPairIds.has(candidate.id);
-                  return (
-                    <div
-                      key={candidate.id}
-                      className="flex flex-wrap sm:flex-nowrap items-center gap-3 px-3.5 py-3 hover:bg-white/[0.03] transition-colors"
-                    >
-                      <CandidateAvatar candidate={candidate} />
-                      <div className="flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-sm font-medium text-ivory truncate">
-                            {candidate.firstName}
-                          </span>
-                          {candidate.verified && (
-                            <span
-                              title="Verified member"
-                              className="text-[0.68rem] text-champagne"
-                              aria-label="Verified"
-                            >
-                              ✦
-                            </span>
-                          )}
-                          <MembershipTierBadge plan={candidate.plan} size="xs" />
-                        </div>
-                        <p className="text-xs text-mist truncate">
-                          {candidate.age} · {candidate.city} · {candidate.publicMemberCode}
-                        </p>
-                      </div>
-                      <div className="w-full sm:w-auto flex justify-end shrink-0">
-                        {hasPending ? (
-                          <Badge tone="gold">Pending</Badge>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => openSendModal(candidate)}
-                            className={`rounded-full px-4 py-2 min-h-[38px] text-xs font-medium transition-all w-full sm:w-auto ${
-                              canSend
-                                ? "btn-gold"
-                                : "btn-ghost text-mist hover:text-ivory"
-                            }`}
-                          >
-                            Send Date Invitation
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
           )}
         </div>
+        <p className="text-sm text-mist mt-1.5 leading-relaxed">
+          Have a member code? Enter it below to send a direct invitation.
+        </p>
+
+        <form onSubmit={handleInviteByCode} className="mt-4 flex items-center gap-2.5">
+          <label htmlFor="date-invite-member-code" className="sr-only">
+            Member code
+          </label>
+          <input
+            id="date-invite-member-code"
+            type="text"
+            value={memberCodeInput}
+            onChange={(e) => setMemberCodeInput(e.target.value)}
+            placeholder={myPublicCode || "DVR-XXXXXX"}
+            autoComplete="off"
+            className="flex-1 min-w-0 rounded-full bg-white/[0.06] border border-white/15 hover:border-white/25 focus:border-rosegold/70 focus:bg-white/[0.08] focus:outline-none focus:ring-2 focus:ring-rosegold/20 px-4 min-h-[46px] text-sm font-mono uppercase tracking-[0.06em] text-ivory placeholder:text-mist/65 transition-all"
+          />
+          <button
+            type="submit"
+            disabled={lookingUpCode}
+            className="btn-gold rounded-full px-6 min-h-[46px] text-sm font-medium shrink-0 disabled:opacity-60"
+          >
+            {lookingUpCode ? "Finding…" : "Invite"}
+          </button>
+        </form>
+      </div>
+
+      {/* Heart divider beneath the card */}
+      <div className="ornament-divider my-7" aria-hidden="true">
+        <span className="text-base leading-none">♡</span>
       </div>
 
       {loadError && (

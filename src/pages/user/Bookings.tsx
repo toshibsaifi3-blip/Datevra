@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { useAsync, useBackend } from "../../lib/data";
-import { Badge, EmptyState, Reveal, Skeleton, useToast } from "../../components/ui";
+import { Badge, Reveal, Skeleton, useToast } from "../../components/ui";
 import { MemberDateInvitationsSection } from "../../components/MemberDateInvitationsSection";
 import { inr, useDbRefresh } from "./shared";
 import type {
@@ -266,18 +266,16 @@ export default function Bookings() {
     }
   };
 
-  const hasAny =
-    upcoming.length > 0 ||
-    past.length > 0 ||
-    autoOffers.length > 0 ||
-    manualOffers.length > 0 ||
-    invitations.length > 0;
-
   return (
     <div className="max-w-4xl mx-auto px-0 sm:px-4 py-4 sm:py-8">
       <Reveal>
-        <p className="text-[0.72rem] uppercase tracking-[0.28em] text-rosegold">Dates & invitations</p>
-        <h1 className="font-display text-3xl text-ivory mt-1 mb-6">Your Datevra calendar</h1>
+        <p className="text-[0.72rem] uppercase tracking-[0.28em] text-rosegold">DATE &amp; INVITATIONS</p>
+        <h1 className="font-display text-3xl sm:text-4xl text-ivory mt-2 leading-tight">
+          Find &amp; Invite Members
+        </h1>
+        <p className="text-sm text-mist mt-2.5 mb-7 leading-relaxed max-w-xl">
+          Search for a Datevra member by name or their member code to send a personal date invitation.
+        </p>
       </Reveal>
 
       <MemberDateInvitationsSection highlightInviteId={targetMemberInviteId} />
@@ -502,21 +500,19 @@ export default function Bookings() {
             </section>
           )}
 
-          <Reveal>
-            <h2 className="font-display text-xl text-ivory mb-4">Upcoming bookings</h2>
-          </Reveal>
-          {upcoming.length === 0 ? (
-            <p className="text-sm text-mist mb-8">
-              Nothing scheduled yet. Confirmed experiences and mutually accepted date offers will appear here.
-            </p>
-          ) : (
-            <div className="space-y-4 mb-10">
-              {upcoming.map((r) => (
-                <Reveal key={r.booking.id}>
-                  <BookingCard booking={r.booking} exp={r.exp} partner={r.partner} />
-                </Reveal>
-              ))}
-            </div>
+          {upcoming.length > 0 && (
+            <>
+              <Reveal>
+                <h2 className="font-display text-xl text-ivory mb-4">Upcoming bookings</h2>
+              </Reveal>
+              <div className="space-y-4 mb-10">
+                {upcoming.map((r) => (
+                  <Reveal key={r.booking.id}>
+                    <BookingCard booking={r.booking} exp={r.exp} partner={r.partner} />
+                  </Reveal>
+                ))}
+              </div>
+            </>
           )}
 
           {past.length > 0 && (
@@ -532,18 +528,6 @@ export default function Bookings() {
                 ))}
               </div>
             </>
-          )}
-
-          {!hasAny && (
-            <EmptyState
-              title="No bookings or invitations yet"
-              body="Apply for a curated experience and, once our team confirms your date or sends an invitation, the details will live here."
-              action={
-                <Link to="/experiences" className="btn-gold rounded-full px-6 py-2.5 text-sm inline-block">
-                  Explore experiences
-                </Link>
-              }
-            />
           )}
         </>
       )}
