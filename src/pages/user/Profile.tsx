@@ -14,14 +14,13 @@ import {
   Avatar,
   Badge,
   Field,
-  PlanBadge,
   Reveal,
   inputCls,
   useToast,
 } from "../../components/ui";
 import { useDbRefresh } from "./shared";
 import PhotoManager from "../../components/PhotoManager";
-import { TierAccentBar } from "../../components/MembershipTierBadge";
+import { MembershipTierBadge, TierAccentBar } from "../../components/MembershipTierBadge";
 import { resolveMembershipTier } from "../../lib/membershipTier";
 import { profileCompleteness } from "../../lib/supabase/mappers";
 import {
@@ -119,6 +118,27 @@ function PhotoShowcase({ photos, name }: { photos: string[]; name: string }) {
       <span className="absolute top-4 right-4 rounded-full glass-strong px-3 py-1 text-xs text-champagne">
         {idx + 1} / {photos.length}
       </span>
+    </div>
+  );
+}
+
+function TierStillLife({ tier }: { tier: ReturnType<typeof resolveMembershipTier> }) {
+  const artwork = {
+    free: { symbol: "✦", label: "A new chapter", glow: "from-violet-300/20" },
+    select: { symbol: "☕", label: "Select", glow: "from-amber-300/25" },
+    signature: { symbol: "🍸", label: "Signature", glow: "from-rose-300/25" },
+    prive: { symbol: "🍷", label: "Privé", glow: "from-amber-200/30" },
+  }[tier.key];
+
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute right-3 bottom-2 sm:right-7 sm:bottom-3 w-[42%] h-[58%] flex items-end justify-center">
+      <div className={`absolute inset-0 rounded-full bg-gradient-radial ${artwork.glow} to-transparent blur-2xl`} />
+      <span className="relative z-10 text-[5.4rem] sm:text-[7rem] leading-none drop-shadow-[0_0_18px_rgba(255,181,213,0.45)] select-none"
+        style={{ filter: "saturate(.82)" }}>
+        {artwork.symbol}
+      </span>
+      <span className="absolute bottom-1 right-0 text-[0.48rem] uppercase tracking-[0.32em] text-champagne/55">{artwork.label}</span>
+      <span className="absolute bottom-2 left-1/2 w-24 h-5 rounded-full bg-rosegold/20 blur-xl" />
     </div>
   );
 }
@@ -247,83 +267,65 @@ export default function Profile() {
         </span>
       ))}
 
-      {/* header */}
+      {/* membership constellation card — tier-specific profile identity */}
       <Reveal>
-        <div
+        <section
           data-tier={myTier.key}
-          className={`glass-strong glow-border rounded-[2rem] p-4 sm:p-6 md:p-8 mb-8 relative overflow-hidden ${myTier.cardAccentClassName}`}
+          className={`relative isolate min-h-[224px] sm:min-h-[248px] mb-8 overflow-hidden rounded-[1.8rem] sm:rounded-[2rem] border bg-[#16091f]/90 p-4 sm:p-6 glow-border ${myTier.cardAccentClassName}`}
         >
           <TierAccentBar tier={myTier} />
-          <div className="absolute -top-24 -right-24 h-64 w-64 rounded-full bg-rosegold/15 blur-[90px]" />
-          <div className="relative grid grid-cols-[auto_1fr] sm:grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-4 sm:gap-x-6 sm:gap-y-0">
-            <div className="relative shrink-0 justify-self-start">
+          <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_82%_78%,rgba(255,61,154,0.16),transparent_48%),radial-gradient(ellipse_at_12%_8%,rgba(197,164,255,0.12),transparent_42%)]" />
+          <div className="absolute -right-12 -top-16 -z-10 h-44 w-44 rounded-full bg-rosegold/10 blur-[70px]" />
+
+          <div className="relative z-20 flex items-start justify-between gap-2">
+            <div className="relative shrink-0">
               <Avatar
                 name={firstName || user.firstName}
                 photo={user.photos[0]}
-                size={96}
+                size={82}
                 ring
                 ringClassName={myTier.avatarRingClassName}
               />
-              <span className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-gradient-to-br from-champagne to-rosegold flex items-center justify-center text-midnight text-sm shadow-lg">
-                ✦
-              </span>
+              <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border border-[#f0dcae]/80 bg-gradient-to-br from-champagne to-rosegold text-midnight text-xs shadow-[0_0_12px_rgba(255,181,213,.55)]">✦</span>
             </div>
-            <div className="flex flex-col items-center gap-1 shrink-0 justify-self-end sm:col-start-3 sm:row-start-1">
-              <svg
-                className="w-[84px] h-[84px] sm:w-[100px] sm:h-[100px]"
-                viewBox="0 0 100 100"
-                aria-label={`${liveCompleteness}% complete`}
-              >
-                <circle cx="50" cy="50" r={radius} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="7" />
-                <circle
-                  cx="50"
-                  cy="50"
-                  r={radius}
-                  fill="none"
-                  stroke="url(#dv-prof-dream)"
-                  strokeWidth="7"
-                  strokeLinecap="round"
-                  strokeDasharray={circ}
-                  strokeDashoffset={circ * (1 - liveCompleteness / 100)}
-                  transform="rotate(-90 50 50)"
-                />
-                <defs>
-                  <linearGradient id="dv-prof-dream" x1="0" y1="0" x2="100" y2="100">
-                    <stop offset="0%" stopColor="#FF3D9A" />
-                    <stop offset="100%" stopColor="#C5A4FF" />
-                  </linearGradient>
-                </defs>
-                <text x="50" y="56" textAnchor="middle" fill="#C5A4FF" fontSize="19" fontWeight="600">
-                  {liveCompleteness}%
-                </text>
+
+            <div className="pt-4 sm:pt-5">
+              <MembershipTierBadge profile={user} size="md" />
+            </div>
+
+            <div className="flex shrink-0 flex-col items-center -mt-1">
+              <svg className="h-[72px] w-[72px] sm:h-[82px] sm:w-[82px]" viewBox="0 0 100 100" aria-label={`${liveCompleteness}% profile complete`}>
+                <circle cx="50" cy="50" r={radius} fill="none" stroke="rgba(255,255,255,.10)" strokeWidth="7" />
+                <circle cx="50" cy="50" r={radius} fill="none" stroke="url(#dv-prof-dream)" strokeWidth="7" strokeLinecap="round" strokeDasharray={circ} strokeDashoffset={circ * (1 - liveCompleteness / 100)} transform="rotate(-90 50 50)" />
+                <defs><linearGradient id="dv-prof-dream" x1="0" y1="0" x2="100" y2="100"><stop offset="0%" stopColor="#FF3D9A" /><stop offset="100%" stopColor="#f0dcae" /></linearGradient></defs>
+                <text x="50" y="56" textAnchor="middle" fill="#fff0d0" fontSize="19" fontWeight="600">{liveCompleteness}%</text>
               </svg>
-              <span className="text-[0.65rem] uppercase tracking-[0.25em] text-mist">Complete</span>
-            </div>
-            <div className="col-span-2 min-w-0 sm:col-span-1 sm:col-start-2 sm:row-start-1">
-              <p className="text-[0.7rem] uppercase tracking-[0.3em] text-rosegold mb-1">
-                Your constellation
-              </p>
-              <h1 className="font-display text-2xl sm:text-3xl leading-tight text-gradient-dream break-words">
-                {firstName || user.firstName}, {age}
-              </h1>
-              <p className="text-sm text-mist mt-1.5 leading-relaxed">
-                This is how you'll appear in discovery. Be genuine — it works.
-              </p>
-              <div className="mt-3 flex items-center gap-2 flex-wrap">
-                <PlanBadge plan={user.plan} planExpiresAt={user.planExpiresAt} />
-                {user.verified && <Badge tone="green">✓ Verified</Badge>}
-                {liveCompleteness < 100 && (
-                  <Link
-                    to="/onboarding?resume=1"
-                    className="text-xs text-champagne/90 hover:text-rosegold transition-colors"
-                  >
-                    Resume guided setup →
-                  </Link>
-                )}
-              </div>
+              <span className="mt-0.5 text-[0.52rem] uppercase tracking-[0.28em] text-mist">Complete</span>
             </div>
           </div>
-        </div>
+
+          <div className="relative z-20 mt-4 max-w-[68%] sm:max-w-[62%]">
+            <p className="mb-1 text-[0.58rem] uppercase tracking-[0.32em] text-rosegold">Your constellation</p>
+            <h1 className="break-words font-display text-[1.35rem] leading-tight text-[#f7e7d2] sm:text-3xl">
+              {firstName || user.firstName}, {age}
+              {user.verified && <span className="ml-2 inline-flex align-middle text-[0.9rem] text-[#ff5aa8]" aria-label="Verified">✿</span>}
+            </h1>
+            <p className="mt-1.5 max-w-[19rem] text-[0.68rem] leading-relaxed text-mist sm:text-sm">
+              This is how you'll appear in discovery. Be genuine — it works.
+            </p>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              {user.verified && <Badge tone="green">✓ Verified</Badge>}
+              {liveCompleteness < 100 && (
+                <Link to="/onboarding?resume=1" className="text-[0.65rem] text-champagne/90 transition-colors hover:text-rosegold sm:text-xs">
+                  Resume guided setup →
+                </Link>
+              )}
+            </div>
+          </div>
+
+          <TierStillLife tier={myTier} />
+          <div className="pointer-events-none absolute inset-x-5 bottom-0 h-px bg-gradient-to-r from-transparent via-rosegold/55 to-transparent" />
+        </section>
       </Reveal>
 
       {/* photo showcase + manager */}
