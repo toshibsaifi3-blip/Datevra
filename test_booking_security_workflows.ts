@@ -299,7 +299,6 @@ test("B4: mapBooking normalizes live database status and payment_status values c
   });
   assert.equal(mappedConfirmedVerified.status, "upcoming");
   assert.equal(mappedConfirmedVerified.paymentStatus, "paid");
-
   const mappedComplimentaryVerified = mapBooking({
     id: "bk-complimentary",
     user_id: "u1",
