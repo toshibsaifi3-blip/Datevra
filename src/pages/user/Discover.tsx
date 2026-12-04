@@ -402,7 +402,7 @@ export default function Discover() {
         likedIds: sent.map((l) => l.toUserId),
       };
     },
-    [user?.id, tick],
+    [user, tick],
     null as DeckData | null,
   );
 

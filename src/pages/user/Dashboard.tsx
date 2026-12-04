@@ -154,7 +154,7 @@ export default function Dashboard() {
         upcoming,
       };
     },
-    [user?.id, tick],
+    [user, tick],
     null as DashboardData | null,
   );
 
@@ -185,6 +185,7 @@ export default function Dashboard() {
 
   if (!data) return null;
   const { me } = data;
+  const displayName = [me.firstName, me.lastName].filter(Boolean).join(" ");
 
   const likeBack = async (profileId: string, profileName?: string) => {
     try {
@@ -240,7 +241,7 @@ export default function Dashboard() {
                 {greeting()}
               </p>
               <h1 className="font-display text-3xl md:text-4xl text-ivory mt-1 break-words">
-                <span>{me.firstName}</span>
+                <span>{displayName}</span>
                 <SelectMugKeychain
                   userId={me.id}
                   activeTierKey={myTier.key}

@@ -258,7 +258,7 @@ export default function Profile() {
   const { data: activeSub } = useAsync(
     async (b): Promise<Subscription | undefined> =>
       user ? b.activeSubscription(user.id) : undefined,
-    [user?.id, tick],
+    [user, tick],
     undefined as Subscription | undefined,
   );
 
@@ -300,6 +300,8 @@ export default function Profile() {
   }, [user]);
 
   if (!user) return null;
+
+  const displayName = [firstName || user.firstName, lastName].filter(Boolean).join(" ");
 
   const liveCompleteness = profileCompleteness({
     bio,
@@ -573,7 +575,7 @@ export default function Profile() {
 
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
                 <h1 className="font-display text-[1.65rem] sm:text-[2.15rem] md:text-[2.35rem] leading-[1.12] text-ivory drop-shadow-[0_2px_14px_rgba(14,4,20,0.7)] break-words">
-                  <span>{firstName || user.firstName}</span>
+                  <span>{displayName}</span>
                   <SelectMugKeychain
                     userId={user.id}
                     activeTierKey={myTier.key}
@@ -607,7 +609,7 @@ export default function Profile() {
       {/* photo showcase + manager */}
       <Reveal delay={0.05}>
         <section className="mb-8">
-          <PhotoShowcase photos={user.photos} name={firstName || user.firstName} />
+          <PhotoShowcase photos={user.photos} name={displayName} />
         </section>
       </Reveal>
 
