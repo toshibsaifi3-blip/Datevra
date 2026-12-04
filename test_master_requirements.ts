@@ -1398,3 +1398,9 @@ test("T42: Automatic batch iterates without premature LIMIT and locks pairs so a
   assert.equal(res.shortfall, 7);
 });
 
+test("T43: Legacy like-notification deep link resolves to the member Likes page", () => {
+  const appSrc = read("src/App.tsx");
+  assert.match(appSrc, /<Route path="likes" element={<Likes \/>} \/>/);
+  assert.match(appSrc, /<Route path="app\/likes" element={<Likes \/>} \/>/);
+});
+
