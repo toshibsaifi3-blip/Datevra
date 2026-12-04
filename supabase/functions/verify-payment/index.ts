@@ -7,26 +7,27 @@
  *   razorpayPaymentId,
  *   razorpaySignature     // HMAC-SHA256(order_id|payment_id, key_secret)
  * }
- * → { ok: true } | { ok: true, already: true }
+ *
+ * Supports both:
+ *  - Membership payments (`kind === 'membership'`)
+ *  - Partner-free Experience reservation payments (`kind === 'experience'`),
+ *    which atomically confirm the booking and dispatch a Resend confirmation email.
  *
  * Security rules:
- *  - Caller must be authenticated; the payment must belong to the caller,
- *    be a membership payment, and still be pending.
- *  - The signature is verified with the server-side key secret. A forged
- *    callback can never activate a membership.
- *  - Binding checks: the order id in the callback must match the order id
- *    stored on our payment row, and the amount must match the plan price.
- *    This defeats signature-replay across different payments.
- *  - Idempotent: an already-verified payment returns success without
- *    duplicating subscriptions or notifications.
+ *  - Caller must be authenticated; the payment must belong to the caller.
+ *  - Signature is verified server-side with RAZORPAY_KEY_SECRET.
+ *  - Order ID and authoritative DB price are strictly bound to prevent replay/tampering.
  */
 
 import { serve } from "https://deno.land/std@0.208.0/http/server.ts";
 import { verifyRazorpayPaymentSignature } from "../_shared/crypto.ts";
+import { sendExperienceConfirmationEmail } from "../_shared/email.ts";
 import {
   callerUserId,
   serviceRole,
   activateVerifiedPayment,
+  activateVerifiedExperiencePayment,
+  markBookingEmailSent,
   json,
   corsPreflight,
   UnauthorizedError,
@@ -69,21 +70,106 @@ serve(async (req) => {
   const db = serviceRole();
   const { data: payment, error: payErr } = await db
     .from("payments")
-    .select("id, user_id, kind, status, plan_id, amount, razorpay_order_id, verified_at")
+    .select("id, user_id, kind, status, plan_id, experience_id, booking_id, amount, razorpay_order_id, verified_at, metadata")
     .eq("id", paymentId)
     .single();
 
   if (payErr || !payment) return json({ error: "Payment not found" }, 404);
   if (payment.user_id !== userId) return json({ error: "Payment does not belong to you" }, 403);
-  if (payment.kind !== "membership" || !payment.plan_id) {
-    return json({ error: "Not a membership payment" }, 400);
-  }
+
   // Binding: the callback's order must be the order we created for this row.
   if (payment.razorpay_order_id !== String(razorpayOrderId)) {
     console.warn("[verify-payment] Order id mismatch for payment", paymentId);
     return json({ error: "Payment verification failed. Please contact support." }, 402);
   }
-  // Amount binding: the stored amount must match the plan's configured price.
+
+  // ---- Flow 2: Experience Reservation Payment ----
+  if (payment.kind === "experience" && payment.experience_id) {
+    const { data: exp } = await db
+      .from("experiences")
+      .select("id, title, price_from")
+      .eq("id", payment.experience_id)
+      .single();
+    if (!exp || Number(payment.amount) !== Number(exp.price_from)) {
+      console.warn("[verify-payment] Experience amount mismatch for payment", paymentId);
+      await db.from("activity_logs").insert({
+        actor_id: userId,
+        actor_role: "system",
+        action: "payment.amount_mismatch",
+        detail: `Experience payment ${paymentId} amount ${payment.amount} != experience ${payment.experience_id} price ${exp?.price_from}. Held for review.`,
+      });
+      return json({ error: "Payment verification failed. Please contact support." }, 402);
+    }
+
+    if (payment.status !== "pending" && payment.status !== "verified") {
+      return json({ error: `Payment is ${payment.status}` }, 409);
+    }
+
+    try {
+      const activated = await activateVerifiedExperiencePayment(
+        db,
+        String(paymentId),
+        String(razorpayPaymentId),
+        "razorpay",
+      );
+
+      let emailSent = Boolean(activated.confirmation_email_sent_at);
+      let emailReason: string | undefined = emailSent ? "ALREADY_SENT" : undefined;
+
+      if (!emailSent && activated.booking_id && activated.contact_email) {
+        const meta = (payment.metadata ?? {}) as Record<string, unknown>;
+        const emailRes = await sendExperienceConfirmationEmail({
+          to: activated.contact_email,
+          contactName: activated.contact_name ?? "Datevra Member",
+          bookingId: activated.booking_id,
+          experienceTitle: activated.experience_title ?? exp.title,
+          venue: activated.venue ?? "Curated Venue",
+          date: activated.date ?? "",
+          time: activated.time ?? "",
+          guestCount: activated.guest_count ?? 1,
+          amountInr: activated.amount ?? Number(payment.amount),
+          note: typeof meta.note === "string" ? meta.note : null,
+        });
+        emailSent = emailRes.sent;
+        emailReason = emailRes.reason;
+        if (emailRes.sent) {
+          await markBookingEmailSent(db, activated.booking_id);
+        }
+      }
+
+      return json({
+        ok: true,
+        already: Boolean(activated.already_verified),
+        paymentId: activated.payment_id,
+        bookingId: activated.booking_id,
+        experienceId: activated.experience_id,
+        experienceTitle: activated.experience_title,
+        venue: activated.venue,
+        date: activated.date,
+        time: activated.time,
+        guestCount: activated.guest_count,
+        amount: activated.amount,
+        verifiedAt: activated.verified_at,
+        emailSent,
+        emailReason,
+      });
+    } catch (e) {
+      console.error("[verify-payment] Experience activation failed:", e);
+      await db.from("activity_logs").insert({
+        actor_id: userId,
+        actor_role: "system",
+        action: "payment.activation_failed",
+        detail: `Experience payment ${paymentId} activation failed: ${(e as Error).message}`,
+      });
+      return json({ error: "Could not confirm your experience reservation. Please contact support." }, 500);
+    }
+  }
+
+  // ---- Flow 1: Membership Payment ----
+  if (payment.kind !== "membership" || !payment.plan_id) {
+    return json({ error: "Unsupported payment kind" }, 400);
+  }
+
   const { data: plan } = await db
     .from("membership_plans")
     .select("price")
