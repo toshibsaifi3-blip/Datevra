@@ -329,13 +329,16 @@ describe("DATEVRA MASTER PRODUCTION REPAIRS (ALL 10 TASKS)", () => {
     const goodLogin = mockDb.login("kabir.m@datevra.test", "Password123!");
     assert.equal(goodLogin.ok, true);
 
-    // Auth service wires Email OTP (signUp + verifyOtp type signup), Google & Apple OAuth, zero SMS/Phone OTP/Twilio
+    // Auth service wires Email OTP (signUp + verifyOtp type signup), Google OAuth, zero Apple login, zero SMS/Phone OTP/Twilio
     const authTs = read("src/lib/supabase/auth.ts");
     const authCtx = read("src/context/AuthContext.tsx");
     const envExample = read(".env.example");
     assert.match(authTs, /supaSignInWithOAuth/);
-    assert.match(authTs, /provider:\s*"google" \| "apple"/);
-    assert.match(authTs, /const redirectTo = `\$\{window\.location\.origin\}\/app`;/);
+    assert.match(authTs, /provider:\s*"google"/);
+    assert.doesNotMatch(authTs, /"apple"/i);
+    assert.doesNotMatch(authCtx, /"apple"|Apple/);
+    assert.match(authTs, /const redirectTo = getOAuthRedirectUrl\(\);/);
+    assert.match(authTs, /`\$\{base\}\/auth\/callback`/);
     assert.match(authTs, /c\.auth\.signUp\(/);
     assert.match(authTs, /verifyOtp\(\{[\s\S]*type:\s*"signup"/);
     assert.match(authTs, /supaResendSignupOtp/);
@@ -345,7 +348,7 @@ describe("DATEVRA MASTER PRODUCTION REPAIRS (ALL 10 TASKS)", () => {
     assert.doesNotMatch(envExample, /TWILIO|MSG91/);
     assert.doesNotMatch(authTs, /datevra\.com/i);
 
-    // Register: single panel, both Email & Phone mandatory, exact button text, email OTP only, no tabs/SMS
+    // Register: single panel, both Email & Phone mandatory, exact button text, email OTP only, Google OAuth only, zero Apple/SMS
     const registerTsx = read("src/pages/public/Register.tsx");
     assert.match(registerTsx, /Last name/i);
     assert.match(registerTsx, /Email address/i);
@@ -354,17 +357,17 @@ describe("DATEVRA MASTER PRODUCTION REPAIRS (ALL 10 TASKS)", () => {
     assert.match(registerTsx, /verifySignupOtp/);
     assert.match(registerTsx, /resendSignupOtp/);
     assert.match(registerTsx, /Continue with Google/);
-    assert.match(registerTsx, /Continue with Apple/);
+    assert.doesNotMatch(registerTsx, /Continue with Apple|Sign in with Apple|handleOAuth\("apple"\)|/i);
     assert.doesNotMatch(registerTsx, /sendPhoneOtp|verifyPhoneOtp|phone_otp|Phone Number OTP|Email & Password/);
 
-    // Login: restored email + password + Google & Apple OAuth, zero Phone OTP or tab switcher
+    // Login: email + password + Google OAuth only, zero Apple login, zero Phone OTP or tab switcher
     const loginTsx = read("src/pages/public/Login.tsx");
     assert.match(loginTsx, /Email address/i);
     assert.match(loginTsx, /Password/i);
     assert.match(loginTsx, /Sign in/);
     assert.match(loginTsx, /Forgot password\?/);
     assert.match(loginTsx, /oauthBusy === "google"/);
-    assert.match(loginTsx, /oauthBusy === "apple"/);
+    assert.doesNotMatch(loginTsx, /oauthBusy === "apple"|handleOAuth\("apple"\)|Sign in with Apple|Continue with Apple|/i);
     assert.doesNotMatch(loginTsx, /sendPhoneOtp|verifyPhoneOtp|Phone OTP|setMode\(/);
 
     // Preserved Dates & Invitations UI refinements

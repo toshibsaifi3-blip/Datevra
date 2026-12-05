@@ -23,7 +23,12 @@ export function getSupabase(): SupabaseClient | null {
   if (!isSupabaseConfigured || !url || !anonKey) return null;
   if (!client) {
     client = createClient(url, anonKey, {
-      auth: { persistSession: true, autoRefreshToken: true },
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        flowType: "pkce",
+      },
     });
   }
   return client;

@@ -1,18 +1,47 @@
-import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Field, Logo, inputCls } from "../../components/ui";
 import { hasStoredAuthHint, useAuth } from "../../context/AuthContext";
+import { friendlyAuthError, parseOAuthCallbackParams } from "../../lib/supabase/auth";
 
 export default function Login() {
   const { login, loginWithOAuth, session, ready } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const oauthInFlightRef = useRef(false);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() => {
+    const stateErr = (location.state as { oauthError?: string } | null)?.oauthError;
+    if (typeof stateErr === "string" && stateErr.trim()) return stateErr.trim();
+    const urlParams = parseOAuthCallbackParams();
+    if (urlParams.error || urlParams.errorDescription) {
+      return friendlyAuthError(urlParams.errorDescription || urlParams.error || "Google sign-in failed.");
+    }
+    return "";
+  });
   const [busy, setBusy] = useState(false);
-  const [oauthBusy, setOauthBusy] = useState<"google" | "apple" | null>(null);
+  const [oauthBusy, setOauthBusy] = useState<"google" | null>(null);
+
+  useEffect(() => {
+    const stateErr = (location.state as { oauthError?: string } | null)?.oauthError;
+    if (typeof stateErr === "string" && stateErr.trim()) {
+      setError(stateErr.trim());
+    }
+  }, [location.state]);
+
+  useEffect(() => {
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        oauthInFlightRef.current = false;
+        setOauthBusy(null);
+      }
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
 
   useEffect(() => {
     if (session) {
@@ -24,16 +53,23 @@ export default function Login() {
     return null;
   }
 
-  const handleOAuth = async (provider: "google" | "apple") => {
+  const handleOAuth = async (provider: "google") => {
+    if (oauthInFlightRef.current || busy || oauthBusy !== null) return;
+    oauthInFlightRef.current = true;
     setError("");
     setOauthBusy(provider);
     try {
       const r = await loginWithOAuth(provider);
       if (!r.ok) {
+        oauthInFlightRef.current = false;
+        setOauthBusy(null);
         setError(r.error);
       }
-    } finally {
+      // On success, keep button locked while the browser navigates to Google.
+    } catch {
+      oauthInFlightRef.current = false;
       setOauthBusy(null);
+      setError("Could not start Google sign-in. Please try again.");
     }
   };
 
@@ -117,24 +153,15 @@ export default function Login() {
             <div className="h-px flex-1 bg-white/10" />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
             <button
               type="button"
               disabled={busy || oauthBusy !== null}
               onClick={() => handleOAuth("google")}
-              className="btn-ghost rounded-full px-4 py-3 min-h-[44px] text-sm font-medium text-ivory hover:text-champagne flex items-center justify-center gap-2 disabled:opacity-60 touch-manipulation"
+              className="btn-ghost rounded-full px-4 py-3 min-h-[44px] w-full text-sm font-medium text-ivory hover:text-champagne flex items-center justify-center gap-2 disabled:opacity-60 touch-manipulation"
             >
               <span aria-hidden className="text-base font-bold text-champagne">G</span>
-              <span>{oauthBusy === "google" ? "Redirecting…" : "Google"}</span>
-            </button>
-            <button
-              type="button"
-              disabled={busy || oauthBusy !== null}
-              onClick={() => handleOAuth("apple")}
-              className="btn-ghost rounded-full px-4 py-3 min-h-[44px] text-sm font-medium text-ivory hover:text-champagne flex items-center justify-center gap-2 disabled:opacity-60 touch-manipulation"
-            >
-              <span aria-hidden className="text-base"></span>
-              <span>{oauthBusy === "apple" ? "Redirecting…" : "Apple"}</span>
+              <span>{oauthBusy === "google" ? "Redirecting…" : "Continue with Google"}</span>
             </button>
           </div>
 

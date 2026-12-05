@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Field, Logo, inputCls } from "../../components/ui";
@@ -22,6 +22,7 @@ export default function Register() {
     ready,
   } = useAuth();
   const navigate = useNavigate();
+  const oauthInFlightRef = useRef(false);
 
   useEffect(() => {
     if (ready && isDesignatedAdminOnly) {
@@ -44,7 +45,7 @@ export default function Register() {
   const [terms, setTerms] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [oauthBusy, setOauthBusy] = useState<"google" | "apple" | null>(null);
+  const [oauthBusy, setOauthBusy] = useState<"google" | null>(null);
 
   // Email OTP verification step state (sent via existing Resend SMTP configuration)
   const [code, setCode] = useState("");
@@ -60,20 +61,38 @@ export default function Register() {
     return () => clearTimeout(t);
   }, [resendCooldown]);
 
+  useEffect(() => {
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        oauthInFlightRef.current = false;
+        setOauthBusy(null);
+      }
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
+
   if ((!ready && hasStoredAuthHint()) || (ready && isDesignatedAdminOnly)) {
     return null;
   }
 
-  const handleOAuth = async (provider: "google" | "apple") => {
+  const handleOAuth = async (provider: "google") => {
+    if (oauthInFlightRef.current || busy || oauthBusy !== null) return;
+    oauthInFlightRef.current = true;
     setError("");
     setOauthBusy(provider);
     try {
       const r = await loginWithOAuth(provider);
       if (!r.ok) {
+        oauthInFlightRef.current = false;
+        setOauthBusy(null);
         setError(r.error);
       }
-    } finally {
+      // On success, keep button locked while the browser navigates to Google.
+    } catch {
+      oauthInFlightRef.current = false;
       setOauthBusy(null);
+      setError("Could not start Google sign-in. Please try again.");
     }
   };
 
@@ -260,25 +279,16 @@ export default function Register() {
           </form>
         ) : (
           <form onSubmit={submit} className="glass-strong glow-border rounded-[1.75rem] p-5 sm:p-8 space-y-5">
-            {/* Quick Social Sign-Up (Google & Apple via Supabase Auth) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* Quick Social Sign-Up (Google via Supabase Auth) */}
+            <div>
               <button
                 type="button"
                 disabled={busy || oauthBusy !== null}
                 onClick={() => handleOAuth("google")}
-                className="btn-ghost rounded-full px-4 py-3 min-h-[44px] text-sm font-medium text-ivory hover:text-champagne flex items-center justify-center gap-2.5 disabled:opacity-60 touch-manipulation"
+                className="btn-ghost rounded-full px-4 py-3 min-h-[44px] w-full text-sm font-medium text-ivory hover:text-champagne flex items-center justify-center gap-2.5 disabled:opacity-60 touch-manipulation"
               >
                 <span aria-hidden className="text-base font-bold text-champagne">G</span>
                 <span>{oauthBusy === "google" ? "Redirecting…" : "Continue with Google"}</span>
-              </button>
-              <button
-                type="button"
-                disabled={busy || oauthBusy !== null}
-                onClick={() => handleOAuth("apple")}
-                className="btn-ghost rounded-full px-4 py-3 min-h-[44px] text-sm font-medium text-ivory hover:text-champagne flex items-center justify-center gap-2.5 disabled:opacity-60 touch-manipulation"
-              >
-                <span aria-hidden className="text-base"></span>
-                <span>{oauthBusy === "apple" ? "Redirecting…" : "Continue with Apple"}</span>
               </button>
             </div>
 

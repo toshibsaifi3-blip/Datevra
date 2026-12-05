@@ -50,108 +50,147 @@ export async function supaGetProfile(userId: string): Promise<UserProfile | null
   return mapProfile(res.data as Record<string, unknown>);
 }
 
+const ensureProfileInFlight = new Map<string, Promise<UserProfile | null>>();
+
 /**
- * Ensures an authenticated Supabase user (Email, Google OAuth, or Apple OAuth)
+ * Ensures an authenticated Supabase user (Email or Google OAuth, plus any pre-existing accounts)
  * has a corresponding `profiles` + `match_preferences` row.
- * Uses idempotent upserts (`ignoreDuplicates: true`) so existing accounts
- * are never overwritten or duplicated.
+ * Uses in-flight deduplication and idempotent upserts (`ignoreDuplicates: true`) so existing
+ * accounts are never overwritten or duplicated, even across concurrent auth events.
  */
 export async function supaEnsureProfile(
   userId: string,
   overrides?: Partial<SupaSignUpInput>,
 ): Promise<UserProfile | null> {
-  const c = client();
-  const existing = await supaGetProfile(userId);
-  if (existing) {
-    const cleanOverridePhone = overrides?.phone?.trim() || "";
-    if (cleanOverridePhone) {
-      // Backfill phone server-side only when null/empty so phone is never fetched to the client.
-      await c
-        .from("profiles")
-        .update({ phone: cleanOverridePhone, last_active: new Date().toISOString() })
-        .eq("id", userId)
-        .or("phone.is.null,phone.eq.");
-    }
-    return existing;
+  const existingPromise = ensureProfileInFlight.get(userId);
+  if (existingPromise && !overrides?.phone) {
+    return existingPromise;
   }
 
-  const { data: userRes } = await c.auth.getUser();
-  const authUser = userRes.user;
-  if (!authUser || authUser.id !== userId) return null;
+  const run = (async (): Promise<UserProfile | null> => {
+    const c = client();
+    const existing = await supaGetProfile(userId);
+    if (existing) {
+      const cleanOverridePhone = overrides?.phone?.trim() || "";
+      if (cleanOverridePhone) {
+        // Backfill phone server-side only when null/empty so phone is never fetched to the client.
+        await c
+          .from("profiles")
+          .update({ phone: cleanOverridePhone, last_active: new Date().toISOString() })
+          .eq("id", userId)
+          .or("phone.is.null,phone.eq.");
+      }
+      return existing;
+    }
 
-  const meta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
-  const fullName =
-    (typeof meta.full_name === "string" && meta.full_name.trim()) ||
-    (typeof meta.name === "string" && meta.name.trim()) ||
-    "";
-  const nameParts = fullName ? fullName.split(/\s+/) : [];
-  const firstName =
-    overrides?.firstName?.trim() ||
-    (typeof meta.first_name === "string" && meta.first_name.trim()) ||
-    (typeof meta.given_name === "string" && meta.given_name.trim()) ||
-    nameParts[0] ||
-    "Member";
-  const lastName =
-    overrides?.lastName?.trim() ||
-    (typeof meta.last_name === "string" && meta.last_name.trim()) ||
-    (typeof meta.family_name === "string" && meta.family_name.trim()) ||
-    (nameParts.length > 1 ? nameParts.slice(1).join(" ") : "");
-  const phone =
-    overrides?.phone?.trim() ||
-    (typeof meta.phone === "string" && meta.phone.trim()) ||
-    "";
-  const email =
-    overrides?.email?.trim().toLowerCase() ||
-    authUser.email?.trim().toLowerCase() ||
-    `${userId}@member.datevra.local`;
-  const rawAge = Number(overrides?.age ?? meta.age);
-  const safeAge = Number.isFinite(rawAge) && rawAge >= 18 && rawAge <= 100 ? rawAge : 18;
-  const gender = (overrides?.gender ?? (meta.gender as UserProfile["gender"])) || "woman";
-  const interestedIn =
-    (overrides?.interestedIn ?? (meta.interested_in as UserProfile["interestedIn"])) || "everyone";
-  const city =
-    overrides?.city?.trim() ||
-    (typeof meta.city === "string" && meta.city.trim()) ||
-    "Mumbai";
+    const { data: userRes } = await c.auth.getUser();
+    const authUser = userRes.user;
+    if (!authUser || authUser.id !== userId) return null;
 
-  const { error: pErr } = await c.from("profiles").upsert(
-    {
+    const meta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
+    const fullName =
+      (typeof meta.full_name === "string" && meta.full_name.trim()) ||
+      (typeof meta.name === "string" && meta.name.trim()) ||
+      "";
+    const nameParts = fullName ? fullName.split(/\s+/) : [];
+    const firstName =
+      overrides?.firstName?.trim() ||
+      (typeof meta.first_name === "string" && meta.first_name.trim()) ||
+      (typeof meta.given_name === "string" && meta.given_name.trim()) ||
+      nameParts[0] ||
+      "Member";
+    const lastName =
+      overrides?.lastName?.trim() ||
+      (typeof meta.last_name === "string" && meta.last_name.trim()) ||
+      (typeof meta.family_name === "string" && meta.family_name.trim()) ||
+      (nameParts.length > 1 ? nameParts.slice(1).join(" ") : "");
+    const rawPhone =
+      overrides?.phone?.trim() ||
+      (typeof meta.phone === "string" && meta.phone.trim()) ||
+      "";
+    const phone: string | null = rawPhone || null;
+    const email =
+      overrides?.email?.trim().toLowerCase() ||
+      authUser.email?.trim().toLowerCase() ||
+      `${userId}@member.datevra.local`;
+    const rawAge = Number(overrides?.age ?? meta.age);
+    const safeAge = Number.isFinite(rawAge) && rawAge >= 18 && rawAge <= 100 ? rawAge : 18;
+    const rawGender = overrides?.gender ?? (meta.gender as UserProfile["gender"]);
+    const gender: UserProfile["gender"] =
+      rawGender === "woman" || rawGender === "man" || rawGender === "nonbinary"
+        ? rawGender
+        : "woman";
+    const rawInterestedIn =
+      overrides?.interestedIn ?? (meta.interested_in as UserProfile["interestedIn"]);
+    const interestedIn: UserProfile["interestedIn"] =
+      rawInterestedIn === "women" || rawInterestedIn === "men" || rawInterestedIn === "everyone"
+        ? rawInterestedIn
+        : "everyone";
+    const city =
+      overrides?.city?.trim() ||
+      (typeof meta.city === "string" && meta.city.trim()) ||
+      "Mumbai";
+
+    const baseRow = {
       id: userId,
       email,
       first_name: firstName,
-      last_name: lastName,
-      phone,
       age: safeAge,
       gender,
       interested_in: interestedIn,
       city,
       profile_complete: 35,
       last_active: new Date().toISOString(),
-    },
-    { onConflict: "id", ignoreDuplicates: true },
-  );
-  if (pErr) {
-    console.warn("[auth] Could not provision profile row:", pErr.message);
-    return null;
+    };
+
+    let { error: pErr } = await c.from("profiles").upsert(
+      {
+        ...baseRow,
+        last_name: lastName,
+        phone,
+      },
+      { onConflict: "id", ignoreDuplicates: true },
+    );
+    if (pErr && isMissingColumnError(pErr)) {
+      ({ error: pErr } = await c
+        .from("profiles")
+        .upsert(baseRow, { onConflict: "id", ignoreDuplicates: true }));
+    }
+    if (pErr) {
+      // If a concurrent request or pre-existing row already created the profile, retrieve it.
+      const fallbackExisting = await supaGetProfile(userId);
+      if (fallbackExisting) return fallbackExisting;
+      console.warn("[auth] Could not provision profile row:", pErr.message);
+      return null;
+    }
+
+    await c.from("match_preferences").upsert(
+      {
+        user_id: userId,
+        ...unmapPrefs({
+          ageMin: 18,
+          ageMax: 60,
+          interestedIn,
+          cities: [city],
+          maxDistanceKm: 50,
+          relationshipIntents: [],
+          minSharedInterests: 1,
+        }),
+      },
+      { onConflict: "user_id", ignoreDuplicates: true },
+    );
+
+    return supaGetProfile(userId);
+  })();
+
+  ensureProfileInFlight.set(userId, run);
+  try {
+    return await run;
+  } finally {
+    if (ensureProfileInFlight.get(userId) === run) {
+      ensureProfileInFlight.delete(userId);
+    }
   }
-
-  await c.from("match_preferences").upsert(
-    {
-      user_id: userId,
-      ...unmapPrefs({
-        ageMin: 18,
-        ageMax: 60,
-        interestedIn,
-        cities: [city],
-        maxDistanceKm: 50,
-        relationshipIntents: [],
-        minSharedInterests: 1,
-      }),
-    },
-    { onConflict: "user_id", ignoreDuplicates: true },
-  );
-
-  return supaGetProfile(userId);
 }
 
 export async function supaSignIn(
@@ -278,24 +317,208 @@ export async function supaSignUp(input: SupaSignUpInput): Promise<AuthResult> {
   return { ok: true, userId: uid };
 }
 
+export interface OAuthCallbackParams {
+  code: string | null;
+  hasAccessToken: boolean;
+  isRecovery: boolean;
+  error: string | null;
+  errorDescription: string | null;
+}
+
 /**
- * Initiates Google or Apple OAuth sign-in via Supabase Auth.
- * Always redirects back to `window.location.origin` (never a hardcoded legacy domain).
+ * Builds the canonical OAuth callback URL on the active origin.
+ * Never hardcodes a legacy or preview domain.
+ */
+export function getOAuthRedirectUrl(origin?: string): string {
+  const base = (origin ?? (typeof window !== "undefined" ? window.location.origin : "")).replace(
+    /\/+$/,
+    "",
+  );
+  return `${base}/auth/callback`;
+}
+
+/**
+ * Parses OAuth callback parameters from both query string (`?code=...`, `?error=...`)
+ * and URL hash (`#access_token=...`, `#error=...`).
+ */
+export function parseOAuthCallbackParams(
+  search?: string,
+  hash?: string,
+): OAuthCallbackParams {
+  const rawSearch = search ?? (typeof window !== "undefined" ? window.location.search : "");
+  const rawHash = hash ?? (typeof window !== "undefined" ? window.location.hash : "");
+  const queryParams = new URLSearchParams(rawSearch.startsWith("?") ? rawSearch.slice(1) : rawSearch);
+  const hashParams = new URLSearchParams(rawHash.startsWith("#") ? rawHash.slice(1) : rawHash);
+
+  const code = queryParams.get("code")?.trim() || null;
+  const hasAccessToken = Boolean(
+    hashParams.get("access_token") || hashParams.get("refresh_token"),
+  );
+  const type = (queryParams.get("type") || hashParams.get("type") || "").toLowerCase();
+  const isRecovery = type === "recovery";
+  const error = (queryParams.get("error") || hashParams.get("error") || "").trim() || null;
+  const rawDesc =
+    (queryParams.get("error_description") || hashParams.get("error_description") || "").trim();
+  const errorDescription = rawDesc ? rawDesc.replace(/\+/g, " ").slice(0, 240) : null;
+
+  return { code, hasAccessToken, isRecovery, error, errorDescription };
+}
+
+/**
+ * Returns true when the current browser URL contains a pending non-recovery OAuth callback
+ * so route guards wait for the PKCE/token handshake instead of bouncing to `/login`.
+ */
+export function hasPendingOAuthCallback(
+  search?: string,
+  hash?: string,
+  pathname?: string,
+): boolean {
+  const p = parseOAuthCallbackParams(search, hash);
+  if (p.isRecovery) return false;
+  if (p.code || p.hasAccessToken) return true;
+  const currentPath =
+    pathname ?? (typeof window !== "undefined" ? window.location.pathname : "");
+  return currentPath === "/auth/callback";
+}
+
+/** Validates that a Supabase-returned OAuth URL uses https: (or localhost http: in local dev). */
+export function isSafeOAuthRedirectUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === "https:") return true;
+    if (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Initiates Google OAuth sign-in via Supabase Auth.
+ * Always redirects back to `${window.location.origin}/auth/callback` (never a hardcoded legacy domain).
  */
 export async function supaSignInWithOAuth(
-  provider: "google" | "apple",
+  provider: "google",
 ): Promise<AuthResult> {
   const c = client();
-  const redirectTo = `${window.location.origin}/app`;
-  const { error } = await c.auth.signInWithOAuth({
+  const redirectTo = getOAuthRedirectUrl();
+  const { data, error } = await c.auth.signInWithOAuth({
     provider,
     options: {
       redirectTo,
-      queryParams: provider === "google" ? { prompt: "select_account" } : undefined,
+      skipBrowserRedirect: true,
+      queryParams: { prompt: "select_account" },
     },
   });
   if (error) return { ok: false, error: friendlyAuthError(error.message) };
+  if (!data?.url || !isSafeOAuthRedirectUrl(data.url)) {
+    return {
+      ok: false,
+      error: "Could not start Google sign-in. Please verify Google OAuth is enabled in Supabase.",
+    };
+  }
+  if (typeof window !== "undefined") {
+    try {
+      if (window.self !== window.top && window.top) {
+        window.top.location.href = data.url;
+      } else {
+        window.location.assign(data.url);
+      }
+    } catch {
+      window.location.assign(data.url);
+    }
+  }
   return { ok: true };
+}
+
+/**
+ * Completes the Google OAuth redirect callback on `/auth/callback`.
+ * Handles both PKCE (`?code=...`) and implicit hash tokens (`#access_token=...`),
+ * ensures the member's `profiles` and `match_preferences` rows exist without duplicates,
+ * and strips sensitive callback parameters from browser history.
+ */
+export async function supaCompleteOAuthCallback(): Promise<AuthResult> {
+  const params = parseOAuthCallbackParams();
+  if (params.error || params.errorDescription) {
+    return {
+      ok: false,
+      error: friendlyAuthError(params.errorDescription || params.error || "Google sign-in failed."),
+    };
+  }
+
+  const c = client();
+
+  // First check if Supabase's `detectSessionInUrl` already completed the session exchange.
+  let sessionRes = await c.auth.getSession();
+  let userId = sessionRes.data.session?.user?.id ?? null;
+
+  if (!userId && params.code) {
+    const { data, error } = await c.auth.exchangeCodeForSession(params.code);
+    if (error) {
+      // If `detectSessionInUrl` finished exchanging the same code concurrently, recover the session.
+      sessionRes = await c.auth.getSession();
+      userId = sessionRes.data.session?.user?.id ?? null;
+      if (!userId) {
+        return { ok: false, error: friendlyAuthError(error.message) };
+      }
+    } else {
+      userId = data.session?.user?.id ?? data.user?.id ?? null;
+    }
+  }
+
+  if (!userId && params.hasAccessToken) {
+    userId = await new Promise<string | null>((resolve) => {
+      let settled = false;
+      const done = (uid: string | null) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        sub.data.subscription.unsubscribe();
+        resolve(uid);
+      };
+      const sub = c.auth.onAuthStateChange((_event, nextSession) => {
+        if (nextSession?.user?.id) done(nextSession.user.id);
+      });
+      const timer = setTimeout(async () => {
+        const latest = await c.auth.getSession();
+        done(latest.data.session?.user?.id ?? null);
+      }, 4000);
+      void c.auth.getSession().then((latest) => {
+        if (latest.data.session?.user?.id) done(latest.data.session.user.id);
+      });
+    });
+  }
+
+  // Strip sensitive OAuth query/hash tokens from the address bar before redirecting.
+  if (typeof window !== "undefined" && (window.location.search || window.location.hash)) {
+    try {
+      window.history.replaceState({}, document.title, window.location.pathname);
+    } catch {
+      /* ignore history restriction */
+    }
+  }
+
+  if (!userId) {
+    return {
+      ok: false,
+      error: "Google sign-in did not complete. Please try again.",
+    };
+  }
+
+  const profile = await supaEnsureProfile(userId);
+  if (!profile) {
+    return {
+      ok: false,
+      error: "Signed in with Google, but your profile could not be loaded. Please try again or contact support.",
+    };
+  }
+
+  return { ok: true, userId };
 }
 
 export async function supaSignOut(): Promise<void> {
@@ -415,7 +638,21 @@ export function friendlyAuthError(message: string): string {
     m.includes("unsupported provider") ||
     m.includes("provider is not enabled")
   ) {
-    return "This sign-in provider is not enabled in Supabase Auth yet. Please use email sign-in or contact support.";
+    return "Google sign-in is not enabled in Supabase Auth yet. Please enable the Google provider in Supabase or use email sign-in.";
+  }
+  if (m.includes("access_denied") || m.includes("access denied")) {
+    return "Google sign-in was cancelled. You can try again whenever you're ready.";
+  }
+  if (m.includes("redirect_uri_mismatch") || m.includes("redirect url") || m.includes("not allowed")) {
+    return "Google sign-in redirect URL is not authorized yet. Please verify Supabase Redirect URLs and Google OAuth settings.";
+  }
+  if (
+    m.includes("bad_oauth_state") ||
+    m.includes("flow_state_not_found") ||
+    m.includes("invalid flow state") ||
+    m.includes("code verifier")
+  ) {
+    return "Your Google sign-in session expired before completing. Please click Continue with Google again.";
   }
   if (
     m.includes("already registered") ||

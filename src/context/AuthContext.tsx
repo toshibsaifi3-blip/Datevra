@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -16,6 +17,7 @@ import {
   register as mockRegister,
 } from "../lib/mockDb";
 import {
+  hasPendingOAuthCallback,
   supaEnsureProfile,
   supaGetProfile,
   supaGetUserId,
@@ -74,7 +76,7 @@ interface AuthContextValue {
   ready: boolean;
   mode: "demo" | "supabase";
   login: (email: string, password: string) => Promise<AuthResult>;
-  loginWithOAuth: (provider: "google" | "apple") => Promise<AuthResult>;
+  loginWithOAuth: (provider: "google") => Promise<AuthResult>;
   register: (input: SupaSignUpInput) => Promise<AuthResult>;
   verifySignupOtp: (
     email: string,
@@ -117,26 +119,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [ready, setReady] = useState(false);
+  const refreshSeqRef = useRef(0);
   const mode = backendMode();
 
   const refresh = useCallback(async () => {
+    const seq = ++refreshSeqRef.current;
     if (!isSupabaseConfigured) {
       const s = mockGetSession();
+      if (seq !== refreshSeqRef.current) return;
       setSession(s);
       setUser(s ? (mockGetUser(s.userId) ?? null) : null);
       setReady(true);
       return;
     }
     const uid = await supaGetUserId();
+    if (seq !== refreshSeqRef.current) return;
     if (!uid) {
       setSession(null);
       setUser(null);
-      setReady(true);
+      // If an OAuth PKCE/hash callback is still being exchanged in the URL, wait for the
+      // callback handler or auth state event instead of bouncing ProtectedRoute prematurely.
+      if (!hasPendingOAuthCallback()) {
+        setReady(true);
+      }
       return;
     }
     let [profile, role] = await Promise.all([supaGetProfile(uid), supaRole(uid)]);
+    if (seq !== refreshSeqRef.current) return;
     if (!profile) {
       profile = await supaEnsureProfile(uid);
+      if (seq !== refreshSeqRef.current) return;
     }
     const finalRole: "user" | "admin" = role === "admin" || Boolean(profile?.isAdmin) ? "admin" : "user";
     setSession({ userId: uid, role: finalRole });
@@ -147,7 +159,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refresh();
     if (isSupabaseConfigured) {
-      return supaOnAuthChange(() => void refresh());
+      // Safety net: if the user landed on a URL with OAuth params that never produce a session
+      // (e.g., stale or invalid `?code=`), ensure `ready` still settles cleanly.
+      const fallbackTimer = hasPendingOAuthCallback()
+        ? window.setTimeout(() => setReady(true), 4500)
+        : null;
+      const unsub = supaOnAuthChange(() => void refresh());
+      return () => {
+        if (fallbackTimer !== null) window.clearTimeout(fallbackTimer);
+        unsub();
+      };
     }
     const offs = [
       mockOnEvent("auth", () => void refresh()),
@@ -205,11 +226,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const loginWithOAuth = useCallback(
-    async (provider: "google" | "apple"): Promise<AuthResult> => {
+    async (provider: "google"): Promise<AuthResult> => {
       if (!isSupabaseConfigured) {
         return {
           ok: false,
-          error: `${provider === "google" ? "Google" : "Apple"} sign-in requires a live Supabase connection.`,
+          error: "Google sign-in requires a live Supabase connection.",
         };
       }
       const r = await supaSignInWithOAuth(provider);
