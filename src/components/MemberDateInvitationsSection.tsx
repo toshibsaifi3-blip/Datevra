@@ -702,8 +702,8 @@ export function MemberDateInvitationsSection({
   };
 
   return (
-    <section className="mb-10 space-y-6">
-      {/* Existing glowing outlined heart divider positioned directly above the member search card */}
+    <section className="mb-10">
+      {/* Top heart divider: directly above the member search card */}
       <HeartDivider className="my-5" />
 
       {/* Prominent full-width dark purple/pink glowing search bar + explicit Search button */}
@@ -833,8 +833,11 @@ export function MemberDateInvitationsSection({
         )}
       </div>
 
+      {/* Bottom heart divider: identical divider between search card and Incoming Invitations */}
+      <HeartDivider className="my-5" />
+
       {loadError && (
-        <p className="text-xs text-rosegold">
+        <p className="mb-4 text-xs text-rosegold">
           Couldn&apos;t load member Date Invitations: {loadError}
         </p>
       )}
