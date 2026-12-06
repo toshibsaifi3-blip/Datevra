@@ -1,67 +1,119 @@
 import { Link } from "react-router-dom";
 import { Modal } from "./ui";
 
+interface Props {
+  open: boolean;
+  kind: "likes" | "interests";
+  likeLimit?: number;
+  isFirst24h?: boolean;
+  resetsAt?: string;
+  onClose: () => void;
+}
+
+function formatResetCountdown(iso?: string): string | null {
+  if (!iso) return null;
+  const targetMs = Date.parse(iso);
+  if (!Number.isFinite(targetMs)) return null;
+  const diffMs = targetMs - Date.now();
+  if (diffMs <= 0) return "shortly";
+  const totalMins = Math.ceil(diffMs / 60000);
+  const hours = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  if (hours > 0 && mins > 0) return `in ${hours}h ${mins}m`;
+  if (hours > 0) return `in ${hours}h`;
+  return `in ${mins}m`;
+}
+
 /**
- * LimitReachedModal — shown when a free user hits a daily cap.
- * Dream-themed, consistent with the rest of the app. Never blocks paid users
- * (callers only render it for free users who were denied).
+ * Shown when a free-tier member hits their like quota (25 in first 24 hours
+ * from account creation, then 5 per subsequent 24-hour cycle) or daily
+ * profile-interest cap. Paid members are exempt and never see this modal.
  */
 export function LimitReachedModal({
   open,
-  onClose,
   kind,
-}: {
-  open: boolean;
-  onClose: () => void;
-  kind: "likes" | "interests";
-}) {
-  const isLike = kind === "likes";
+  likeLimit,
+  isFirst24h,
+  resetsAt,
+  onClose,
+}: Props) {
+  const isLikes = kind === "likes";
+  const resolvedLimit = likeLimit ?? (isFirst24h ? 25 : 5);
+  const countdown = formatResetCountdown(resetsAt);
+
   return (
-    <Modal open={open} onClose={onClose} title="">
-      <div className="text-center px-2 py-4">
-        <div className="mx-auto w-16 h-16 rounded-full glass flex items-center justify-center text-3xl text-rosegold shadow-[0_0_28px_rgba(255,61,154,0.35)]">
-          {isLike ? "♥" : "✦"}
+    <Modal open={open} onClose={onClose} title="Upgrade your membership">
+      <div className="space-y-5">
+        <div className="rounded-2xl border border-champagne/25 bg-gradient-to-br from-burgundy/40 via-plum/30 to-midnight/80 p-5 text-center">
+          <div className="mx-auto mb-3 h-12 w-12 rounded-full border border-champagne/40 bg-champagne/10 flex items-center justify-center text-champagne text-xl">
+            ✦
+          </div>
+          <p className="font-display text-xl text-ivory">
+            {isLikes
+              ? "You've reached your free like limit"
+              : "You've reached today's profile view limit"}
+          </p>
+          <p className="text-sm text-mist mt-2 leading-relaxed">
+            {isLikes ? (
+              <>
+                Free accounts receive{" "}
+                <span className="text-ivory font-medium">25 likes in the first 24 hours</span> and{" "}
+                <span className="text-ivory font-medium">5 likes every 24 hours</span> after that.
+                You&apos;ve used all{" "}
+                <span className="text-ivory font-medium">{resolvedLimit}</span> likes for this
+                24-hour cycle
+                {countdown ? (
+                  <>
+                    {" "}
+                    — your next 5 free likes unlock{" "}
+                    <span className="text-champagne font-medium">{countdown}</span>
+                  </>
+                ) : null}
+                .
+              </>
+            ) : (
+              <>
+                Free members can open <span className="text-ivory font-medium">20 full profiles</span>{" "}
+                per day.
+              </>
+            )}{" "}
+            Upgrade to a Datevra membership for unlimited likes, unlimited browsing, and curated
+            matchmaking.
+          </p>
         </div>
-        <h3 className="font-display text-2xl text-ivory mt-5">
-          {isLike ? "You've used all 20 likes" : "You've viewed 20 profiles"}
-        </h3>
-        <p className="mt-3 text-sm text-ivory-dim/85 leading-relaxed max-w-xs mx-auto">
-          {isLike
-            ? "Free accounts get 20 likes per day. Your likes reset at midnight IST — or upgrade for unlimited likes right now."
-            : "Free accounts can open 20 full profiles per day. They reset at midnight IST — or upgrade to browse without limits."}
-        </p>
-        <div className="mt-6 flex flex-col gap-3">
-          <Link
-            to="/membership"
-            onClick={onClose}
-            className="btn-gold rounded-full px-8 py-3 text-sm font-semibold text-center"
-          >
-            Upgrade for unlimited
-          </Link>
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-3">
           <button
+            type="button"
             onClick={onClose}
-            className="text-sm text-mist hover:text-ivory transition-colors"
+            className="btn-ghost rounded-full px-5 min-h-[44px] text-sm"
           >
             Maybe later
           </button>
+          <Link
+            to="/membership"
+            onClick={onClose}
+            className="btn-gold rounded-full px-6 min-h-[44px] text-sm font-medium inline-flex items-center justify-center"
+          >
+            View Membership Plans →
+          </Link>
         </div>
-        <p className="mt-4 text-[0.7rem] text-mist/70">
-          Limits reset daily at midnight IST.
-        </p>
       </div>
     </Modal>
   );
 }
 
 /**
- * DailyLimitCounters — the visible "12/20 likes used · 8/20 interests used"
- * pill row. Rendered only for free users; paid members see nothing.
+ * Compact remaining-quota indicator for free members on Discover.
+ * Hidden for paid members (unlimited).
  */
 export function DailyLimitCounters({
   likesUsed,
   interestsUsed,
   likeLimit,
   interestLimit,
+  isFirst24h,
+  resetsAt,
   isPaid,
   compact = false,
 }: {
@@ -69,29 +121,54 @@ export function DailyLimitCounters({
   interestsUsed: number;
   likeLimit: number;
   interestLimit: number;
+  isFirst24h?: boolean;
+  resetsAt?: string;
   isPaid: boolean;
   compact?: boolean;
 }) {
   if (isPaid) return null;
-  const pill = (label: string, used: number, limit: number, icon: string) => {
-    const done = used >= limit;
-    return (
+  const likesLeft = Math.max(0, likeLimit - likesUsed);
+  const interestsLeft = Math.max(0, interestLimit - interestsUsed);
+  const countdown = formatResetCountdown(resetsAt);
+
+  return (
+    <div
+      className={
+        compact
+          ? "flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap sm:gap-2 text-[11px] sm:text-xs"
+          : "flex flex-wrap items-center gap-2 text-xs"
+      }
+    >
       <span
-        className={`inline-flex items-center gap-1 sm:gap-1.5 rounded-full border px-2.5 py-1 sm:px-3 sm:py-1.5 text-[11px] sm:text-xs backdrop-blur-md whitespace-nowrap ${
-          done
-            ? "border-rosegold/60 bg-rosegold/15 text-blush"
-            : "border-champagne/25 bg-white/[0.04] text-ivory-dim"
+        className={`rounded-full border whitespace-nowrap shrink-0 ${
+          compact ? "px-2.5 py-0.5 sm:px-3 sm:py-1" : "px-3 py-1"
+        } ${
+          likesLeft === 0
+            ? "border-rosegold/50 bg-rosegold/10 text-rosegold"
+            : "border-white/15 bg-white/5 text-ivory-dim"
         }`}
       >
-        <span className={done ? "text-rosegold" : "text-champagne"}>{icon}</span>
-        {used}/{limit} {label} used
+        ♥ {likesLeft}/{likeLimit} likes left
+        {isFirst24h ? " (first 24h)" : ""}
+        {likesLeft === 0 && countdown ? ` · resets ${countdown}` : ""}
       </span>
-    );
-  };
-  return (
-    <div className={`flex flex-wrap items-center gap-1.5 sm:gap-2 ${compact ? "" : "mt-2 sm:mt-3"}`}>
-      {pill("likes", likesUsed, likeLimit, "♥")}
-      {pill("interests", interestsUsed, interestLimit, "✦")}
+      <span
+        className={`rounded-full border whitespace-nowrap shrink-0 ${
+          compact ? "px-2.5 py-0.5 sm:px-3 sm:py-1" : "px-3 py-1"
+        } ${
+          interestsLeft === 0
+            ? "border-rosegold/50 bg-rosegold/10 text-rosegold"
+            : "border-white/15 bg-white/5 text-ivory-dim"
+        }`}
+      >
+        ✦ {interestsLeft}/{interestLimit} profile views left
+      </span>
+      <Link
+        to="/membership"
+        className="text-champagne hover:text-ivory underline underline-offset-4 px-1 whitespace-nowrap shrink-0"
+      >
+        Go unlimited
+      </Link>
     </div>
   );
 }

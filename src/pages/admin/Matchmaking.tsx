@@ -33,10 +33,16 @@ export default function Matchmaking() {
   const [userAId, setUserAId] = useState("");
   const [userBId, setUserBId] = useState("");
   const [proposalMsg, setProposalMsg] = useState("");
-  const [blockCheckState, setBlockCheckState] = useState<{ pair: string; status: "clear" | "blocked" | "error" }>({
+  const [blockCheckState, setBlockCheckState] = useState<{
+    pair: string;
+    status: "checking" | "clear" | "blocked" | "error";
+    error?: string | null;
+  }>({
     pair: "",
     status: "clear",
+    error: null,
   });
+  const [blockRetryNonce, setBlockRetryNonce] = useState(0);
   const [prefsState, setPrefsState] = useState<{
     pair: string;
     prefsA: MatchPreferences | null;
@@ -79,12 +85,22 @@ export default function Matchmaking() {
 
   // Selected pair key for block check & pair assessments
   const selectedPairKey = userAId && userBId && userAId !== userBId ? `${userAId}:${userBId}` : "";
-  const isCheckingBlock = Boolean(selectedPairKey && blockCheckState.pair !== selectedPairKey);
+  const isCheckingBlock = Boolean(
+    selectedPairKey &&
+      (blockCheckState.pair !== selectedPairKey || blockCheckState.status === "checking"),
+  );
   const effectiveBlockStatus = !selectedPairKey
     ? "idle"
     : isCheckingBlock
     ? "checking"
     : blockCheckState.status;
+
+  const retryBlockVerification = () => {
+    if (!selectedPairKey || !userAId || !userBId) return;
+    blockCheckCache.current.delete(selectedPairKey);
+    blockCheckCache.current.delete(`${userBId}:${userAId}`);
+    setBlockRetryNonce((n) => n + 1);
+  };
 
   // Automatically verify block restrictions as soon as both members are selected
   useEffect(() => {
@@ -94,27 +110,52 @@ export default function Matchmaking() {
       setBlockCheckState({
         pair: selectedPairKey,
         status: blockCheckCache.current.get(selectedPairKey) ? "blocked" : "clear",
+        error: null,
       });
       return;
     }
 
+    let cancelled = false;
     const pairAtStart = selectedPairKey;
+    const reverseKey = `${userBId}:${userAId}`;
+    setBlockCheckState({ pair: pairAtStart, status: "checking", error: null });
 
-    db.isBlocked(userAId, userBId)
+    let timeoutId: number | null = null;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeoutId = window.setTimeout(() => {
+        reject(new Error("Safety verification timed out. Please retry."));
+      }, 10000);
+    });
+
+    Promise.race([db.isBlocked(userAId, userBId), timeoutPromise])
       .then((blocked) => {
+        if (cancelled) return;
         blockCheckCache.current.set(pairAtStart, blocked);
-        blockCheckCache.current.set(`${userBId}:${userAId}`, blocked);
-        setBlockCheckState((curr) =>
-          curr.pair === pairAtStart ? { pair: pairAtStart, status: blocked ? "blocked" : "clear" } : curr
-        );
+        blockCheckCache.current.set(reverseKey, blocked);
+        setBlockCheckState({
+          pair: pairAtStart,
+          status: blocked ? "blocked" : "clear",
+          error: null,
+        });
       })
       .catch((err) => {
+        if (cancelled) return;
         console.error("Safety block check failed:", err);
-        setBlockCheckState((curr) =>
-          curr.pair === pairAtStart ? { pair: pairAtStart, status: "error" } : curr
-        );
+        setBlockCheckState({
+          pair: pairAtStart,
+          status: "error",
+          error: err instanceof Error ? err.message : "Could not verify safety restrictions.",
+        });
+      })
+      .finally(() => {
+        if (timeoutId !== null) window.clearTimeout(timeoutId);
       });
-  }, [selectedPairKey, userAId, userBId, db]);
+
+    return () => {
+      cancelled = true;
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+    };
+  }, [selectedPairKey, userAId, userBId, db, blockRetryNonce]);
 
   // Load preferences for selected pair (best effort, non-blocking, cached)
   useEffect(() => {
@@ -133,7 +174,9 @@ export default function Matchmaking() {
       return;
     }
 
+    let cancelled = false;
     const pairAtStart = selectedPairKey;
+    setPrefsState({ pair: pairAtStart, prefsA: null, prefsB: null, loading: true });
 
     const pA = cachedA
       ? Promise.resolve(prefsCache.current.get(userAId) ?? null)
@@ -156,17 +199,18 @@ export default function Matchmaking() {
         });
 
     Promise.all([pA, pB]).then(([prefsA, prefsB]) => {
-      setPrefsState((curr) =>
-        curr.pair === pairAtStart
-          ? {
-              pair: pairAtStart,
-              prefsA,
-              prefsB,
-              loading: false,
-            }
-          : curr
-      );
+      if (cancelled) return;
+      setPrefsState({
+        pair: pairAtStart,
+        prefsA,
+        prefsB,
+        loading: false,
+      });
     });
+
+    return () => {
+      cancelled = true;
+    };
   }, [selectedPairKey, userAId, userBId, db]);
 
   const { data: proposals, loading: pLoading, refresh: refreshProposals } = useAsync(
@@ -734,14 +778,24 @@ export default function Matchmaking() {
                     </div>
                   </div>
                 ) : effectiveBlockStatus === "error" ? (
-                  <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-xs text-rose-300">
-                    <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                    <div className="space-y-1">
-                      <p className="font-semibold text-rose-300">Verification Error</p>
-                      <p className="text-rose-200/80 leading-relaxed">
-                        Could not verify safety restrictions. Please reselect the members to retry.
-                      </p>
+                  <div className="flex items-start justify-between gap-3 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-xs text-rose-300">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                      <div className="space-y-1">
+                        <p className="font-semibold text-rose-300">Verification Error</p>
+                        <p className="text-rose-200/80 leading-relaxed">
+                          {blockCheckState.error ||
+                            "Could not verify safety restrictions. Please retry."}
+                        </p>
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={retryBlockVerification}
+                      className="rounded-full px-3 py-1.5 text-xs font-medium border border-rose-400/40 text-rose-100 hover:bg-rose-500/20 shrink-0 transition-colors"
+                    >
+                      Retry
+                    </button>
                   </div>
                 ) : null}
               </div>

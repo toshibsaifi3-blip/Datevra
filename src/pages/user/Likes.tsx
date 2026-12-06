@@ -17,7 +17,13 @@ import {
 } from "../../lib/compat";
 import { getRelationshipIntentionOption } from "../../data/relationshipGoals";
 import { RelationshipIntentionIcon } from "../../components/RelationshipIntentionsDropdown";
-import type { Like, MatchPreferences, UserProfile } from "../../lib/types";
+import type {
+  DailyUsage,
+  Like,
+  MatchPreferences,
+  RedactedLikeSlot,
+  UserProfile,
+} from "../../lib/types";
 
 type Tab = "received" | "sent";
 
@@ -27,10 +33,14 @@ interface LikeRow {
 }
 
 interface LikesData {
+  isPaid: boolean;
+  receivedCount: number;
   received: LikeRow[];
+  redactedSlots: RedactedLikeSlot[];
   sent: LikeRow[];
   matchedPartnerIds: string[];
   prefs: MatchPreferences | null;
+  usage: DailyUsage | null;
 }
 
 interface ViewingLikeProfile {
@@ -38,13 +48,20 @@ interface ViewingLikeProfile {
   source: Tab;
 }
 
+const SILHOUETTE_GRADIENTS = [
+  "from-[#4a1858] via-[#7c1d6f] to-[#260b34]",
+  "from-[#5b1749] via-[#9d174d] to-[#1f0b2e]",
+  "from-[#3b1b63] via-[#6d28d9] to-[#220a2e]",
+  "from-[#52184a] via-[#be185d] to-[#1c0928]",
+];
+
 export default function Likes() {
   const { user } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
   const db = useBackend();
   const reducedMotion = useReducedMotion();
-  const tick = useDbRefresh("likes", "matches", "blocks", "profiles");
+  const tick = useDbRefresh("likes", "matches", "blocks", "profiles", "subscriptions");
 
   const [tab, setTab] = useState<Tab>("received");
   const [celebration, setCelebration] = useState<MatchCelebration | null>(null);
@@ -65,15 +82,31 @@ export default function Likes() {
     refresh,
   } = useAsync(
     async (b): Promise<LikesData> => {
-      if (!user) return { received: [], sent: [], matchedPartnerIds: [], prefs: null };
-      const [rec, sen, matches, prefs] = await Promise.all([
-        b.likesReceived(user.id),
+      if (!user) {
+        return {
+          isPaid: false,
+          receivedCount: 0,
+          received: [],
+          redactedSlots: [],
+          sent: [],
+          matchedPartnerIds: [],
+          prefs: null,
+          usage: null,
+        };
+      }
+      const [recSummary, sen, matches, prefs, usage] = await Promise.all([
+        b.getReceivedLikesSummary(user.id),
         b.likesSent(user.id),
         b.matchesFor(user.id),
         b.getPrefs(user.id),
+        b.getDailyUsage(user.id).catch(() => null),
       ]);
+
+      // Security guarantee: NEVER fetch received liker profiles unless backend confirmed active membership
       const [recP, senP] = await Promise.all([
-        Promise.all(rec.map((l) => b.getUser(l.fromUserId))),
+        recSummary.isPaid
+          ? Promise.all(recSummary.likes.map((l) => b.getUser(l.fromUserId)))
+          : Promise.resolve([] as (UserProfile | undefined)[]),
         Promise.all(sen.map((l) => b.getUser(l.toUserId))),
       ]);
       const toRows = (ls: Like[], ps: (UserProfile | undefined)[]): LikeRow[] => {
@@ -84,15 +117,29 @@ export default function Likes() {
         });
         return out;
       };
+      const receivedRows = recSummary.isPaid ? toRows(recSummary.likes, recP) : [];
       return {
-        received: toRows(rec, recP),
+        isPaid: recSummary.isPaid,
+        receivedCount: recSummary.isPaid ? receivedRows.length : recSummary.totalCount,
+        received: receivedRows,
+        redactedSlots: recSummary.isPaid ? [] : recSummary.redactedSlots,
         sent: toRows(sen, senP),
         matchedPartnerIds: matches.map((m) => partnerOf(m, user.id)),
         prefs,
+        usage,
       };
     },
     [user?.id, tick],
-    { received: [], sent: [], matchedPartnerIds: [], prefs: null } as LikesData,
+    {
+      isPaid: false,
+      receivedCount: 0,
+      received: [],
+      redactedSlots: [],
+      sent: [],
+      matchedPartnerIds: [],
+      prefs: null,
+      usage: null,
+    } as LikesData,
   );
 
   const matchedSet = useMemo(() => new Set(data.matchedPartnerIds), [data.matchedPartnerIds]);
@@ -100,6 +147,7 @@ export default function Likes() {
     () => data.received.filter((r) => !actedIds.has(r.profile.id)),
     [data.received, actedIds],
   );
+  const receivedDisplayCount = data.isPaid ? received.length : data.receivedCount;
   const sent = data.sent;
 
   if (!user) return null;
@@ -223,7 +271,7 @@ export default function Likes() {
                 : "btn-ghost"
             }`}
           >
-            {t === "received" ? `Received (${received.length})` : `Sent (${sent.length})`}
+            {t === "received" ? `Received (${receivedDisplayCount})` : `Sent (${sent.length})`}
           </button>
         ))}
       </div>
@@ -249,7 +297,100 @@ export default function Likes() {
           }
         />
       ) : tab === "received" ? (
-        received.length === 0 ? (
+        !data.isPaid ? (
+          data.receivedCount === 0 ? (
+            <EmptyState
+              title="No likes yet"
+              body="When someone likes your profile, you'll be notified here. Purchase a membership plan anytime to unlock who liked you."
+              action={
+                <div className="flex flex-wrap justify-center gap-3">
+                  <Link
+                    to="/discover"
+                    className="btn-ghost rounded-full px-6 py-2.5 min-h-[44px] text-sm inline-flex items-center"
+                  >
+                    Discover people
+                  </Link>
+                  <Link
+                    to="/membership"
+                    className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm inline-flex items-center font-medium"
+                  >
+                    View Membership Plans →
+                  </Link>
+                </div>
+              }
+            />
+          ) : (
+            <div className="space-y-6">
+              <div className="rounded-[1.75rem] border border-champagne/35 bg-gradient-to-br from-[#230c30]/95 via-[#180a26]/95 to-[#2b0d2c]/95 p-5 sm:p-6 shadow-[0_18px_48px_-16px_rgba(236,72,153,0.38)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1.5">
+                  <div className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.22em] text-champagne font-medium">
+                    <span>✦</span>
+                    <span>
+                      {data.receivedCount} {data.receivedCount === 1 ? "person" : "people"} liked your profile
+                    </span>
+                  </div>
+                  <h2 className="font-display text-2xl text-ivory">
+                    Someone liked your profile.
+                  </h2>
+                  <p className="text-sm text-mist max-w-xl leading-relaxed">
+                    Purchase a membership plan to see who liked you, view their full profiles, and match instantly.
+                  </p>
+                </div>
+                <Link
+                  to="/membership"
+                  className="btn-gold rounded-full px-6 py-3 min-h-[44px] text-sm font-medium inline-flex items-center justify-center shrink-0 whitespace-nowrap"
+                >
+                  View Membership Plans →
+                </Link>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {(data.redactedSlots.length > 0
+                  ? data.redactedSlots
+                  : Array.from({ length: data.receivedCount }, (_, i) => ({
+                      slotId: `locked-${i}`,
+                      createdAt: "",
+                    }))
+                ).map((slot, idx) => (
+                  <Reveal key={slot.slotId}>
+                    <div className="glass glow-border rounded-[1.5rem] p-5 w-full min-w-0 relative overflow-hidden select-none">
+                      <div className="absolute -top-12 -right-12 h-36 w-36 rounded-full bg-rosegold/20 blur-[70px] pointer-events-none" />
+                      <div className="flex items-center gap-4">
+                        <div
+                          aria-hidden="true"
+                          className={`relative h-16 w-16 rounded-full bg-gradient-to-br ${
+                            SILHOUETTE_GRADIENTS[idx % SILHOUETTE_GRADIENTS.length]
+                          } border border-champagne/30 flex items-center justify-center shrink-0 overflow-hidden`}
+                        >
+                          <div className="h-10 w-10 rounded-full bg-white/25 blur-md" />
+                          <span className="absolute inset-0 flex items-center justify-center text-champagne text-lg">
+                            🔒
+                          </span>
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-2">
+                          <div className="h-4 w-28 rounded-full bg-white/15 blur-[3px]" aria-hidden="true" />
+                          <div className="h-3 w-20 rounded-full bg-white/10 blur-[3px]" aria-hidden="true" />
+                          <p className="text-[0.72rem] text-mist pt-0.5">
+                            {slot.createdAt ? `Liked you ${timeAgo(slot.createdAt)}` : "Someone liked your profile"}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="mt-4 pt-3.5 border-t border-white/10 flex items-center justify-between gap-2">
+                        <span className="text-xs text-ivory-dim">Identity hidden</span>
+                        <Link
+                          to="/membership"
+                          className="text-xs font-medium text-champagne hover:text-ivory underline underline-offset-4"
+                        >
+                          Unlock with Membership →
+                        </Link>
+                      </div>
+                    </div>
+                  </Reveal>
+                ))}
+              </div>
+            </div>
+          )
+        ) : received.length === 0 ? (
           <EmptyState
             title="No likes yet"
             body="When someone likes your profile, they'll appear here. A complete profile with a warm bio gets noticed more."
@@ -704,6 +845,9 @@ export default function Likes() {
         <LimitReachedModal
           open={true}
           kind={limitKind}
+          likeLimit={data.usage?.likeLimit}
+          isFirst24h={data.usage?.isFirst24h}
+          resetsAt={data.usage?.likesResetsAt ?? data.usage?.resetsAt}
           onClose={() => setLimitKind(null)}
         />
       )}

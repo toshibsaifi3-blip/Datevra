@@ -71,14 +71,38 @@ export interface Like {
   createdAt: string;
 }
 
-/** Free-tier daily caps (20 likes/day, 20 profile interests/day, IST reset). */
+export interface RedactedLikeSlot {
+  slotId: string;
+  createdAt: string;
+}
+
+export interface ReceivedLikesSummary {
+  isPaid: boolean;
+  totalCount: number;
+  likes: Like[];
+  redactedSlots: RedactedLikeSlot[];
+}
+
+export interface BlockedUserEntry {
+  blockId?: string;
+  blockedId: string;
+  firstName: string;
+  photo: string | null;
+  createdAt: string;
+}
+
+/** Free-tier like quota (25 first 24h from signup, then 5 per subsequent 24h) + daily interest cap. */
 export interface DailyUsage {
   likesUsed: number;
+  likesRemaining?: number;
   interestsUsed: number;
   likeLimit: number;
   interestLimit: number;
+  isFirst24h?: boolean;
   isPaid: boolean;
   resetsAt: string;
+  likesResetsAt?: string;
+  interestsResetsAt?: string;
 }
 
 export interface Match {

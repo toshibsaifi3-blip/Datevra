@@ -14,6 +14,7 @@ import type {
   AutoDateOfferSummary,
   AutomaticDateOffer,
   Block,
+  BlockedUserEntry,
   Cafe,
   CmsPage,
   ComplimentaryPass,
@@ -49,6 +50,7 @@ import type {
   Payment,
   PlanId,
   PlatformSettings,
+  ReceivedLikesSummary,
   Report,
   SendLikeResult,
   SubmitDateInvitationReservationInput,
@@ -542,18 +544,75 @@ async function likesReceived(userId: string): Promise<Like[]> {
   return throwIf(res, "Could not load likes").map((r) => mapLike(r as Record<string, unknown>));
 }
 
+async function getReceivedLikesSummary(userId: string): Promise<ReceivedLikesSummary> {
+  const rpcRes = await sb().rpc("get_received_likes_summary");
+  if (!rpcRes.error && rpcRes.data && typeof rpcRes.data === "object") {
+    const d = rpcRes.data as Record<string, unknown>;
+    const isPaid = Boolean(d.is_paid);
+    const totalCount = Number(d.total_count ?? 0);
+    const rawLikes = Array.isArray(d.likes) ? (d.likes as Record<string, unknown>[]) : [];
+    const rawSlots = Array.isArray(d.redacted_slots)
+      ? (d.redacted_slots as Record<string, unknown>[])
+      : [];
+    return {
+      isPaid,
+      totalCount,
+      likes: isPaid ? rawLikes.map((r) => mapLike(r)) : [],
+      redactedSlots: isPaid
+        ? []
+        : rawSlots.map((s, idx) => ({
+            slotId: String(s.slot_id ?? `slot-${idx}`),
+            createdAt: String(s.created_at ?? ""),
+          })),
+    };
+  }
+
+  // Fallback if migration 048 is not yet applied — still enforces membership check before returning liker identities
+  const [sub, rawLikes, rawMatches] = await Promise.all([
+    activeSubscription(userId).catch(() => undefined),
+    likesReceived(userId).catch(() => [] as Like[]),
+    matchesFor(userId).catch(() => [] as Match[]),
+  ]);
+  const isPaid = Boolean(sub);
+  const matchedIds = new Set(
+    rawMatches.map((m) => (m.userA === userId ? m.userB : m.userA)),
+  );
+  const pending = rawLikes.filter((l) => !matchedIds.has(l.fromUserId));
+  if (isPaid) {
+    return { isPaid: true, totalCount: pending.length, likes: pending, redactedSlots: [] };
+  }
+  return {
+    isPaid: false,
+    totalCount: pending.length,
+    likes: [],
+    redactedSlots: pending.map((l, idx) => ({
+      slotId: `locked-${idx}-${l.createdAt.slice(0, 10)}`,
+      createdAt: l.createdAt,
+    })),
+  };
+}
+
 async function likesSent(userId: string): Promise<Like[]> {
   const res = await sb().from("likes").select("*").eq("from_user_id", userId).order("created_at", { ascending: false });
   return throwIf(res, "Could not load likes").map((r) => mapLike(r as Record<string, unknown>));
 }
 
 async function matchesFor(userId: string): Promise<Match[]> {
-  const res = await sb()
-    .from("matches")
-    .select("*")
-    .or(`user_a.eq.${userId},user_b.eq.${userId}`)
-    .order("created_at", { ascending: false });
-  return throwIf(res, "Could not load matches").map((r) => mapMatch(r as Record<string, unknown>));
+  const [res, myBlocks] = await Promise.all([
+    sb()
+      .from("matches")
+      .select("*")
+      .or(`user_a.eq.${userId},user_b.eq.${userId}`)
+      .order("created_at", { ascending: false }),
+    blockedBy(userId).catch(() => [] as Block[]),
+  ]);
+  const blockedSet = new Set(myBlocks.map((b) => b.blockedId));
+  return throwIf(res, "Could not load matches")
+    .map((r) => mapMatch(r as Record<string, unknown>))
+    .filter((m) => {
+      const other = m.userA === userId ? m.userB : m.userA;
+      return !blockedSet.has(other);
+    });
 }
 
 async function allMatches(): Promise<Match[]> {
@@ -594,11 +653,14 @@ async function savedProfiles(userId: string): Promise<string[]> {
 }
 
 async function blockUser(blockerId: string, blockedId: string): Promise<void> {
+  if (!blockerId || !blockedId || blockerId === blockedId) {
+    throw new Error("Cannot block yourself.");
+  }
   const res = await sb().from("blocks").insert({ blocker_id: blockerId, blocked_id: blockedId });
   if (res.error && res.error.code !== "23505")
     throw new Error(`Could not block: ${res.error.message}`);
-  const match = await findMatch(blockerId, blockedId);
-  if (match) await unmatch(match.id, blockerId);
+  // Do NOT call unmatch(): matches deletion cascades to conversations and messages.
+  // Bidirectional RLS policies & query filters hide matches, conversations, and messages while preserving history.
 }
 
 async function unblockUser(blockerId: string, blockedId: string): Promise<void> {
@@ -609,6 +671,27 @@ async function unblockUser(blockerId: string, blockedId: string): Promise<void> 
 async function blockedBy(userId: string): Promise<Block[]> {
   const res = await sb().from("blocks").select("*").eq("blocker_id", userId).order("created_at", { ascending: false });
   return throwIf(res, "Could not load blocked users").map((r) => mapBlock(r as Record<string, unknown>));
+}
+
+async function getBlockedUsers(userId: string): Promise<BlockedUserEntry[]> {
+  const rpcRes = await sb().rpc("get_my_blocked_users");
+  if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+    return (rpcRes.data as Record<string, unknown>[]).map((r) => ({
+      blockId: r.block_id ? String(r.block_id) : undefined,
+      blockedId: String(r.blocked_id ?? ""),
+      firstName: String(r.first_name ?? "Datevra Member"),
+      photo: r.photo ? String(r.photo) : null,
+      createdAt: String(r.created_at ?? ""),
+    }));
+  }
+  // Safe fallback if migration 048 is not yet applied
+  const raw = await blockedBy(userId);
+  return raw.map((b) => ({
+    blockedId: b.blockedId,
+    firstName: "Blocked Member",
+    photo: null,
+    createdAt: b.createdAt,
+  }));
 }
 
 async function isBlocked(a: string, b: string): Promise<boolean> {
@@ -651,12 +734,20 @@ async function setReportStatus(id: string, status: Report["status"], _actorId?: 
 /* ---------------- chat ---------------- */
 
 async function conversationsFor(userId: string): Promise<Conversation[]> {
-  const cRes = await sb()
-    .from("conversations")
-    .select("*")
-    .contains("participant_ids", [userId])
-    .order("last_message_at", { ascending: false, nullsFirst: false });
-  const rows = throwIf(cRes, "Could not load conversations");
+  const [cRes, myBlocks] = await Promise.all([
+    sb()
+      .from("conversations")
+      .select("*")
+      .contains("participant_ids", [userId])
+      .order("last_message_at", { ascending: false, nullsFirst: false }),
+    blockedBy(userId).catch(() => [] as Block[]),
+  ]);
+  const blockedSet = new Set(myBlocks.map((b) => b.blockedId));
+  const rows = throwIf(cRes, "Could not load conversations").filter((r) => {
+    const pids = ((r as { participant_ids?: string[] }).participant_ids ?? []) as string[];
+    const other = pids.find((p) => p !== userId);
+    return !other || !blockedSet.has(other);
+  });
   const ids = rows.map((r) => (r as { id: string }).id);
   let unread: Record<string, number> = {};
   if (ids.length > 0) {
@@ -758,11 +849,17 @@ function subscribeTyping(
 }
 
 function subscribeMessages(conversationId: string, cb: (m: Message) => void): () => void {
+  const subKey = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   const ch = sb()
-    .channel(`messages:${conversationId}`)
+    .channel(`messages:${conversationId}:${subKey}`)
     .on(
       "postgres_changes",
       { event: "INSERT", schema: "public", table: "messages", filter: `conversation_id=eq.${conversationId}` },
+      (payload) => cb(mapMessage(payload.new as Record<string, unknown>)),
+    )
+    .on(
+      "postgres_changes",
+      { event: "UPDATE", schema: "public", table: "messages", filter: `conversation_id=eq.${conversationId}` },
       (payload) => cb(mapMessage(payload.new as Record<string, unknown>)),
     )
     .subscribe();
@@ -788,13 +885,27 @@ async function getDailyUsage(): Promise<DailyUsage> {
   const res = await sb().rpc("get_daily_usage");
   if (res.error) throw new Error(`Could not load daily usage: ${res.error.message}`);
   const d = res.data as Record<string, unknown>;
+  const likesUsed = Number(d.likes_used ?? 0);
+  const likeLimit = Number(d.like_limit ?? 25);
+  const isPaid = Boolean(d.is_paid);
+  const likesResetsAt = String(d.likes_resets_at ?? d.resets_at ?? "");
+  const interestsResetsAt = String(d.interests_resets_at ?? d.resets_at ?? "");
   return {
-    likesUsed: Number(d.likes_used ?? 0),
+    likesUsed,
+    likesRemaining:
+      d.likes_remaining !== undefined
+        ? Number(d.likes_remaining)
+        : isPaid
+          ? 999999
+          : Math.max(0, likeLimit - likesUsed),
     interestsUsed: Number(d.interests_used ?? 0),
-    likeLimit: Number(d.like_limit ?? 20),
+    likeLimit,
     interestLimit: Number(d.interest_limit ?? 20),
-    isPaid: Boolean(d.is_paid),
-    resetsAt: String(d.resets_at ?? ""),
+    isFirst24h: d.is_first_24h !== undefined ? Boolean(d.is_first_24h) : likeLimit >= 25,
+    isPaid,
+    resetsAt: likesResetsAt,
+    likesResetsAt,
+    interestsResetsAt,
   };
 }
 
@@ -2474,6 +2585,7 @@ export const supabaseBackend = {
   getDailyUsage,
   recordProfileInterest,
   likesReceived,
+  getReceivedLikesSummary,
   likesSent,
   matchesFor,
   allMatches,
@@ -2484,6 +2596,7 @@ export const supabaseBackend = {
   blockUser,
   unblockUser,
   blockedBy,
+  getBlockedUsers,
   isBlocked,
   fileReport,
   listReports,

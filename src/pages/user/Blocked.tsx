@@ -1,14 +1,10 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { useAsync, useBackend } from "../../lib/data";
-import { Avatar, EmptyState, Reveal, Skeleton, useToast } from "../../components/ui";
+import { Avatar, Badge, EmptyState, Modal, Reveal, Skeleton, useToast } from "../../components/ui";
 import { timeAgo, useDbRefresh } from "./shared";
-import type { Block, UserProfile } from "../../lib/types";
-
-interface BlockRow {
-  block: Block;
-  profile: UserProfile;
-}
+import type { BlockedUserEntry } from "../../lib/types";
 
 export default function Blocked() {
   const { user } = useAuth();
@@ -16,35 +12,33 @@ export default function Blocked() {
   const db = useBackend();
   const tick = useDbRefresh("blocks");
 
+  const [unblockTarget, setUnblockTarget] = useState<BlockedUserEntry | null>(null);
+  const [unblocking, setUnblocking] = useState(false);
+
   const {
     data: blocks,
     loading,
     error,
     refresh,
   } = useAsync(
-    async (b): Promise<BlockRow[]> => {
+    async (b): Promise<BlockedUserEntry[]> => {
       if (!user) return [];
-      const bl = await b.blockedBy(user.id);
-      const profs = await Promise.all(
-        bl.map((x) => b.getUser(x.blockedId)),
-      );
-      const rows: BlockRow[] = [];
-      bl.forEach((block, i) => {
-        const profile = profs[i];
-        if (profile) rows.push({ block, profile });
-      });
-      return rows;
+      return b.getBlockedUsers(user.id);
     },
     [user?.id, tick],
-    [] as BlockRow[],
+    [] as BlockedUserEntry[],
   );
 
   if (!user) return null;
   const me = user;
 
-  const doUnblock = async (profileId: string, name: string) => {
+  const confirmUnblock = async () => {
+    if (!unblockTarget || unblocking) return;
+    setUnblocking(true);
     try {
-      await db.unblockUser(me.id, profileId);
+      await db.unblockUser(me.id, unblockTarget.blockedId);
+      const name = unblockTarget.firstName;
+      setUnblockTarget(null);
       refresh();
       toast(`${name} has been unblocked.`);
     } catch (e) {
@@ -52,6 +46,8 @@ export default function Blocked() {
         e instanceof Error ? e.message : "Couldn't unblock right now.",
         "rose",
       );
+    } finally {
+      setUnblocking(false);
     }
   };
 
@@ -59,46 +55,59 @@ export default function Blocked() {
     <div className="max-w-3xl mx-auto px-0 sm:px-4 py-2 sm:py-6">
       <Reveal>
         <p className="text-[0.72rem] uppercase tracking-[0.28em] text-rosegold">Privacy</p>
-        <h1 className="font-display text-3xl text-ivory mt-1 mb-2">Blocked users</h1>
+        <div className="flex flex-wrap items-baseline justify-between gap-3 mt-1 mb-2">
+          <h1 className="font-display text-3xl text-ivory">Blocked Users</h1>
+          <Link
+            to="/settings"
+            className="text-xs text-champagne hover:text-ivory underline underline-offset-4"
+          >
+            ← Back to Settings
+          </Link>
+        </div>
         <p className="text-sm text-mist mb-8">
-          Blocked people can't see your profile, message you, or appear in your discovery.
-          Unblocking restores visibility — it doesn't restore past matches.
+          Blocked members cannot see your profile, message you, send you date invitations, or
+          appear in your discovery or search results. Unblocking removes the block and restores
+          visibility cleanly.
         </p>
       </Reveal>
 
       {loading ? (
         <div className="space-y-3">
           {[0, 1].map((i) => (
-            <Skeleton key={i} className="h-20" />
+            <Skeleton key={i} className="h-20 rounded-2xl" />
           ))}
         </div>
       ) : error ? (
-        <p className="text-sm text-rosegold">Couldn't load blocked users: {error}</p>
+        <p className="text-sm text-rosegold">Couldn&apos;t load blocked users: {error}</p>
       ) : blocks.length === 0 ? (
         <EmptyState
-          title="Nobody blocked"
+          title="No blocked users"
           body="Your block list is empty. If someone makes you uncomfortable, you can block them from their profile or any conversation."
           action={
-            <Link to="/privacy" className="btn-ghost rounded-full px-6 py-2.5 text-sm inline-block">
-              Back to Privacy
+            <Link to="/settings" className="btn-ghost rounded-full px-6 py-2.5 text-sm inline-block">
+              Back to Settings
             </Link>
           }
         />
       ) : (
         <div className="space-y-3">
-          {blocks.map(({ block, profile }) => (
-            <Reveal key={block.blockedId}>
-              <div className="glass rounded-2xl p-4 flex flex-wrap sm:flex-nowrap items-center gap-3 sm:gap-4">
-                <Avatar name={profile.firstName} size={52} />
+          {blocks.map((entry) => (
+            <Reveal key={entry.blockedId}>
+              <div className="glass rounded-2xl p-4 flex flex-wrap sm:flex-nowrap items-center gap-3 sm:gap-4 border border-white/10">
+                <Avatar name={entry.firstName} photo={entry.photo ?? undefined} size={52} />
                 <div className="flex-1 min-w-0">
-                  <p className="text-ivory font-medium truncate">
-                    {profile.firstName}, {profile.age}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-ivory font-medium truncate">{entry.firstName}</p>
+                    <Badge tone="rose">Blocked</Badge>
+                  </div>
+                  <p className="text-xs text-mist mt-0.5">
+                    {entry.createdAt ? `Blocked ${timeAgo(entry.createdAt)}` : "Blocked"}
                   </p>
-                  <p className="text-xs text-mist">Blocked {timeAgo(block.createdAt)}</p>
                 </div>
                 <button
-                  onClick={() => doUnblock(profile.id, profile.firstName)}
-                  className="btn-ghost rounded-full px-5 min-h-[44px] text-sm shrink-0"
+                  type="button"
+                  onClick={() => setUnblockTarget(entry)}
+                  className="btn-ghost rounded-full px-5 min-h-[44px] text-sm shrink-0 hover:border-champagne/45 hover:text-champagne transition-colors"
                 >
                   Unblock
                 </button>
@@ -107,6 +116,41 @@ export default function Blocked() {
           ))}
         </div>
       )}
+
+      <Modal
+        open={!!unblockTarget}
+        onClose={() => !unblocking && setUnblockTarget(null)}
+        title="Unblock member?"
+      >
+        {unblockTarget && (
+          <div className="space-y-4">
+            <p className="text-sm text-ivory-dim leading-relaxed">
+              Are you sure you want to unblock{" "}
+              <span className="text-ivory font-medium">{unblockTarget.firstName}</span>? They will
+              be able to see your profile again and any preserved conversations will become visible
+              again.
+            </p>
+            <div className="flex flex-wrap justify-end gap-3 pt-2">
+              <button
+                type="button"
+                disabled={unblocking}
+                onClick={() => setUnblockTarget(null)}
+                className="btn-ghost rounded-full px-5 min-h-[44px] text-sm disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={unblocking}
+                onClick={() => void confirmUnblock()}
+                className="btn-gold rounded-full px-5 min-h-[44px] text-sm font-medium disabled:opacity-50"
+              >
+                {unblocking ? "Unblocking…" : "Yes, unblock"}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

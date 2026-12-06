@@ -9,6 +9,7 @@ import type {
   AutoDateOfferSummary,
   AutomaticDateOffer,
   Block,
+  BlockedUserEntry,
   Cafe,
   CmsPage,
   ComplimentaryPass,
@@ -45,6 +46,7 @@ import type {
   Payment,
   PlanId,
   PlatformSettings,
+  ReceivedLikesSummary,
   Report,
   SendLikeResult,
   SubmitDateInvitationReservationInput,
@@ -113,6 +115,7 @@ export interface Backend {
   /** Record one profile-interest view; throws DAILY_INTEREST_LIMIT_REACHED when capped. */
   recordProfileInterest(viewerId: string, viewedId: string): Promise<{ used: number; limit: number }>;
   likesReceived(userId: string): Promise<Like[]>;
+  getReceivedLikesSummary(userId: string): Promise<ReceivedLikesSummary>;
   likesSent(userId: string): Promise<Like[]>;
   matchesFor(userId: string): Promise<Match[]>;
   allMatches(): Promise<Match[]>;
@@ -123,6 +126,7 @@ export interface Backend {
   blockUser(blockerId: string, blockedId: string): Promise<void>;
   unblockUser(blockerId: string, blockedId: string): Promise<void>;
   blockedBy(userId: string): Promise<Block[]>;
+  getBlockedUsers(userId: string): Promise<BlockedUserEntry[]>;
   isBlocked(a: string, b: string): Promise<boolean>;
   fileReport(r: Omit<Report, "id" | "status" | "createdAt">): Promise<Report>;
   listReports(): Promise<Report[]>;
@@ -313,6 +317,7 @@ export const demoBackend: Backend = {
   getDailyUsage: (u) => Promise.resolve(mock.getDailyUsage(u)),
   recordProfileInterest: (a, b) => Promise.resolve(mock.recordProfileInterest(a, b)),
   likesReceived: (u) => Promise.resolve(mock.likesReceived(u)),
+  getReceivedLikesSummary: (u) => Promise.resolve(mock.getReceivedLikesSummary(u)),
   likesSent: (u) => Promise.resolve(mock.likesSent(u)),
   matchesFor: (u) => Promise.resolve(mock.matchesFor(u)),
   allMatches: () => Promise.resolve(mock.allMatches()),
@@ -323,6 +328,7 @@ export const demoBackend: Backend = {
   blockUser: (a, b) => Promise.resolve(mock.blockUser(a, b)),
   unblockUser: (a, b) => Promise.resolve(mock.unblockUser(a, b)),
   blockedBy: (u) => Promise.resolve(mock.blockedBy(u)),
+  getBlockedUsers: (u) => Promise.resolve(mock.getBlockedUsers(u)),
   isBlocked: (a, b) => Promise.resolve(mock.isBlocked(a, b)),
   fileReport: (r) => Promise.resolve(mock.fileReport(r)),
   listReports: () => Promise.resolve(mock.listReports()),

@@ -129,8 +129,37 @@ export interface DailyLimitRow {
   used: number;
 }
 
-export const DAILY_LIKE_LIMIT = 20;
+export const FIRST_24H_LIKE_LIMIT = 25;
+export const SUBSEQUENT_24H_LIKE_LIMIT = 5;
+export const DAILY_LIKE_LIMIT = FIRST_24H_LIKE_LIMIT;
 export const DAILY_INTEREST_LIMIT = 20;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface LikeQuotaWindow {
+  periodIndex: number;
+  periodKey: string;
+  windowStartIso: string;
+  windowEndIso: string;
+  likeLimit: number;
+  isFirst24h: boolean;
+}
+
+export function computeLikeQuotaWindow(createdAtIso: string, nowMs = Date.now()): LikeQuotaWindow {
+  const parsed = Date.parse(createdAtIso);
+  const anchorMs = Number.isFinite(parsed) ? parsed : nowMs;
+  const elapsedMs = Math.max(0, nowMs - anchorMs);
+  const periodIndex = Math.floor(elapsedMs / DAY_MS);
+  const windowStartMs = anchorMs + periodIndex * DAY_MS;
+  const windowEndMs = windowStartMs + DAY_MS;
+  return {
+    periodIndex,
+    periodKey: `p:${periodIndex}`,
+    windowStartIso: new Date(windowStartMs).toISOString(),
+    windowEndIso: new Date(windowEndMs).toISOString(),
+    likeLimit: periodIndex === 0 ? FIRST_24H_LIKE_LIMIT : SUBSEQUENT_24H_LIKE_LIMIT,
+    isFirst24h: periodIndex === 0,
+  };
+}
 
 /** Today's date in IST (Asia/Kolkata), derived server-side — clients can't shift it. */
 export function istToday(): string {
@@ -146,22 +175,64 @@ export function nextIstMidnightIso(): string {
 }
 
 function isPaidMember(userId: string): boolean {
+  const db = load();
+  const u = db.users.find((x) => x.id === userId);
+  if (u?.plan && (!u.planExpiresAt || Date.parse(u.planExpiresAt) > Date.now())) {
+    return true;
+  }
   return activeSubscription(userId) !== undefined;
 }
 
-function dailyUsed(db: DbShape, userId: string, action: "like" | "interest"): number {
+function userLikeWindow(db: DbShape, userId: string, nowMs = Date.now()): LikeQuotaWindow {
+  const u = db.users.find((x) => x.id === userId);
+  return computeLikeQuotaWindow(u?.createdAt ?? new Date(nowMs).toISOString(), nowMs);
+}
+
+function dailyUsed(db: DbShape, userId: string, action: "like" | "interest", nowMs = Date.now()): number {
+  if (action === "like") {
+    const win = userLikeWindow(db, userId, nowMs);
+    const tracked =
+      db.dailyLimits.find(
+        (r) => r.userId === userId && r.action === "like" && r.day === win.periodKey,
+      )?.used ?? 0;
+    const actual = db.likes.filter(
+      (l) =>
+        l.fromUserId === userId &&
+        l.createdAt >= win.windowStartIso &&
+        l.createdAt < win.windowEndIso,
+    ).length;
+    return Math.max(tracked, actual);
+  }
   const day = istToday();
   return db.dailyLimits.find((r) => r.userId === userId && r.action === action && r.day === day)?.used ?? 0;
 }
 
 /**
- * Atomically consume one unit of a daily action.
+ * Atomically consume one unit of a quota action.
  * Paid members always pass and are never counted. Free users are capped.
- * (Single-threaded JS: the read-modify-write below is atomic here.)
  */
-function consumeDailyAction(db: DbShape, userId: string, action: "like" | "interest"): boolean {
+function consumeDailyAction(db: DbShape, userId: string, action: "like" | "interest", nowMs = Date.now()): boolean {
   if (isPaidMember(userId)) return true;
-  const limit = action === "like" ? DAILY_LIKE_LIMIT : DAILY_INTEREST_LIMIT;
+  if (action === "like") {
+    const win = userLikeWindow(db, userId, nowMs);
+    let row = db.dailyLimits.find(
+      (r) => r.userId === userId && r.action === "like" && r.day === win.periodKey,
+    );
+    if (!row) {
+      const existingInWindow = db.likes.filter(
+        (l) =>
+          l.fromUserId === userId &&
+          l.createdAt >= win.windowStartIso &&
+          l.createdAt < win.windowEndIso,
+      ).length;
+      row = { userId, action: "like", day: win.periodKey, used: existingInWindow };
+      db.dailyLimits.push(row);
+    }
+    if (row.used >= win.likeLimit) return false;
+    row.used += 1;
+    return true;
+  }
+  const limit = DAILY_INTEREST_LIMIT;
   const day = istToday();
   let row = db.dailyLimits.find((r) => r.userId === userId && r.action === action && r.day === day);
   if (!row) {
@@ -173,15 +244,23 @@ function consumeDailyAction(db: DbShape, userId: string, action: "like" | "inter
   return true;
 }
 
-export function getDailyUsage(userId: string): DailyUsage {
+export function getDailyUsage(userId: string, nowMs = Date.now()): DailyUsage {
   const db = load();
+  const isPaid = isPaidMember(userId);
+  const win = userLikeWindow(db, userId, nowMs);
+  const likesUsed = dailyUsed(db, userId, "like", nowMs);
+  const interestsResetsAt = nextIstMidnightIso();
   return {
-    likesUsed: dailyUsed(db, userId, "like"),
-    interestsUsed: dailyUsed(db, userId, "interest"),
-    likeLimit: DAILY_LIKE_LIMIT,
+    likesUsed,
+    likesRemaining: isPaid ? 999999 : Math.max(0, win.likeLimit - likesUsed),
+    interestsUsed: dailyUsed(db, userId, "interest", nowMs),
+    likeLimit: win.likeLimit,
     interestLimit: DAILY_INTEREST_LIMIT,
-    isPaid: isPaidMember(userId),
-    resetsAt: nextIstMidnightIso(),
+    isFirst24h: win.isFirst24h,
+    isPaid,
+    resetsAt: win.windowEndIso,
+    likesResetsAt: win.windowEndIso,
+    interestsResetsAt,
   };
 }
 
@@ -953,14 +1032,19 @@ export function sendLike(fromUserId: string, toUserId: string): SendLikeResult {
     }
     db.likes.push({ id: uid("lk"), fromUserId, toUserId, createdAt: new Date().toISOString() });
 
-    // notify the liked user
+    // notify the liked user (hide liker identity if recipient lacks active membership)
+    const recipientIsPaid = isPaidMember(toUserId);
     const from = db.users.find((u) => u.id === fromUserId);
     db.notifications.push({
       id: uid("n"),
       userId: toUserId,
       kind: "like",
-      title: `${from?.firstName ?? "Someone"} liked your profile`,
-      body: "Take a look — maybe it's mutual.",
+      title: recipientIsPaid
+        ? `${from?.firstName ?? "Someone"} liked your profile`
+        : "Someone liked your profile",
+      body: recipientIsPaid
+        ? "Take a look — maybe it's mutual."
+        : "Someone liked your profile. Purchase a membership plan to see who liked you.",
       link: "/likes",
       read: false,
       createdAt: new Date().toISOString(),
@@ -1046,15 +1130,72 @@ export function sendPass(from: string, to: string) {
 }
 
 export function likesReceived(userId: string): Like[] {
-  return load().likes.filter((l) => l.toUserId === userId);
+  const db = load();
+  const paid = isPaidMember(userId);
+  const matchedIds = new Set(
+    db.matches
+      .filter((m) => m.userA === userId || m.userB === userId)
+      .map((m) => (m.userA === userId ? m.userB : m.userA)),
+  );
+  return db.likes.filter(
+    (l) =>
+      l.toUserId === userId &&
+      !isBlocked(l.fromUserId, l.toUserId) &&
+      (paid || matchedIds.has(l.fromUserId)),
+  );
+}
+
+export function getReceivedLikesSummary(userId: string): {
+  isPaid: boolean;
+  totalCount: number;
+  likes: Like[];
+  redactedSlots: { slotId: string; createdAt: string }[];
+} {
+  const db = load();
+  const paid = isPaidMember(userId);
+  const matchedIds = new Set(
+    db.matches
+      .filter((m) => m.userA === userId || m.userB === userId)
+      .map((m) => (m.userA === userId ? m.userB : m.userA)),
+  );
+  const pendingIncoming = db.likes
+    .filter(
+      (l) =>
+        l.toUserId === userId &&
+        !matchedIds.has(l.fromUserId) &&
+        !isBlocked(l.fromUserId, l.toUserId),
+    )
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  if (paid) {
+    return {
+      isPaid: true,
+      totalCount: pendingIncoming.length,
+      likes: pendingIncoming,
+      redactedSlots: [],
+    };
+  }
+  return {
+    isPaid: false,
+    totalCount: pendingIncoming.length,
+    likes: [],
+    redactedSlots: pendingIncoming.map((l, idx) => ({
+      slotId: `locked-${idx}-${l.createdAt.slice(0, 10)}`,
+      createdAt: l.createdAt,
+    })),
+  };
 }
 
 export function likesSent(userId: string): Like[] {
-  return load().likes.filter((l) => l.fromUserId === userId);
+  return load().likes.filter(
+    (l) => l.fromUserId === userId && !isBlocked(l.fromUserId, l.toUserId),
+  );
 }
 
 export function matchesFor(userId: string): Match[] {
-  return load().matches.filter((m) => m.userA === userId || m.userB === userId);
+  return load().matches.filter(
+    (m) => (m.userA === userId || m.userB === userId) && !isBlocked(m.userA, m.userB),
+  );
 }
 
 export function allMatches(): Match[] {
@@ -1109,27 +1250,47 @@ export function savedProfiles(userId: string): string[] {
 }
 
 export function blockUser(blockerId: string, blockedId: string) {
+  if (!blockerId || !blockedId || blockerId === blockedId) return;
   const db = load();
   if (!db.blocks.some((b) => b.blockerId === blockerId && b.blockedId === blockedId)) {
     db.blocks.push({ blockerId, blockedId, createdAt: new Date().toISOString() });
   }
-  // remove any match between them
-  const m = db.matches.find(
-    (x) =>
-      (x.userA === blockerId && x.userB === blockedId) ||
-      (x.userA === blockedId && x.userB === blockerId),
-  );
+  // Preserve match, conversation, and message history — blocking hides them bidirectionally without deleting data.
   save(db);
-  if (m) unmatch(m.id, blockerId);
-  else emit("blocks", { blockerId, blockedId });
+  emit("blocks", { blockerId, blockedId });
+  emit("matches", { blockerId, blockedId });
+  emit("conversations", { blockerId, blockedId });
 }
 export function unblockUser(blockerId: string, blockedId: string) {
   const db = load();
   db.blocks = db.blocks.filter((b) => !(b.blockerId === blockerId && b.blockedId === blockedId));
   save(db);
+  emit("blocks", { blockerId, blockedId });
+  emit("matches", { blockerId, blockedId });
+  emit("conversations", { blockerId, blockedId });
 }
 export function blockedBy(userId: string): Block[] {
   return load().blocks.filter((b) => b.blockerId === userId);
+}
+export function getBlockedUsers(userId: string): {
+  blockedId: string;
+  firstName: string;
+  photo: string | null;
+  createdAt: string;
+}[] {
+  const db = load();
+  return db.blocks
+    .filter((b) => b.blockerId === userId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((b) => {
+      const target = db.users.find((u) => u.id === b.blockedId);
+      return {
+        blockedId: b.blockedId,
+        firstName: target?.firstName || "Datevra Member",
+        photo: target?.photos?.[0] ?? null,
+        createdAt: b.createdAt,
+      };
+    });
 }
 export function isBlocked(a: string, b: string): boolean {
   const db = load();
@@ -1181,7 +1342,11 @@ export function setReportStatus(id: string, status: Report["status"], actorId?: 
 
 export function conversationsFor(userId: string): Conversation[] {
   return load()
-    .conversations.filter((c) => c.participantIds.includes(userId))
+    .conversations.filter((c) => {
+      if (!c.participantIds.includes(userId)) return false;
+      const other = c.participantIds.find((p) => p !== userId);
+      return other ? !isBlocked(userId, other) : true;
+    })
     .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt));
 }
 

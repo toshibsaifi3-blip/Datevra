@@ -785,6 +785,8 @@ export default function Discover() {
               interestsUsed={usage.interestsUsed}
               likeLimit={usage.likeLimit}
               interestLimit={usage.interestLimit}
+              isFirst24h={usage.isFirst24h}
+              resetsAt={usage.likesResetsAt ?? usage.resetsAt}
               isPaid={usage.isPaid}
               compact
             />
@@ -1359,6 +1361,9 @@ export default function Discover() {
         <LimitReachedModal
           open={true}
           kind={limitKind}
+          likeLimit={usage?.likeLimit}
+          isFirst24h={usage?.isFirst24h}
+          resetsAt={usage?.likesResetsAt ?? usage?.resetsAt}
           onClose={() => setLimitKind(null)}
         />
       )}

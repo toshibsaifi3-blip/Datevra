@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useAuth } from "../../context/AuthContext";
-import { useAsync, useBackend } from "../../lib/data";
+import { useBackend } from "../../lib/data";
 import { CONVERSATION_STARTERS } from "../../data/seed";
 import {
   Avatar,
@@ -14,9 +14,10 @@ import {
   inputCls,
   useToast,
 } from "../../components/ui";
+import { EmojiPicker } from "../../components/EmojiPicker";
 import { MembershipTierBadge } from "../../components/MembershipTierBadge";
 import { resolveMembershipTier } from "../../lib/membershipTier";
-import { timeAgo, useDbRefresh } from "./shared";
+import { timeAgo } from "./shared";
 import type { Conversation, Message, UserProfile } from "../../lib/types";
 
 const REPORT_REASONS = [
@@ -25,13 +26,6 @@ const REPORT_REASONS = [
   "Spam or solicitation",
   "Fake profile",
   "Other",
-];
-
-// Modest hardcoded emoji set — pure UI affordance, not faked data.
-const EMOJI_SET = [
-  "😊", "😍", "😂", "🥰", "😘", "🤭", "😌", "😉",
-  "✨", "💫", "🌙", "⭐", "💜", "💖", "❤️", "🔥",
-  "🎉", "🥂", "🌹", "💐", "🍷", "☕", "🎵", "🙌",
 ];
 
 function dayKey(iso: string): string {
@@ -99,9 +93,12 @@ export default function Chat() {
   const activeId = params.get("c");
   const db = useBackend();
 
-  const tick = useDbRefresh("conversations", "matches", "blocks", "notifications");
-
   const reducedMotion = useReducedMotion();
+  const [convs, setConvs] = useState<Conversation[]>([]);
+  const [convsLoading, setConvsLoading] = useState(true);
+  const [convsError, setConvsError] = useState<string | null>(null);
+  const [profileMap, setProfileMap] = useState<Map<string, UserProfile>>(() => new Map());
+  const [previews, setPreviews] = useState<Map<string, string>>(() => new Map());
   const [msgs, setMsgs] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -122,65 +119,130 @@ export default function Chat() {
   const sendingRef = useRef(false);
   const typingTimer = useRef<number | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const isNearBottomRef = useRef(true);
+  const forceScrollRef = useRef(true);
   const inputRef = useRef<HTMLInputElement>(null);
+  const profileMapRef = useRef<Map<string, UserProfile>>(new Map());
+  const loadedPreviewIdsRef = useRef<Set<string>>(new Set());
+  const activeIdRef = useRef<string | null>(activeId);
+  activeIdRef.current = activeId;
 
   const me = user;
   const meId = me?.id;
 
-  const {
-    data: convs,
-    loading: convsLoading,
-    error: convsError,
-    refresh: refreshConvs,
-  } = useAsync(
-    (b) => (meId ? b.conversationsFor(meId) : Promise.resolve([] as Conversation[])),
-    [meId, tick],
-    [] as Conversation[],
-  );
+  const refreshConvs = useCallback(
+    async (silent = true) => {
+      if (!meId) {
+        setConvs([]);
+        setConvsLoading(false);
+        return;
+      }
+      if (!silent) {
+        setConvsLoading(true);
+      }
+      try {
+        const list = await db.conversationsFor(meId);
+        const openId = activeIdRef.current;
+        setConvs(
+          list.map((c) =>
+            openId && c.id === openId && c.unread[meId]
+              ? { ...c, unread: { ...c.unread, [meId]: 0 } }
+              : c,
+          ),
+        );
+        setConvsError(null);
 
-  const convIdsKey = convs.map((c) => c.id).join(",");
+        // Fetch ONLY partner profiles not already cached (eliminates redundant refetches)
+        const missingProfileIds: string[] = [];
+        for (const c of list) {
+          for (const pid of c.participantIds) {
+            if (!profileMapRef.current.has(pid) && !missingProfileIds.includes(pid)) {
+              missingProfileIds.push(pid);
+            }
+          }
+        }
+        if (missingProfileIds.length > 0) {
+          const entries = await Promise.all(
+            missingProfileIds.map(async (id) => [id, await db.getUser(id).catch(() => undefined)] as const),
+          );
+          const nextMap = new Map(profileMapRef.current);
+          let changed = false;
+          for (const [id, p] of entries) {
+            if (p) {
+              nextMap.set(id, p);
+              changed = true;
+            }
+          }
+          if (changed) {
+            profileMapRef.current = nextMap;
+            setProfileMap(nextMap);
+          }
+        }
 
-  // Partner profiles for the conversation list.
-  const { data: profileMap } = useAsync(
-    async (b) => {
-      const map = new Map<string, UserProfile>();
-      if (!meId) return map;
-      const ids = new Set<string>();
-      convs.forEach((c) => c.participantIds.forEach((p) => ids.add(p)));
-      const entries = await Promise.all(
-        [...ids].map(async (id) => [id, await b.getUser(id)] as const),
-      );
-      entries.forEach(([id, p]) => {
-        if (p) map.set(id, p);
-      });
-      return map;
+        // Load last-message preview ONLY for conversations not yet previewed
+        const missingPreviewConvs = list.filter((c) => !loadedPreviewIdsRef.current.has(c.id));
+        if (missingPreviewConvs.length > 0) {
+          const entries = await Promise.all(
+            missingPreviewConvs.map(async (c) => {
+              loadedPreviewIdsRef.current.add(c.id);
+              const ms = await db.messagesFor(c.id).catch(() => [] as Message[]);
+              const last = ms[ms.length - 1];
+              return [
+                c.id,
+                last
+                  ? `${last.senderId === meId ? "You: " : ""}${last.text}`
+                  : "Say hello — be kind, be yourself.",
+              ] as const;
+            }),
+          );
+          setPreviews((prev) => {
+            const next = new Map(prev);
+            for (const [id, txt] of entries) next.set(id, txt);
+            return next;
+          });
+        }
+      } catch (err) {
+        if (!silent) {
+          setConvsError(err instanceof Error ? err.message : "Could not load conversations");
+        }
+      } finally {
+        setConvsLoading(false);
+      }
     },
-    [meId, convIdsKey, tick],
-    new Map<string, UserProfile>(),
+    [db, meId],
   );
 
-  // Last-message previews for the conversation list (loaded in parallel).
-  const { data: previews } = useAsync(
-    async (b) => {
-      const map = new Map<string, string>();
-      const entries = await Promise.all(
-        convs.map(async (c) => {
-          const ms = await b.messagesFor(c.id);
-          const last = ms[ms.length - 1];
-          return [
-            c.id,
-            last
-              ? `${last.senderId === meId ? "You: " : ""}${last.text}`
-              : "Say hello — be kind, be yourself.",
-          ] as const;
-        }),
-      );
-      entries.forEach(([id, text]) => map.set(id, text));
-      return map;
-    },
-    [convIdsKey, meId],
-    new Map<string, string>(),
-  );
+  // Initial load on mount / user change (ONLY place where initial skeleton shows)
+  useEffect(() => {
+    profileMapRef.current = new Map();
+    loadedPreviewIdsRef.current = new Set();
+    setProfileMap(new Map());
+    setPreviews(new Map());
+    void refreshConvs(false);
+  }, [meId, refreshConvs]);
+
+  // Silent background realtime sync for conversation list changes, matches, and blocks.
+  // NEVER triggers full-page skeleton or unmounts the active chat thread!
+  useEffect(() => {
+    if (!meId) return;
+    let timer: number | null = null;
+    const scheduleSilentSync = () => {
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        void refreshConvs(true);
+      }, 220);
+    };
+    const offs = [
+      db.subscribe("conversations", scheduleSilentSync),
+      db.subscribe("matches", scheduleSilentSync),
+      db.subscribe("blocks", scheduleSilentSync),
+    ];
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      offs.forEach((off) => off());
+    };
+  }, [db, meId, refreshConvs]);
 
   const active = useMemo(
     () => convs.find((c) => c.id === activeId) ?? null,
@@ -191,9 +253,40 @@ export default function Chat() {
     active && meId ? active.participantIds.find((p) => p !== meId) : undefined;
   const partner = partnerId ? profileMap.get(partnerId) : undefined;
 
-  // Subscribe to the active conversation.
+  const updateLocalConversationMeta = useCallback(
+    (conversationId: string, message: Message, clearMyUnread: boolean) => {
+      setPreviews((prev) => {
+        const next = new Map(prev);
+        next.set(
+          conversationId,
+          `${message.senderId === meId ? "You: " : ""}${message.text}`,
+        );
+        return next;
+      });
+      setConvs((prev) => {
+        const idx = prev.findIndex((c) => c.id === conversationId);
+        if (idx === -1) return prev;
+        const target = prev[idx];
+        const updated: Conversation = {
+          ...target,
+          lastMessageAt: message.createdAt,
+          unread:
+            clearMyUnread && meId
+              ? { ...target.unread, [meId]: 0 }
+              : target.unread,
+        };
+        const rest = prev.filter((c) => c.id !== conversationId);
+        return [updated, ...rest];
+      });
+    },
+    [meId],
+  );
+
+  // Subscribe to the active conversation (INSERT + UPDATE) without causing full reloads.
   useEffect(() => {
     setFailedText(null);
+    forceScrollRef.current = true;
+    isNearBottomRef.current = true;
     if (!meId || !activeId) {
       setMsgs([]);
       return;
@@ -201,15 +294,62 @@ export default function Chat() {
     let cancelled = false;
     db.messagesFor(activeId)
       .then((ms) => {
-        if (!cancelled) setMsgs(ms);
+        if (cancelled) return;
+        setMsgs(ms);
+        const last = ms[ms.length - 1];
+        if (last) {
+          setPreviews((prev) => {
+            const next = new Map(prev);
+            next.set(
+              activeId,
+              `${last.senderId === meId ? "You: " : ""}${last.text}`,
+            );
+            return next;
+          });
+        }
       })
       .catch(() => {
         /* keep existing messages on error */
       });
-    void db.markConversationRead(activeId, meId).then(() => refreshConvs());
+
+    // Clear unread badge locally + persist read receipts silently (NO full page reload)
+    setConvs((prev) =>
+      prev.map((c) =>
+        c.id === activeId && c.unread[meId]
+          ? { ...c, unread: { ...c.unread, [meId]: 0 } }
+          : c,
+      ),
+    );
+    void db.markConversationRead(activeId, meId).catch(() => {});
+
     const offMsg = db.subscribeMessages(activeId, (m) => {
-      setMsgs((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
-      void db.markConversationRead(activeId, meId).then(() => refreshConvs());
+      setMsgs((prev) => {
+        // 1. Update existing message in place (handles UPDATE read/delivered ticks & duplicate INSERTs)
+        const existingIdx = prev.findIndex((x) => x.id === m.id);
+        if (existingIdx !== -1) {
+          const next = [...prev];
+          next[existingIdx] = m;
+          return next;
+        }
+        // 2. Reconcile optimistic local temp message with confirmed realtime message
+        const tempIdx = prev.findIndex(
+          (x) =>
+            x.id.startsWith("temp-") &&
+            x.senderId === m.senderId &&
+            x.text === m.text,
+        );
+        if (tempIdx !== -1) {
+          const next = [...prev];
+          next[tempIdx] = m;
+          return next;
+        }
+        return [...prev, m];
+      });
+
+      updateLocalConversationMeta(activeId, m, true);
+      if (m.senderId !== meId) {
+        void db.markConversationRead(activeId, meId).catch(() => {});
+      }
     });
     const offType = db.subscribeTyping(activeId, (uid, typing) => {
       if (uid !== meId) setTypingFrom(typing ? uid : null);
@@ -225,7 +365,7 @@ export default function Chat() {
       offType();
       setTypingFrom(null);
     };
-  }, [activeId, meId, db, refreshConvs]);
+  }, [activeId, meId, db, updateLocalConversationMeta]);
 
   // Close options dropdown or emoji popover on Escape
   useEffect(() => {
@@ -240,12 +380,23 @@ export default function Chat() {
     return () => window.removeEventListener("keydown", onKey);
   }, [menuOpen, showEmoji]);
 
-  // Autoscroll to latest message.
+  // Smart scroll: auto-scroll on thread open, own send, or when already near bottom.
+  // Never yanks the user back down if they scrolled up reading history.
+  const handleMessagesScroll = () => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    isNearBottomRef.current = distFromBottom < 120;
+  };
+
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({
-      behavior: reducedMotion ? "auto" : "smooth",
-      block: "end",
-    });
+    if (forceScrollRef.current || isNearBottomRef.current) {
+      forceScrollRef.current = false;
+      bottomRef.current?.scrollIntoView({
+        behavior: reducedMotion ? "auto" : "smooth",
+        block: "end",
+      });
+    }
   }, [msgs.length, activeId, reducedMotion]);
 
   // Debounced "I'm typing" state sent to the partner.
@@ -277,21 +428,54 @@ export default function Chat() {
     const raw = preset ?? input;
     const text = raw.trim();
     if (!text || !active || !me || sendingRef.current) return;
+    const convId = active.id;
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const optimisticMsg: Message = {
+      id: tempId,
+      conversationId: convId,
+      senderId: me.id,
+      text,
+      createdAt: new Date().toISOString(),
+      delivered: false,
+      read: false,
+    };
+
     sendingRef.current = true;
     setSending(true);
+    setFailedText(null);
+    forceScrollRef.current = true;
+    if (preset === undefined || preset === input.trim()) {
+      setInput("");
+    }
+    setMsgs((prev) => [...prev, optimisticMsg]);
+    updateLocalConversationMeta(convId, optimisticMsg, true);
+    requestAnimationFrame(() => inputRef.current?.focus());
+
     try {
-      const m = await db.sendMessage(active.id, me.id, text);
+      const m = await db.sendMessage(convId, me.id, text);
       if (!m) {
+        setMsgs((prev) => prev.filter((x) => x.id !== tempId));
         setFailedText(text);
         toast("Message couldn't be sent.", "rose");
         return;
       }
-      setFailedText(null);
-      if (preset === undefined || preset === input.trim()) {
-        setInput("");
-      }
-      db.setTyping(active.id, me.id, false);
+      setMsgs((prev) => {
+        const alreadyReal = prev.some((x) => x.id === m.id);
+        if (alreadyReal) {
+          return prev.filter((x) => x.id !== tempId);
+        }
+        const idx = prev.findIndex((x) => x.id === tempId);
+        if (idx !== -1) {
+          const next = [...prev];
+          next[idx] = m;
+          return next;
+        }
+        return [...prev, m];
+      });
+      updateLocalConversationMeta(convId, m, true);
+      db.setTyping(convId, me.id, false);
     } catch (e) {
+      setMsgs((prev) => prev.filter((x) => x.id !== tempId));
       setFailedText(text);
       toast(e instanceof Error ? e.message : "Message couldn't be sent.", "rose");
     } finally {
@@ -367,11 +551,14 @@ export default function Chat() {
 
   const doBlock = async () => {
     if (!partner || !me) return;
+    const blockedPartnerId = partner.id;
+    const blockedName = partner.firstName;
     try {
-      await db.blockUser(me.id, partner.id);
+      await db.blockUser(me.id, blockedPartnerId);
       setConfirmBlock(false);
       setParams({});
-      toast(`${partner.firstName} has been blocked.`, "rose");
+      setConvs((prev) => prev.filter((c) => !c.participantIds.includes(blockedPartnerId)));
+      toast(`${blockedName} has been blocked. Manage blocked users anytime in Settings.`, "rose");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't block right now.", "rose");
     }
@@ -422,7 +609,7 @@ export default function Chat() {
             <p className="text-ivory font-medium">Couldn't load conversations</p>
             <p className="text-sm text-mist mt-1">{convsError}</p>
             <button
-              onClick={() => refreshConvs()}
+              onClick={() => void refreshConvs(false)}
               className="btn-ghost rounded-full px-6 py-2.5 text-sm mt-4"
             >
               Try again
@@ -763,7 +950,12 @@ export default function Chat() {
                   </AnimatePresence>
 
                   {/* Messages */}
-                  <div className="flex-1 overflow-y-auto px-4 py-5" aria-live="polite">
+                  <div
+                    ref={messagesContainerRef}
+                    onScroll={handleMessagesScroll}
+                    className="flex-1 overflow-y-auto px-4 py-5"
+                    aria-live="polite"
+                  >
                     {timeline.length === 0 && msgs.length === 0 ? (
                       <div className="text-center py-4">
                         <div
@@ -924,23 +1116,12 @@ export default function Chat() {
                                 animate={{ opacity: 1, y: 0, scale: 1 }}
                                 exit={{ opacity: 0, y: 8, scale: 0.96 }}
                                 transition={{ duration: 0.15 }}
-                                className="absolute bottom-12 left-0 z-20 glass-strong rounded-2xl p-2.5 sm:p-3 w-[228px] sm:w-[256px] max-w-[calc(100vw-2rem)] shadow-2xl"
-                                role="dialog"
-                                aria-label="Emoji picker"
+                                className="absolute bottom-14 left-0 z-30"
                               >
-                                <div className="grid grid-cols-6 sm:grid-cols-8 gap-1">
-                                  {EMOJI_SET.map((e) => (
-                                    <button
-                                      key={e}
-                                      type="button"
-                                      onClick={() => insertEmoji(e)}
-                                      className="text-xl min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg hover:bg-white/10 transition-colors"
-                                      aria-label={`Insert ${e}`}
-                                    >
-                                      {e}
-                                    </button>
-                                  ))}
-                                </div>
+                                <EmojiPicker
+                                  onSelect={(emoji) => insertEmoji(emoji)}
+                                  onClose={() => setShowEmoji(false)}
+                                />
                               </motion.div>
                             </>
                           )}
@@ -1130,7 +1311,16 @@ export default function Chat() {
         title={`Block ${partner?.firstName ?? "this person"}?`}
       >
         <p className="text-sm text-ivory-dim leading-relaxed">
-          They won't be able to message you or see your profile, and the conversation will close.
+          They won&apos;t be able to see your profile, message you, or send date invitations, and
+          this conversation will be hidden for both of you. You can unblock them anytime in{" "}
+          <Link
+            to="/blocked"
+            onClick={() => setConfirmBlock(false)}
+            className="text-champagne underline underline-offset-4 hover:text-ivory"
+          >
+            Settings → Blocked Users
+          </Link>
+          .
         </p>
         <div className="flex flex-wrap justify-end gap-3 mt-6">
           <button

@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
-import { useBackend } from "../../lib/data";
-import { Field, Modal, Reveal, inputCls, useToast } from "../../components/ui";
-import { useDbRefresh } from "./shared";
+import { useAsync, useBackend } from "../../lib/data";
+import { Avatar, Badge, Field, Modal, Reveal, inputCls, useToast } from "../../components/ui";
+import { timeAgo, useDbRefresh } from "./shared";
+import type { BlockedUserEntry } from "../../lib/types";
 
 interface NotifPrefs {
   inapp: boolean;
@@ -25,7 +26,7 @@ export default function Settings() {
   const { toast } = useToast();
   const navigate = useNavigate();
   const db = useBackend();
-  useDbRefresh("profiles");
+  const blocksTick = useDbRefresh("profiles", "blocks");
 
   const [firstName, setFirstName] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<NotifPrefs>(() => {
@@ -39,6 +40,18 @@ export default function Settings() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteTyped, setDeleteTyped] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [unblockTarget, setUnblockTarget] = useState<BlockedUserEntry | null>(null);
+  const [unblocking, setUnblocking] = useState(false);
+
+  const {
+    data: blockedUsers,
+    loading: loadingBlocked,
+    refresh: refreshBlocked,
+  } = useAsync(
+    async (b): Promise<BlockedUserEntry[]> => (user ? b.getBlockedUsers(user.id) : []),
+    [user?.id, blocksTick],
+    [] as BlockedUserEntry[],
+  );
 
   if (!user) return null;
   const me = user;
@@ -108,6 +121,22 @@ export default function Settings() {
     }
   };
 
+  const confirmUnblock = async () => {
+    if (!unblockTarget || unblocking) return;
+    setUnblocking(true);
+    try {
+      await db.unblockUser(me.id, unblockTarget.blockedId);
+      const name = unblockTarget.firstName;
+      setUnblockTarget(null);
+      refreshBlocked();
+      toast(`${name} has been unblocked.`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't unblock right now.", "rose");
+    } finally {
+      setUnblocking(false);
+    }
+  };
+
   return (
     <div className="max-w-3xl mx-auto px-0 sm:px-4 py-2 sm:py-6">
       <Reveal>
@@ -161,6 +190,72 @@ export default function Settings() {
               </label>
             ))}
           </div>
+        </section>
+      </Reveal>
+
+      {/* Blocked Users */}
+      <Reveal>
+        <section className="glass rounded-3xl p-5 sm:p-6 md:p-8 mb-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div className="flex items-center gap-2.5">
+              <h2 className="font-display text-xl text-ivory">Blocked Users</h2>
+              <Badge tone={blockedUsers.length > 0 ? "rose" : "muted"}>
+                {blockedUsers.length}
+              </Badge>
+            </div>
+            <Link
+              to="/blocked"
+              className="text-xs font-medium text-champagne hover:text-ivory underline underline-offset-4"
+            >
+              Manage Blocked Users →
+            </Link>
+          </div>
+          <p className="text-sm text-mist mb-4">
+            Blocked members cannot see your profile, message you, or appear in discovery and
+            invitations. You can unblock anyone at any time.
+          </p>
+          {loadingBlocked ? (
+            <p className="text-xs text-mist">Loading blocked users…</p>
+          ) : blockedUsers.length === 0 ? (
+            <p className="text-xs text-mist/80 rounded-2xl border border-white/10 bg-white/[0.02] px-4 py-3">
+              You haven&apos;t blocked anyone.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {blockedUsers.slice(0, 5).map((entry) => (
+                <div
+                  key={entry.blockedId}
+                  className="flex flex-wrap sm:flex-nowrap items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3"
+                >
+                  <Avatar name={entry.firstName} photo={entry.photo ?? undefined} size={40} />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-medium text-ivory truncate">{entry.firstName}</p>
+                      <Badge tone="rose">Blocked</Badge>
+                    </div>
+                    <p className="text-xs text-mist">
+                      {entry.createdAt ? `Blocked ${timeAgo(entry.createdAt)}` : "Blocked"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setUnblockTarget(entry)}
+                    className="btn-ghost rounded-full px-4 min-h-[38px] text-xs shrink-0"
+                  >
+                    Unblock
+                  </button>
+                </div>
+              ))}
+              {blockedUsers.length > 5 && (
+                <Link
+                  to="/blocked"
+                  className="inline-block text-xs text-champagne hover:text-ivory underline underline-offset-4 pt-1"
+                >
+                  View all {blockedUsers.length} blocked users →
+                </Link>
+              )}
+            </div>
+          )}
         </section>
       </Reveal>
 
@@ -266,6 +361,40 @@ export default function Settings() {
             {deleting ? "Deleting…" : "Yes, delete everything"}
           </button>
         </div>
+      </Modal>
+      <Modal
+        open={!!unblockTarget}
+        onClose={() => !unblocking && setUnblockTarget(null)}
+        title="Unblock member?"
+      >
+        {unblockTarget && (
+          <div className="space-y-4">
+            <p className="text-sm text-ivory-dim leading-relaxed">
+              Are you sure you want to unblock{" "}
+              <span className="text-ivory font-medium">{unblockTarget.firstName}</span>? They will
+              be able to see your profile again and any preserved conversations will become visible
+              again.
+            </p>
+            <div className="flex flex-wrap justify-end gap-3 pt-2">
+              <button
+                type="button"
+                disabled={unblocking}
+                onClick={() => setUnblockTarget(null)}
+                className="btn-ghost rounded-full px-5 min-h-[44px] text-sm disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={unblocking}
+                onClick={() => void confirmUnblock()}
+                className="btn-gold rounded-full px-5 min-h-[44px] text-sm font-medium disabled:opacity-50"
+              >
+                {unblocking ? "Unblocking…" : "Yes, unblock"}
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

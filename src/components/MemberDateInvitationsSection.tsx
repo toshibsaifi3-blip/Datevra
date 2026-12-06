@@ -107,6 +107,9 @@ export function MemberDateInvitationsSection({
   const [searchResults, setSearchResults] = useState<MemberSearchCandidate[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [optimisticStatuses, setOptimisticStatuses] = useState<
+    Record<string, MemberDateInvitation["status"]>
+  >({});
   const searchReqIdRef = useRef(0);
 
   // Direct member-code invite state
@@ -184,6 +187,34 @@ export function MemberDateInvitationsSection({
     return () => window.clearTimeout(t);
   }, [searchInput]);
 
+  const executeMemberSearch = useCallback(
+    async (rawQuery: string) => {
+      if (!user) return;
+      const clean = rawQuery.trim();
+      if (!clean) {
+        setSearchResults([]);
+        setSearching(false);
+        setSearchError(null);
+        return;
+      }
+      const reqId = ++searchReqIdRef.current;
+      setSearching(true);
+      setSearchError(null);
+      try {
+        const rows = await db.searchMembersForDateInvitation(user.id, clean, 20);
+        if (reqId !== searchReqIdRef.current) return;
+        setSearchResults(rows);
+      } catch (e) {
+        if (reqId !== searchReqIdRef.current) return;
+        setSearchError(e instanceof Error ? e.message : "Could not search members.");
+        setSearchResults([]);
+      } finally {
+        if (reqId === searchReqIdRef.current) setSearching(false);
+      }
+    },
+    [db, user],
+  );
+
   // Execute live search ONLY when query is non-empty
   useEffect(() => {
     if (!user || !debouncedQuery) {
@@ -191,23 +222,19 @@ export function MemberDateInvitationsSection({
       setSearching(false);
       return;
     }
-    const reqId = ++searchReqIdRef.current;
-    setSearching(true);
-    setSearchError(null);
-    db.searchMembersForDateInvitation(user.id, debouncedQuery, 20)
-      .then((rows) => {
-        if (reqId !== searchReqIdRef.current) return;
-        setSearchResults(rows);
-      })
-      .catch((e) => {
-        if (reqId !== searchReqIdRef.current) return;
-        setSearchError(e instanceof Error ? e.message : "Could not search members.");
-        setSearchResults([]);
-      })
-      .finally(() => {
-        if (reqId === searchReqIdRef.current) setSearching(false);
-      });
-  }, [db, user, debouncedQuery]);
+    void executeMemberSearch(debouncedQuery);
+  }, [user, debouncedQuery, executeMemberSearch]);
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = searchInput.trim();
+    if (!clean) {
+      toast("Enter a member's name or code to search.", "rose");
+      return;
+    }
+    setDebouncedQuery(clean);
+    void executeMemberSearch(clean);
+  };
 
   // Scroll to highlighted invitation from notification deep-link
   useEffect(() => {
@@ -345,17 +372,25 @@ export function MemberDateInvitationsSection({
 
   const handleRespond = async (inv: MemberDateInvitation, accept: boolean) => {
     if (!user || busyId) return;
+    const nextStatus: MemberDateInvitation["status"] = accept ? "accepted" : "declined";
     setBusyId(inv.id);
+    // Update status immediately in UI for instant visual confirmation
+    setOptimisticStatuses((prev) => ({ ...prev, [inv.id]: nextStatus }));
     try {
       await db.respondToMemberDateInvitation(inv.id, user.id, accept);
       toast(
         accept
           ? `Accepted Date Invitation from ${inv.sender.firstName}. Choose Make a Reservation or Manage by Own.`
-          : `Declined Date Invitation from ${inv.sender.firstName}.`,
+          : `Rejected Date Invitation from ${inv.sender.firstName}.`,
         accept ? "gold" : "rose",
       );
       refresh();
     } catch (e) {
+      setOptimisticStatuses((prev) => {
+        const copy = { ...prev };
+        delete copy[inv.id];
+        return copy;
+      });
       toast(e instanceof Error ? e.message : "Could not update invitation", "rose");
     } finally {
       setBusyId(null);
@@ -518,15 +553,24 @@ export function MemberDateInvitationsSection({
     const other = direction === "received" ? inv.sender : inv.recipient;
     const isHighlighted = highlightInviteId === inv.id;
     const isBusy = busyId === inv.id;
+    const effectiveStatus = optimisticStatuses[inv.id] ?? inv.status;
+    const statusLabel =
+      effectiveStatus === "declined"
+        ? "Rejected"
+        : effectiveStatus === "accepted"
+          ? "Accepted"
+          : effectiveStatus === "pending"
+            ? "Pending"
+            : effectiveStatus;
 
     return (
       <div
         key={inv.id}
         id={`member-invite-${inv.id}`}
-        className={`glass rounded-3xl p-4 sm:p-5 border transition-colors ${
+        className={`rounded-3xl p-4 sm:p-5 border bg-gradient-to-br from-[#190a26]/95 via-[#13081f]/95 to-[#1c0922]/95 transition-all ${
           isHighlighted
-            ? "border-champagne/60 ring-1 ring-champagne/40 bg-champagne/[0.04]"
-            : "border-white/10"
+            ? "border-[#f472b6]/75 ring-1 ring-[#e879f9]/55 shadow-[0_0_30px_-8px_rgba(236,72,153,0.48)]"
+            : "border-[#c084fc]/25 hover:border-[#ec4899]/45 shadow-[0_14px_38px_-18px_rgba(168,85,247,0.32)]"
         }`}
       >
         <div className="flex flex-wrap items-start gap-3 sm:gap-4">
@@ -537,28 +581,28 @@ export function MemberDateInvitationsSection({
                 {other.firstName}, {other.age}
               </p>
               <MembershipTierBadge plan={other.plan} size="xs" />
-              <Badge tone={INVITE_STATUS_TONE[inv.status]}>{inv.status}</Badge>
+              <Badge tone={INVITE_STATUS_TONE[effectiveStatus]}>{statusLabel}</Badge>
             </div>
             <p className="text-xs text-mist mt-0.5 break-words">
               {other.city} · {other.publicMemberCode} ·{" "}
               {direction === "received" ? "Invited you" : "You invited"} {timeAgo(inv.createdAt)}
             </p>
             {inv.message && (
-              <p className="text-sm text-ivory-dim/90 italic mt-2 bg-white/[0.03] border border-white/10 rounded-2xl px-3.5 py-2.5 break-words">
+              <p className="text-sm text-ivory-dim/90 italic mt-2 bg-white/[0.03] border border-[#c084fc]/20 rounded-2xl px-3.5 py-2.5 break-words">
                 &ldquo;{inv.message}&rdquo;
               </p>
             )}
           </div>
         </div>
 
-        {/* Pending incoming actions: Accept / Decline */}
-        {direction === "received" && inv.status === "pending" && (
+        {/* Pending incoming actions: Accept / Reject */}
+        {direction === "received" && effectiveStatus === "pending" && (
           <div className="mt-4 pt-4 border-t border-white/10 flex flex-col sm:flex-row gap-2.5">
             <button
               type="button"
               onClick={() => handleRespond(inv, true)}
               disabled={isBusy}
-              className="btn-gold rounded-full px-5 py-2.5 min-h-[44px] text-sm font-medium disabled:opacity-50 w-full sm:w-auto"
+              className="rounded-full px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-gradient-to-r from-[#a855f7] via-[#ec4899] to-[#ff3d9a] shadow-[0_0_24px_-6px_rgba(236,72,153,0.65)] hover:brightness-110 transition-all disabled:opacity-50 w-full sm:w-auto"
             >
               {isBusy ? "Updating…" : "Accept"}
             </button>
@@ -566,9 +610,9 @@ export function MemberDateInvitationsSection({
               type="button"
               onClick={() => handleRespond(inv, false)}
               disabled={isBusy}
-              className="btn-ghost rounded-full px-5 py-2.5 min-h-[44px] text-sm disabled:opacity-50 w-full sm:w-auto"
+              className="rounded-full px-5 py-2.5 min-h-[44px] text-sm font-medium border border-[#f472b6]/35 bg-white/[0.04] text-ivory-dim hover:border-[#f472b6]/65 hover:text-ivory hover:bg-[#ec4899]/10 transition-all disabled:opacity-50 w-full sm:w-auto"
             >
-              Decline
+              Reject
             </button>
           </div>
         )}
@@ -717,41 +761,63 @@ export function MemberDateInvitationsSection({
 
   return (
     <section className="mb-10 space-y-6">
-      {/* Prominent full-width rounded neon-glow search input */}
-      <div className="relative">
-        <label htmlFor="date-invite-member-search" className="sr-only">
-          Search Datevra members by name or member code
-        </label>
-        <div className="relative flex items-center">
-          <Search
-            aria-hidden="true"
-            size={18}
-            className="pointer-events-none absolute left-4 sm:left-5 text-champagne/90"
-          />
-          <input
-            id="date-invite-member-search"
-            type="search"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Search by name or member code..."
-            autoComplete="off"
-            className="search-neon w-full rounded-full text-sm sm:text-[0.95rem] pl-11 sm:pl-12 pr-11 min-h-[54px] py-3"
-          />
-          {searchInput && (
+      {/* Prominent full-width dark purple/pink glowing search bar + explicit Search button */}
+      <div className="relative rounded-[2rem] p-4 sm:p-5 bg-gradient-to-br from-[#190a28]/95 via-[#130720]/95 to-[#200926]/95 border border-[#e879f9]/35 shadow-[0_0_42px_-12px_rgba(236,72,153,0.42),0_0_24px_-10px_rgba(168,85,247,0.45)] overflow-hidden">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 -right-20 h-56 w-56 rounded-full bg-[#ec4899]/18 blur-[80px]"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 -left-16 h-56 w-56 rounded-full bg-[#a855f7]/16 blur-[80px]"
+        />
+
+        <form onSubmit={handleSearchSubmit} className="relative" role="search">
+          <label htmlFor="date-invite-member-search" className="sr-only">
+            Search Datevra members by name or member code
+          </label>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <div className="relative flex-1 flex items-center rounded-full bg-[#0d0616]/90 border border-[#e879f9]/45 shadow-[0_0_24px_-6px_rgba(236,72,153,0.45),inset_0_0_16px_rgba(168,85,247,0.12)] focus-within:border-[#f472b6] focus-within:shadow-[0_0_30px_-4px_rgba(236,72,153,0.65)] transition-all">
+              <Search
+                aria-hidden="true"
+                size={18}
+                className="pointer-events-none absolute left-4 sm:left-5 text-[#f472b6]"
+              />
+              <input
+                id="date-invite-member-search"
+                type="search"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search by name or member code..."
+                autoComplete="off"
+                className="w-full bg-transparent text-ivory placeholder:text-mist/70 rounded-full text-sm sm:text-[0.95rem] pl-11 sm:pl-12 pr-11 min-h-[52px] py-3 focus:outline-none"
+              />
+              {searchInput && (
+                <button
+                  type="button"
+                  onClick={() => setSearchInput("")}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 h-9 w-9 rounded-full text-mist hover:text-ivory hover:bg-white/10 flex items-center justify-center transition-colors"
+                >
+                  <X size={16} />
+                </button>
+              )}
+            </div>
             <button
-              type="button"
-              onClick={() => setSearchInput("")}
-              aria-label="Clear search"
-              className="absolute right-2.5 h-9 w-9 rounded-full text-mist hover:text-ivory hover:bg-white/10 flex items-center justify-center transition-colors"
+              type="submit"
+              disabled={searching}
+              aria-label="Search members"
+              className="inline-flex items-center justify-center gap-2 rounded-full px-6 min-h-[52px] text-sm font-semibold text-white bg-gradient-to-r from-[#a855f7] via-[#ec4899] to-[#ff3d9a] shadow-[0_0_26px_-4px_rgba(236,72,153,0.7)] hover:brightness-110 active:scale-[0.99] transition-all shrink-0 disabled:opacity-60"
             >
-              <X size={16} />
+              <Search size={16} aria-hidden="true" />
+              <span>{searching ? "Searching…" : "Search"}</span>
             </button>
-          )}
-        </div>
+          </div>
+        </form>
 
         {/* Search results: STRICTLY hidden when search bar is empty */}
         {searchInput.trim().length > 0 && (
-          <div className="mt-3 rounded-2xl glass-strong border-rosegold/25 divide-y divide-white/5 overflow-hidden">
+          <div className="relative mt-4 rounded-2xl bg-[#11071c]/95 border border-[#c084fc]/30 divide-y divide-white/5 overflow-hidden shadow-[0_12px_32px_-12px_rgba(168,85,247,0.35)]">
             {searching ? (
               <div className="p-4 space-y-2.5">
                 <Skeleton className="h-12" />
@@ -880,22 +946,42 @@ export function MemberDateInvitationsSection({
         </p>
       )}
 
-      {/* Received & Sent Member Date Invitations */}
-      {!loading && (receivedInvites.length > 0 || sentInvites.length > 0) && (
+      {/* Always-visible Received Date Invitations + Sent Date Invitations */}
+      {!loading && (
         <div className="space-y-6">
-          {receivedInvites.length > 0 && (
-            <div>
-              <h3 className="font-display text-xl text-ivory mb-3">
-                Received Date Invitations ({receivedInvites.length})
-              </h3>
+          <div className="rounded-[1.75rem] p-5 sm:p-6 bg-gradient-to-br from-[#160824]/95 via-[#11061c]/95 to-[#1b0923]/95 border border-[#c084fc]/25 shadow-[0_14px_40px_-16px_rgba(168,85,247,0.35)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div>
+                <p className="text-[0.68rem] uppercase tracking-[0.24em] text-[#f472b6]">
+                  Incoming Invitations
+                </p>
+                <h3 className="font-display text-2xl text-ivory mt-0.5">
+                  Received Date Invitations ({receivedInvites.length})
+                </h3>
+              </div>
+              {receivedInvites.filter((i) => (optimisticStatuses[i.id] ?? i.status) === "pending").length > 0 && (
+                <Badge tone="gold">
+                  {receivedInvites.filter((i) => (optimisticStatuses[i.id] ?? i.status) === "pending").length} pending
+                </Badge>
+              )}
+            </div>
+
+            {receivedInvites.length === 0 ? (
+              <div className="rounded-2xl border border-white/10 bg-white/[0.02] px-4 py-6 text-center">
+                <p className="text-sm text-ivory">No received date invitations yet</p>
+                <p className="text-xs text-mist mt-1">
+                  When another Datevra member invites you on a date, it will appear here so you can accept or reject it immediately.
+                </p>
+              </div>
+            ) : (
               <div className="space-y-3">
                 {receivedInvites.map((inv) => renderInvitationCard(inv, "received"))}
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
           {sentInvites.length > 0 && (
-            <div>
+            <div className="rounded-[1.75rem] p-5 sm:p-6 bg-gradient-to-br from-[#160824]/90 via-[#11061c]/90 to-[#1a0821]/90 border border-white/10">
               <h3 className="font-display text-xl text-ivory mb-3">
                 Sent Date Invitations ({sentInvites.length})
               </h3>
