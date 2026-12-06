@@ -126,10 +126,18 @@ export function Logo({ size = 38, withWordmark = true }: { size?: number; withWo
 }
 
 /** Restrained glowing outlined-heart divider for major romantic/editorial sections. */
-export function HeartDivider({ className = "my-7" }: { className?: string }) {
+export function HeartDivider({
+  className = "my-7",
+  heartSize = 15,
+  "data-testid": testId,
+}: {
+  className?: string;
+  heartSize?: number;
+  "data-testid"?: string;
+}) {
   return (
-    <div className={`ornament-divider ${className}`} aria-hidden="true">
-      <OutlinedHeart size={15} />
+    <div className={`ornament-divider w-full ${className}`} data-testid={testId} aria-hidden="true">
+      <OutlinedHeart size={heartSize} />
     </div>
   );
 }

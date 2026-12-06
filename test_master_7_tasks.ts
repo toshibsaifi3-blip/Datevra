@@ -101,8 +101,8 @@ test("TASK 1: Find & Invite Members page has glowing search bar, Search button, 
   assert.match(src, /Accepted/, "Expected Accepted status badge");
   assert.match(src, /Rejected/, "Expected Rejected status badge");
   assert.doesNotMatch(src, /Invite by Member Code/, "Invite by Member Code section must be completely removed");
-  const firstDivider = src.indexOf('<HeartDivider className="my-5" />');
-  const secondDivider = src.indexOf('<HeartDivider className="my-5" />', firstDivider + 1);
+  const firstDivider = src.indexOf('<HeartDivider className="my-6" heartSize={17} data-testid="heart-divider-top" />');
+  const secondDivider = src.indexOf('<HeartDivider className="my-6" heartSize={17} data-testid="heart-divider-bottom" />');
   const searchPos = src.indexOf('role="search"');
   const incomingPos = src.indexOf("Received Date Invitations");
   assert.ok(firstDivider > -1 && firstDivider < searchPos, "Top HeartDivider must sit above the search card");

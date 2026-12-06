@@ -392,22 +392,23 @@ button, a, input, select, textarea, [role="button"], [role="tab"] {
 .ornament-divider {
   display: flex;
   align-items: center;
-  gap: 0.95rem;
-  color: rgba(232, 74, 168, 0.9);
+  width: 100%;
+  gap: 1rem;
+  color: rgba(232, 74, 168, 0.95);
 }
 .ornament-divider::before {
   content: "";
   height: 1px;
   flex: 1;
-  background: linear-gradient(90deg, transparent 0%, rgba(198, 138, 219, 0.28) 28%, rgba(232, 74, 168, 0.72) 100%);
-  box-shadow: 0 0 8px rgba(232, 74, 168, 0.32);
+  background: linear-gradient(90deg, transparent 0%, rgba(198, 138, 219, 0.36) 28%, rgba(232, 74, 168, 0.88) 100%);
+  box-shadow: 0 0 10px rgba(232, 74, 168, 0.45);
 }
 .ornament-divider::after {
   content: "";
   height: 1px;
   flex: 1;
-  background: linear-gradient(90deg, rgba(232, 74, 168, 0.72) 0%, rgba(198, 138, 219, 0.28) 72%, transparent 100%);
-  box-shadow: 0 0 8px rgba(232, 74, 168, 0.32);
+  background: linear-gradient(90deg, rgba(232, 74, 168, 0.88) 0%, rgba(198, 138, 219, 0.36) 72%, transparent 100%);
+  box-shadow: 0 0 10px rgba(232, 74, 168, 0.45);
 }
 
 /* chat bubbles — dark luxury DM */

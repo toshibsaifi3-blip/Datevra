@@ -703,8 +703,8 @@ export function MemberDateInvitationsSection({
 
   return (
     <section className="mb-10">
-      {/* Top heart divider: directly above the member search card */}
-      <HeartDivider className="my-5" />
+      {/* Heart Divider 1: immediately above the member search card */}
+      <HeartDivider className="my-6" heartSize={17} data-testid="heart-divider-top" />
 
       {/* Prominent full-width dark purple/pink glowing search bar + explicit Search button */}
       <div className="relative rounded-[2rem] p-4 sm:p-5 bg-gradient-to-br from-[#190a28]/95 via-[#130720]/95 to-[#200926]/95 border border-[#e879f9]/35 shadow-[0_0_42px_-12px_rgba(236,72,153,0.42),0_0_24px_-10px_rgba(168,85,247,0.45)] overflow-hidden">
@@ -833,8 +833,8 @@ export function MemberDateInvitationsSection({
         )}
       </div>
 
-      {/* Bottom heart divider: identical divider between search card and Incoming Invitations */}
-      <HeartDivider className="my-5" />
+      {/* Heart Divider 2: separate identical divider immediately below the search card and before Incoming Invitations */}
+      <HeartDivider className="my-6" heartSize={17} data-testid="heart-divider-bottom" />
 
       {loadError && (
         <p className="mb-4 text-xs text-rosegold">

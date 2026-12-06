@@ -344,7 +344,7 @@ export default function Bookings() {
         <h1 className="font-display text-3xl sm:text-4xl text-ivory mt-2 leading-snug">
           Find &amp; Invite Members
         </h1>
-        <p className="text-sm text-mist mt-2.5 mb-2 leading-relaxed max-w-xl">
+        <p className="text-sm text-mist mt-2.5 leading-relaxed max-w-xl">
           Search for a Datevra member to send a personal date invitation.
         </p>
       </Reveal>
