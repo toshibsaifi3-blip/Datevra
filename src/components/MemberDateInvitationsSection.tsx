@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, ScanLine, Search, X } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useAsync, useBackend } from "../lib/data";
 import { Badge, HeartDivider, Modal, Skeleton, inputCls, useToast } from "./ui";
 import { MembershipTierBadge } from "./MembershipTierBadge";
-import { derivePublicMemberCode, SIGNATURE_MONTHLY_DATE_INVITATION_LIMIT } from "../lib/subscriptionPlans";
+import { SIGNATURE_MONTHLY_DATE_INVITATION_LIMIT } from "../lib/subscriptionPlans";
 import {
   formatPaymentStatusLabel,
   formatReservationStatusLabel,
@@ -111,10 +111,6 @@ export function MemberDateInvitationsSection({
     Record<string, MemberDateInvitation["status"]>
   >({});
   const searchReqIdRef = useRef(0);
-
-  // Direct member-code invite state
-  const [memberCodeInput, setMemberCodeInput] = useState("");
-  const [lookingUpCode, setLookingUpCode] = useState(false);
 
   // Send modal state
   const [inviteTarget, setInviteTarget] = useState<MemberSearchCandidate | null>(null);
@@ -229,7 +225,7 @@ export function MemberDateInvitationsSection({
     e.preventDefault();
     const clean = searchInput.trim();
     if (!clean) {
-      toast("Enter a member's name or code to search.", "rose");
+      toast("Enter a member's name to search.", "rose");
       return;
     }
     setDebouncedQuery(clean);
@@ -276,10 +272,6 @@ export function MemberDateInvitationsSection({
     );
   }, [cafes, cafeSearch]);
 
-  const myPublicCode = user
-    ? user.publicMemberCode || derivePublicMemberCode(user.id)
-    : "";
-
   const openSendModal = useCallback(
     (candidate: MemberSearchCandidate) => {
       if (!allowance?.eligible) {
@@ -304,55 +296,6 @@ export function MemberDateInvitationsSection({
     [allowance, toast],
   );
 
-  const handleInviteByCode = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!user || lookingUpCode) return;
-    const raw = memberCodeInput.trim();
-    if (!raw) {
-      toast("Enter a member code to send a direct invitation.", "rose");
-      return;
-    }
-    const normalized = raw.toUpperCase();
-    if (myPublicCode && normalized === myPublicCode.toUpperCase()) {
-      toast("You cannot send a Date Invitation to yourself.", "rose");
-      return;
-    }
-    if (!allowance?.eligible) {
-      toast(
-        allowance?.reason === "SELECT_NOT_ELIGIBLE"
-          ? "Select members cannot send Date Invitations. Upgrade to Signature or Privé."
-          : "Upgrade to Signature (50/period) or Privé (unlimited) to send Date Invitations.",
-        "rose",
-      );
-      return;
-    }
-    setLookingUpCode(true);
-    try {
-      const digits = raw.replace(/[^0-9]/g, "");
-      const rows = await db.searchMembersForDateInvitation(user.id, raw, 10);
-      const match =
-        rows.find((c) => c.publicMemberCode.toUpperCase() === normalized) ||
-        (digits.length >= 4
-          ? rows.find((c) => c.publicMemberCode.replace(/[^0-9]/g, "") === digits)
-          : undefined) ||
-        (rows.length === 1 ? rows[0] : undefined);
-
-      if (!match) {
-        toast("No Datevra member found with that member code.", "rose");
-        return;
-      }
-      if (pendingPairIds.has(match.id)) {
-        toast("You already have a pending Date Invitation with this member.", "rose");
-        return;
-      }
-      openSendModal(match);
-    } catch (err) {
-      toast(err instanceof Error ? err.message : "Could not look up member code.", "rose");
-    } finally {
-      setLookingUpCode(false);
-    }
-  };
-
   const confirmSendInvite = async () => {
     if (!user || !inviteTarget || sendingInvite) return;
     setSendingInvite(true);
@@ -361,7 +304,6 @@ export function MemberDateInvitationsSection({
       toast(`Date Invitation sent to ${inviteTarget.firstName}`, "gold");
       setInviteTarget(null);
       setInviteNote("");
-      setMemberCodeInput("");
       refresh();
     } catch (e) {
       toast(e instanceof Error ? e.message : "Could not send Date Invitation", "rose");
@@ -761,6 +703,9 @@ export function MemberDateInvitationsSection({
 
   return (
     <section className="mb-10 space-y-6">
+      {/* Existing glowing outlined heart divider positioned directly above the member search card */}
+      <HeartDivider className="my-5" />
+
       {/* Prominent full-width dark purple/pink glowing search bar + explicit Search button */}
       <div className="relative rounded-[2rem] p-4 sm:p-5 bg-gradient-to-br from-[#190a28]/95 via-[#130720]/95 to-[#200926]/95 border border-[#e879f9]/35 shadow-[0_0_42px_-12px_rgba(236,72,153,0.42),0_0_24px_-10px_rgba(168,85,247,0.45)] overflow-hidden">
         <div
@@ -774,30 +719,32 @@ export function MemberDateInvitationsSection({
 
         <form onSubmit={handleSearchSubmit} className="relative" role="search">
           <label htmlFor="date-invite-member-search" className="sr-only">
-            Search Datevra members by name or member code
+            Search Datevra members by name
           </label>
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-            <div className="relative flex-1 flex items-center rounded-full bg-[#0d0616]/90 border border-[#e879f9]/45 shadow-[0_0_24px_-6px_rgba(236,72,153,0.45),inset_0_0_16px_rgba(168,85,247,0.12)] focus-within:border-[#f472b6] focus-within:shadow-[0_0_30px_-4px_rgba(236,72,153,0.65)] transition-all">
+            <div className="relative flex-1 min-w-0 flex items-center rounded-full bg-[#0d0616]/90 border border-[#e879f9]/45 shadow-[0_0_24px_-6px_rgba(236,72,153,0.45),inset_0_0_16px_rgba(168,85,247,0.12)] focus-within:border-[#f472b6] focus-within:shadow-[0_0_30px_-4px_rgba(236,72,153,0.65)] transition-all">
               <Search
                 aria-hidden="true"
                 size={18}
-                className="pointer-events-none absolute left-4 sm:left-5 text-[#f472b6]"
+                className="pointer-events-none absolute left-3.5 sm:left-5 text-[#f472b6] shrink-0"
               />
               <input
                 id="date-invite-member-search"
                 type="search"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Search by name or member code..."
+                placeholder="Search members by name..."
                 autoComplete="off"
-                className="w-full bg-transparent text-ivory placeholder:text-mist/70 rounded-full text-sm sm:text-[0.95rem] pl-11 sm:pl-12 pr-11 min-h-[52px] py-3 focus:outline-none"
+                className={`w-full min-w-0 bg-transparent text-ivory placeholder:text-mist/70 rounded-full text-[0.9rem] sm:text-[0.95rem] pl-10 sm:pl-12 ${
+                  searchInput ? "pr-10" : "pr-4"
+                } min-h-[50px] py-3 focus:outline-none`}
               />
               {searchInput && (
                 <button
                   type="button"
                   onClick={() => setSearchInput("")}
                   aria-label="Clear search"
-                  className="absolute right-2.5 h-9 w-9 rounded-full text-mist hover:text-ivory hover:bg-white/10 flex items-center justify-center transition-colors"
+                  className="absolute right-2 h-8 w-8 rounded-full text-mist hover:text-ivory hover:bg-white/10 flex items-center justify-center transition-colors"
                 >
                   <X size={16} />
                 </button>
@@ -884,60 +831,6 @@ export function MemberDateInvitationsSection({
             )}
           </div>
         )}
-      </div>
-
-      {/* Illuminated horizontal line divider with centered glowing outlined heart directly beneath search */}
-      <HeartDivider className="my-6" />
-
-      {/* Compact Invite by Member Code card */}
-      <div className="glass glow-border rounded-[1.75rem] p-5 sm:p-6">
-        <div className="flex items-start gap-3.5 sm:gap-4">
-          <span
-            aria-hidden="true"
-            className="h-11 w-11 sm:h-12 sm:w-12 rounded-2xl bg-gradient-to-br from-[#28112f] to-[#160b20] border border-rosegold/45 shadow-[0_0_18px_-5px_rgba(232,74,168,0.48)] flex items-center justify-center text-rosegold shrink-0"
-          >
-            <ScanLine size={20} />
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-              <h2 className="font-display text-2xl text-ivory leading-snug">
-                Invite by Member Code
-              </h2>
-              {myPublicCode && (
-                <span className="text-xs text-mist/85 whitespace-nowrap">
-                  Your code:{" "}
-                  <span className="font-mono text-champagne font-medium">{myPublicCode}</span>
-                </span>
-              )}
-            </div>
-            <p className="text-sm text-mist mt-1 leading-relaxed">
-              Have a member code? Enter it below to send a date invitation instantly.
-            </p>
-          </div>
-        </div>
-
-        <form onSubmit={handleInviteByCode} className="mt-4 flex items-center gap-2.5">
-          <label htmlFor="date-invite-member-code" className="sr-only">
-            Member code
-          </label>
-          <input
-            id="date-invite-member-code"
-            type="text"
-            value={memberCodeInput}
-            onChange={(e) => setMemberCodeInput(e.target.value)}
-            placeholder={myPublicCode || "DVR-XXXXXX"}
-            autoComplete="off"
-            className="input-lux flex-1 min-w-0 rounded-full px-4 min-h-[48px] text-sm font-mono uppercase tracking-[0.06em]"
-          />
-          <button
-            type="submit"
-            disabled={lookingUpCode}
-            className="btn-gold inline-flex items-center justify-center gap-1.5 rounded-full px-5 sm:px-6 min-h-[48px] text-sm font-medium shrink-0 whitespace-nowrap disabled:opacity-60"
-          >
-            <span>{lookingUpCode ? "Finding…" : "Invite"}</span>
-            {!lookingUpCode && <ArrowRight size={15} aria-hidden="true" />}
-          </button>
-        </form>
       </div>
 
       {loadError && (

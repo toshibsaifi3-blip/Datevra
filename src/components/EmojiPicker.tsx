@@ -15,11 +15,13 @@ import {
 interface EmojiPickerProps {
   onSelect: (emoji: string) => void;
   onClose: () => void;
+  /** Optional upper height bound in px supplied by the parent chat layout. */
+  maxHeightPx?: number;
 }
 
 type ActiveTab = "recent" | EmojiCategoryId;
 
-export function EmojiPicker({ onSelect, onClose }: EmojiPickerProps) {
+export function EmojiPicker({ onSelect, onClose, maxHeightPx }: EmojiPickerProps) {
   const [query, setQuery] = useState("");
   const [recent, setRecent] = useState<string[]>(() => loadRecentEmojis());
   const [skinTone, setSkinTone] = useState<string>(() => loadSavedSkinTone());
@@ -30,7 +32,6 @@ export function EmojiPicker({ onSelect, onClose }: EmojiPickerProps) {
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
@@ -67,6 +68,11 @@ export function EmojiPicker({ onSelect, onClose }: EmojiPickerProps) {
     return matches;
   }, [cleanQuery, skinTone]);
 
+  const activeCategory = useMemo(
+    () => EMOJI_CATEGORIES.find((c) => c.id === activeTab) ?? EMOJI_CATEGORIES[0],
+    [activeTab],
+  );
+
   const handlePick = (renderedEmoji: string) => {
     const updated = saveRecentEmoji(renderedEmoji);
     setRecent(updated);
@@ -79,32 +85,32 @@ export function EmojiPicker({ onSelect, onClose }: EmojiPickerProps) {
     setToneOpen(false);
   };
 
-  const scrollToSection = (id: ActiveTab) => {
+  const handleSelectTab = (id: ActiveTab) => {
     setActiveTab(id);
     if (cleanQuery) setQuery("");
-    requestAnimationFrame(() => {
-      const target = sectionRefs.current[id];
-      const container = scrollContainerRef.current;
-      if (target && container) {
-        container.scrollTo({
-          top: Math.max(0, target.offsetTop - container.offsetTop - 4),
-          behavior: "smooth",
-        });
-      }
-    });
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
   };
 
   const activeToneOption =
     SKIN_TONES.find((t) => t.modifier === skinTone) ?? SKIN_TONES[0];
 
+  const headingLabel = searchResults
+    ? `Search results (${searchResults.length})`
+    : activeTab === "recent"
+      ? "Recently used"
+      : activeCategory.label;
+
   return (
     <div
       role="dialog"
       aria-label="Emoji picker"
-      className="w-[min(22.5rem,calc(100vw-1.5rem))] sm:w-[368px] rounded-2xl border border-white/15 bg-[#150a22]/98 backdrop-blur-xl shadow-[0_24px_64px_-12px_rgba(0,0,0,0.88),0_0_28px_-8px_rgba(236,72,153,0.3)] overflow-hidden flex flex-col max-h-[390px] sm:max-h-[420px]"
+      style={maxHeightPx ? { maxHeight: `${maxHeightPx}px` } : undefined}
+      className="w-full max-w-full sm:w-[376px] rounded-2xl border border-[#e879f9]/30 bg-[#150a22]/98 backdrop-blur-xl shadow-[0_20px_56px_-12px_rgba(0,0,0,0.9),0_0_28px_-8px_rgba(236,72,153,0.32)] overflow-hidden flex flex-col max-h-[min(46dvh,320px)] sm:max-h-[min(52dvh,380px)]"
     >
-      {/* Search + Skin-Tone Selector Header */}
-      <div className="p-2.5 border-b border-white/10 flex items-center gap-2 bg-[#1a0d2a]/90">
+      {/* 1. Emoji Search Bar + Skin-Tone Selector (fixed, never scrolls) */}
+      <div className="shrink-0 px-3 py-2.5 border-b border-white/10 flex items-center gap-2 bg-[#1a0d2a]/95">
         <div className="relative flex-1 min-w-0">
           <Search
             size={14}
@@ -115,10 +121,15 @@ export function EmojiPicker({ onSelect, onClose }: EmojiPickerProps) {
             ref={searchInputRef}
             type="search"
             value={query}
-            onChange={(ev) => setQuery(ev.target.value)}
+            onChange={(ev) => {
+              setQuery(ev.target.value);
+              if (scrollContainerRef.current) {
+                scrollContainerRef.current.scrollTop = 0;
+              }
+            }}
             placeholder="Search emojis…"
             aria-label="Search emojis"
-            className="w-full rounded-full bg-white/[0.06] border border-white/10 focus:border-rosegold/60 focus:outline-none text-xs text-ivory placeholder:text-mist/70 pl-8 pr-7 py-2"
+            className="w-full min-w-0 rounded-full bg-white/[0.06] border border-white/12 focus:border-rosegold/60 focus:outline-none text-xs text-ivory placeholder:text-mist/70 pl-8 pr-7 py-2"
           />
           {query && (
             <button
@@ -140,7 +151,7 @@ export function EmojiPicker({ onSelect, onClose }: EmojiPickerProps) {
             title={`Skin tone: ${activeToneOption.label}`}
             aria-label={`Change skin tone (current: ${activeToneOption.label})`}
             aria-expanded={toneOpen}
-            className="h-8 w-8 rounded-full border border-white/15 bg-white/[0.06] hover:border-champagne/50 flex items-center justify-center transition-colors"
+            className="h-8 w-8 rounded-full border border-white/18 bg-white/[0.06] hover:border-champagne/50 flex items-center justify-center transition-colors"
           >
             <span className={`h-4 w-4 rounded-full border border-white/30 ${activeToneOption.swatch}`} />
           </button>
@@ -175,11 +186,11 @@ export function EmojiPicker({ onSelect, onClose }: EmojiPickerProps) {
         </div>
       </div>
 
-      {/* Category Navigation Bar */}
+      {/* 2. Emoji Category Tabs (fixed, never scrolls vertically) */}
       <div
         role="tablist"
         aria-label="Emoji categories"
-        className="px-1.5 py-1.5 border-b border-white/10 flex items-center justify-between gap-0.5 bg-[#13081f]/90 overflow-x-auto no-scrollbar"
+        className="shrink-0 px-2 py-1.5 border-b border-white/10 flex items-center justify-between gap-1 bg-[#13081f]/95 overflow-x-auto no-scrollbar"
       >
         <button
           type="button"
@@ -187,10 +198,10 @@ export function EmojiPicker({ onSelect, onClose }: EmojiPickerProps) {
           aria-selected={activeTab === "recent" && !cleanQuery}
           title="Recently used"
           aria-label="Recently used"
-          onClick={() => scrollToSection("recent")}
+          onClick={() => handleSelectTab("recent")}
           className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
             activeTab === "recent" && !cleanQuery
-              ? "bg-rosegold/25 text-champagne ring-1 ring-rosegold/40"
+              ? "bg-rosegold/25 text-champagne ring-1 ring-rosegold/45"
               : "text-mist hover:text-ivory hover:bg-white/10"
           }`}
         >
@@ -207,10 +218,10 @@ export function EmojiPicker({ onSelect, onClose }: EmojiPickerProps) {
               aria-selected={active}
               title={cat.label}
               aria-label={cat.label}
-              onClick={() => scrollToSection(cat.id)}
-              className={`h-8 w-8 rounded-lg text-base flex items-center justify-center shrink-0 transition-colors ${
+              onClick={() => handleSelectTab(cat.id)}
+              className={`h-8 w-8 rounded-lg text-[1rem] leading-none flex items-center justify-center shrink-0 transition-colors ${
                 active
-                  ? "bg-rosegold/25 ring-1 ring-rosegold/40"
+                  ? "bg-rosegold/25 ring-1 ring-rosegold/45"
                   : "hover:bg-white/10 opacity-80 hover:opacity-100"
               }`}
             >
@@ -220,108 +231,86 @@ export function EmojiPicker({ onSelect, onClose }: EmojiPickerProps) {
         })}
       </div>
 
-      {/* Scrollable Emoji Grid */}
+      {/* 3. Dedicated Category Heading (non-overlapping, always above scrollable grid) */}
+      <div className="shrink-0 px-3 pt-2 pb-1.5 bg-[#150a22] border-b border-white/[0.06]">
+        <p className="text-[0.66rem] uppercase tracking-[0.18em] text-champagne/85 font-medium truncate">
+          {headingLabel}
+        </p>
+      </div>
+
+      {/* 4. Scrollable Emoji Grid (ONLY this area scrolls vertically) */}
       <div
         ref={scrollContainerRef}
-        className="flex-1 overflow-y-auto overscroll-contain p-2.5 space-y-3.5 scroll-smooth"
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain px-2.5 py-2"
       >
         {searchResults ? (
           searchResults.length === 0 ? (
-            <div className="py-10 text-center">
+            <div className="py-8 px-2 text-center">
               <p className="text-xs text-ivory font-medium">No emojis found</p>
               <p className="text-[0.7rem] text-mist mt-1">
                 Try searching &ldquo;heart&rdquo;, &ldquo;coffee&rdquo;, &ldquo;smile&rdquo;, or &ldquo;party&rdquo;.
               </p>
             </div>
           ) : (
-            <div>
-              <p className="text-[0.65rem] uppercase tracking-[0.18em] text-mist px-1 mb-1.5">
-                Search results ({searchResults.length})
+            <div className="grid grid-cols-7 min-[380px]:grid-cols-8 gap-1">
+              {searchResults.map((item) => {
+                const char = applySkinTone(item, skinTone);
+                return (
+                  <button
+                    key={`${item.name}-${char}`}
+                    type="button"
+                    title={item.name}
+                    aria-label={item.name}
+                    onClick={() => handlePick(char)}
+                    className="w-full aspect-square max-h-10 rounded-lg hover:bg-white/12 active:scale-95 text-[1.3rem] leading-none flex items-center justify-center transition-transform select-none"
+                  >
+                    {char}
+                  </button>
+                );
+              })}
+            </div>
+          )
+        ) : activeTab === "recent" ? (
+          recent.length === 0 ? (
+            <div className="py-8 px-3 text-center">
+              <p className="text-xs text-ivory font-medium">No recent emojis yet</p>
+              <p className="text-[0.72rem] text-mist/80 mt-1">
+                Emojis you pick will appear here for quick access.
               </p>
-              <div className="grid grid-cols-8 gap-0.5">
-                {searchResults.map((item) => {
-                  const char = applySkinTone(item, skinTone);
-                  return (
-                    <button
-                      key={`${item.name}-${char}`}
-                      type="button"
-                      title={item.name}
-                      aria-label={item.name}
-                      onClick={() => handlePick(char)}
-                      className="h-9 w-9 rounded-lg hover:bg-white/12 active:scale-95 text-[1.3rem] leading-none flex items-center justify-center transition-transform"
-                    >
-                      {char}
-                    </button>
-                  );
-                })}
-              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-7 min-[380px]:grid-cols-8 gap-1">
+              {recent.map((char) => (
+                <button
+                  key={`recent-${char}`}
+                  type="button"
+                  aria-label={`Insert ${char}`}
+                  onClick={() => handlePick(char)}
+                  className="w-full aspect-square max-h-10 rounded-lg hover:bg-white/12 active:scale-95 text-[1.3rem] leading-none flex items-center justify-center transition-transform select-none"
+                >
+                  {char}
+                </button>
+              ))}
             </div>
           )
         ) : (
-          <>
-            {/* Recently Used Section */}
-            <section
-              ref={(el) => {
-                sectionRefs.current["recent"] = el;
-              }}
-              aria-label="Recently used emojis"
-            >
-              <p className="text-[0.65rem] uppercase tracking-[0.18em] text-champagne/85 px-1 mb-1.5">
-                Recently used
-              </p>
-              {recent.length === 0 ? (
-                <p className="text-[0.72rem] text-mist/75 px-1 py-1.5">
-                  Emojis you pick will appear here for quick access.
-                </p>
-              ) : (
-                <div className="grid grid-cols-8 gap-0.5">
-                  {recent.map((char) => (
-                    <button
-                      key={`recent-${char}`}
-                      type="button"
-                      aria-label={`Insert ${char}`}
-                      onClick={() => handlePick(char)}
-                      className="h-9 w-9 rounded-lg hover:bg-white/12 active:scale-95 text-[1.3rem] leading-none flex items-center justify-center transition-transform"
-                    >
-                      {char}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </section>
-
-            {/* All 9 Unicode Categories */}
-            {EMOJI_CATEGORIES.map((cat) => (
-              <section
-                key={cat.id}
-                ref={(el) => {
-                  sectionRefs.current[cat.id] = el;
-                }}
-                aria-label={cat.label}
-              >
-                <p className="text-[0.65rem] uppercase tracking-[0.18em] text-mist px-1 mb-1.5 sticky top-0 bg-[#150a22]/95 py-0.5 z-10">
-                  {cat.label}
-                </p>
-                <div className="grid grid-cols-8 gap-0.5">
-                  {cat.emojis.map((item) => {
-                    const char = applySkinTone(item, skinTone);
-                    return (
-                      <button
-                        key={`${cat.id}-${item.name}-${item.char}`}
-                        type="button"
-                        title={item.name}
-                        aria-label={item.name}
-                        onClick={() => handlePick(char)}
-                        className="h-9 w-9 rounded-lg hover:bg-white/12 active:scale-95 text-[1.3rem] leading-none flex items-center justify-center transition-transform"
-                      >
-                        {char}
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-            ))}
-          </>
+          <div className="grid grid-cols-7 min-[380px]:grid-cols-8 gap-1">
+            {activeCategory.emojis.map((item) => {
+              const char = applySkinTone(item, skinTone);
+              return (
+                <button
+                  key={`${activeCategory.id}-${item.name}-${item.char}`}
+                  type="button"
+                  title={item.name}
+                  aria-label={item.name}
+                  onClick={() => handlePick(char)}
+                  className="w-full aspect-square max-h-10 rounded-lg hover:bg-white/12 active:scale-95 text-[1.3rem] leading-none flex items-center justify-center transition-transform select-none"
+                >
+                  {char}
+                </button>
+              );
+            })}
+          </div>
         )}
       </div>
     </div>

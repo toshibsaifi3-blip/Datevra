@@ -370,12 +370,17 @@ describe("DATEVRA MASTER PRODUCTION REPAIRS (ALL 10 TASKS)", () => {
     assert.doesNotMatch(loginTsx, /oauthBusy === "apple"|handleOAuth\("apple"\)|Sign in with Apple|Continue with Apple|/i);
     assert.doesNotMatch(loginTsx, /sendPhoneOtp|verifyPhoneOtp|Phone OTP|setMode\(/);
 
-    // Preserved Dates & Invitations UI refinements
+    // Preserved Dates & Invitations UI refinements (Invite by Member Code section removed; HeartDivider above search card)
     const bookingsTsx = read("src/pages/user/Bookings.tsx");
     const memberInvTsx = read("src/components/MemberDateInvitationsSection.tsx");
     assert.match(bookingsTsx, /Find &amp; Invite Members|Find & Invite Members/);
-    assert.match(memberInvTsx, /Invite by Member Code/);
-    assert.match(memberInvTsx, /Search by name or member code\.\.\./);
+    assert.doesNotMatch(memberInvTsx, /Invite by Member Code/);
+    assert.ok(
+      memberInvTsx.indexOf("<HeartDivider") > -1 &&
+        memberInvTsx.indexOf("<HeartDivider") < memberInvTsx.indexOf('role="search"'),
+      "HeartDivider must appear above the member search card",
+    );
+    assert.match(memberInvTsx, /placeholder="Search members by name\.\.\."/);
   });
 
   it("TASK 6: Membership pass code input is wide enough on desktop for full 18-character MEM-XXXX-XXXX-XXXX code", () => {

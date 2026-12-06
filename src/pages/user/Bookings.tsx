@@ -338,14 +338,14 @@ export default function Bookings() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-0 sm:px-4 py-4 sm:py-8">
+    <div className="max-w-4xl mx-auto px-0 sm:px-4 pt-2 pb-6 sm:py-8 scroll-mt-24">
       <Reveal>
         <p className="text-[0.72rem] uppercase tracking-[0.28em] text-rosegold">DATES &amp; INVITATIONS</p>
-        <h1 className="font-display text-3xl sm:text-4xl text-ivory mt-2 leading-tight">
+        <h1 className="font-display text-3xl sm:text-4xl text-ivory mt-2 leading-snug">
           Find &amp; Invite Members
         </h1>
-        <p className="text-sm text-mist mt-2.5 mb-7 leading-relaxed max-w-xl">
-          Search for a Datevra member or use their member code to send a personal date invitation.
+        <p className="text-sm text-mist mt-2.5 mb-2 leading-relaxed max-w-xl">
+          Search for a Datevra member to send a personal date invitation.
         </p>
       </Reveal>
 

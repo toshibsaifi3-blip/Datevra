@@ -100,6 +100,11 @@ test("TASK 1: Find & Invite Members page has glowing search bar, Search button, 
   assert.match(src, />\s*Reject\s*</, "Expected Reject button label");
   assert.match(src, /Accepted/, "Expected Accepted status badge");
   assert.match(src, /Rejected/, "Expected Rejected status badge");
+  assert.doesNotMatch(src, /Invite by Member Code/, "Invite by Member Code section must be completely removed");
+  assert.ok(
+    src.indexOf("<HeartDivider") > -1 && src.indexOf("<HeartDivider") < src.indexOf('role="search"'),
+    "HeartDivider must sit directly above the member search card",
+  );
 });
 
 test("TASK 2: Membership-restricted Likes protects liker identities for non-members and reveals them for paid members", () => {
@@ -384,6 +389,14 @@ test("TASK 5: Complete Unicode Emoji Picker with 9 categories, search, skin tone
       `Expected category "${cat.label}" in rendered EmojiPicker`,
     );
   }
+
+  const pickerSrc = read("src/components/EmojiPicker.tsx");
+  assert.match(pickerSrc, /flex-1 min-h-0 overflow-y-auto overflow-x-hidden/, "Scrollable emoji grid must use flex-1 min-h-0 with no horizontal overflow");
+  assert.doesNotMatch(pickerSrc, /sticky top-0/, "Category heading must sit in its own dedicated non-overlapping row above the scrollport");
+
+  const chatSrcForEmoji = read("src/pages/user/Chat.tsx");
+  assert.match(chatSrcForEmoji, /bottom-full left-2 right-2/, "EmojiPicker must be anchored directly above the composer without horizontal clipping");
+  assert.match(chatSrcForEmoji, /insertEmoji\(emoji\);\s*setShowEmoji\(false\);/, "Selecting an emoji must insert it and close the picker");
 });
 
 test("TASK 6: Chat does not unmount or reload on send/receive and preserves realtime + optimistic UX", () => {

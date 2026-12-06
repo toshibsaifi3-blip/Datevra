@@ -119,6 +119,8 @@ export default function Chat() {
   const sendingRef = useRef(false);
   const typingTimer = useRef<number | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const messagePaneRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
   const forceScrollRef = useRef(true);
@@ -127,6 +129,7 @@ export default function Chat() {
   const loadedPreviewIdsRef = useRef<Set<string>>(new Set());
   const activeIdRef = useRef<string | null>(activeId);
   activeIdRef.current = activeId;
+  const [emojiMaxHeight, setEmojiMaxHeight] = useState<number | undefined>(undefined);
 
   const me = user;
   const meId = me?.id;
@@ -379,6 +382,30 @@ export default function Chat() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [menuOpen, showEmoji]);
+
+  // Calculate responsive emoji picker max height from available viewport and pane space
+  useEffect(() => {
+    if (!showEmoji) return;
+    const recalc = () => {
+      const vv = window.visualViewport;
+      const vh = vv?.height ?? window.innerHeight;
+      const vw = vv?.width ?? window.innerWidth;
+      const isDesktop = vw >= 640;
+      const paneHeight = messagePaneRef.current?.clientHeight ?? 0;
+      const composerHeight = composerRef.current?.offsetHeight ?? 66;
+      const availableInPane =
+        paneHeight > 0 ? Math.max(196, paneHeight - composerHeight - 16) : vh * 0.45;
+      const viewportCap = isDesktop ? Math.min(380, Math.round(vh * 0.48)) : Math.min(320, Math.round(vh * 0.44));
+      setEmojiMaxHeight(Math.max(196, Math.floor(Math.min(availableInPane, viewportCap))));
+    };
+    recalc();
+    window.addEventListener("resize", recalc);
+    window.visualViewport?.addEventListener("resize", recalc);
+    return () => {
+      window.removeEventListener("resize", recalc);
+      window.visualViewport?.removeEventListener("resize", recalc);
+    };
+  }, [showEmoji]);
 
   // Smart scroll: auto-scroll on thread open, own send, or when already near bottom.
   // Never yanks the user back down if they scrolled up reading history.
@@ -742,7 +769,8 @@ export default function Chat() {
 
             {/* ── Message pane ──────────────────────────────────── */}
             <div
-              className={`${active ? "flex" : "hidden md:flex"} flex-col flex-1 glass rounded-3xl overflow-hidden min-w-0`}
+              ref={messagePaneRef}
+              className={`${active ? "flex" : "hidden md:flex"} flex-col flex-1 glass rounded-3xl overflow-hidden min-w-0 relative`}
             >
               {!active || !partner ? (
                 <div className="flex-1 flex items-center justify-center p-8">
@@ -953,7 +981,7 @@ export default function Chat() {
                   <div
                     ref={messagesContainerRef}
                     onScroll={handleMessagesScroll}
-                    className="flex-1 overflow-y-auto px-4 py-5"
+                    className="flex-1 min-h-0 overflow-y-auto px-4 py-5"
                     aria-live="polite"
                   >
                     {timeline.length === 0 && msgs.length === 0 ? (
@@ -1053,9 +1081,43 @@ export default function Chat() {
                   </div>
 
                   {/* Composer */}
-                  <div className="border-t border-white/10 bg-white/[0.02] px-2.5 sm:px-4 pt-2.5 pb-2.5 lg:pb-3 shrink-0">
+                  <div
+                    ref={composerRef}
+                    className="relative border-t border-white/10 bg-white/[0.02] px-2.5 sm:px-4 pt-2.5 pb-2.5 lg:pb-3 shrink-0"
+                  >
+                    {/* Emoji Picker anchored directly above the composer (never overlaps composer or clips horizontally) */}
+                    <AnimatePresence>
+                      {showEmoji && (
+                        <>
+                          <button
+                            type="button"
+                            aria-hidden
+                            tabIndex={-1}
+                            className="fixed inset-0 z-20 cursor-default"
+                            onClick={() => setShowEmoji(false)}
+                          />
+                          <motion.div
+                            initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            exit={{ opacity: 0, y: 8, scale: 0.98 }}
+                            transition={{ duration: 0.15 }}
+                            className="absolute bottom-full left-2 right-2 sm:left-3 sm:right-auto sm:w-[376px] mb-2 z-30"
+                          >
+                            <EmojiPicker
+                              maxHeightPx={emojiMaxHeight}
+                              onSelect={(emoji) => {
+                                insertEmoji(emoji);
+                                setShowEmoji(false);
+                              }}
+                              onClose={() => setShowEmoji(false)}
+                            />
+                          </motion.div>
+                        </>
+                      )}
+                    </AnimatePresence>
+
                     {failedText && (
-                      <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-rosegold/40 bg-rosegold/10 px-3 py-2 text-xs text-ivory">
+                      <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-rosegold/40 bg-rosegold/10 px-3 py-2 text-xs text-ivory relative z-30">
                         <span className="truncate">Message didn&apos;t send. Your text was kept.</span>
                         <div className="flex items-center gap-2 shrink-0">
                           <button
@@ -1078,18 +1140,18 @@ export default function Chat() {
                       </div>
                     )}
                     <form
-                      className="flex items-center gap-1.5 sm:gap-2 min-w-0"
+                      className="relative z-30 flex items-center gap-1.5 sm:gap-2 min-w-0"
                       onSubmit={(e) => {
                         e.preventDefault();
                         void doSend();
                       }}
                     >
-                      <div className="relative shrink-0">
+                      <div className="shrink-0">
                         <button
                           type="button"
                           onClick={() => setShowEmoji((s) => !s)}
                           className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full transition-colors ${
-                            showEmoji ? "text-rosegold bg-rosegold/10" : "text-mist hover:text-ivory"
+                            showEmoji ? "text-rosegold bg-rosegold/15" : "text-mist hover:text-ivory"
                           }`}
                           aria-label="Add emoji"
                           aria-expanded={showEmoji}
@@ -1101,31 +1163,6 @@ export default function Chat() {
                             <circle cx="15" cy="9.5" r="0.6" fill="currentColor" />
                           </svg>
                         </button>
-                        <AnimatePresence>
-                          {showEmoji && (
-                            <>
-                              <button
-                                type="button"
-                                aria-hidden
-                                tabIndex={-1}
-                                className="fixed inset-0 z-10 cursor-default"
-                                onClick={() => setShowEmoji(false)}
-                              />
-                              <motion.div
-                                initial={{ opacity: 0, y: 8, scale: 0.96 }}
-                                animate={{ opacity: 1, y: 0, scale: 1 }}
-                                exit={{ opacity: 0, y: 8, scale: 0.96 }}
-                                transition={{ duration: 0.15 }}
-                                className="absolute bottom-14 left-0 z-30"
-                              >
-                                <EmojiPicker
-                                  onSelect={(emoji) => insertEmoji(emoji)}
-                                  onClose={() => setShowEmoji(false)}
-                                />
-                              </motion.div>
-                            </>
-                          )}
-                        </AnimatePresence>
                       </div>
                       <button
                         type="button"
