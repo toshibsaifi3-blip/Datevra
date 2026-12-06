@@ -862,4 +862,163 @@ $$;
 REVOKE ALL ON FUNCTION public.get_daily_usage() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_daily_usage() TO authenticated;
 
+-- ============================================================================
+-- SECTION 8: SERVER-SIDE BOOKING CONFIRMATION VALIDATION (PARTNER + DETAILS)
+-- Ensures admin_create_booking requires a valid partner_id, distinct members,
+-- non-empty venue, valid schedule, and non-negative amount server-side.
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION public.admin_create_booking(
+  p_user_id        uuid,
+  p_partner_id     uuid,
+  p_experience_id  text,
+  p_cafe_id        text DEFAULT NULL::text,
+  p_date           text DEFAULT NULL::text,
+  p_time           text DEFAULT NULL::text,
+  p_venue          text DEFAULT ''::text,
+  p_status         text DEFAULT 'confirmed'::text,
+  p_amount         integer DEFAULT 0,
+  p_payment_status text DEFAULT 'pending'::text
+)
+RETURNS public.date_bookings
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  v_admin_id            uuid := auth.uid();
+  v_a                   uuid;
+  v_b                   uuid;
+  v_exp_id              text := NULLIF(btrim(COALESCE(p_experience_id, '')), '');
+  v_cafe_id             text := NULLIF(btrim(COALESCE(p_cafe_id, '')), '');
+  v_date                text := btrim(COALESCE(p_date, ''));
+  v_time                text := btrim(COALESCE(p_time, ''));
+  v_venue               text := NULLIF(btrim(COALESCE(p_venue, '')), '');
+  v_status              text := lower(btrim(COALESCE(p_status, 'confirmed')));
+  v_payment_status      text := lower(btrim(COALESCE(p_payment_status, 'pending')));
+  v_amount              integer := COALESCE(p_amount, 0);
+  v_existing_booking_id uuid;
+  v_booking             public.date_bookings%ROWTYPE;
+BEGIN
+  IF v_admin_id IS NULL THEN
+    RAISE EXCEPTION 'NOT_AUTHENTICATED: Sign in required.';
+  END IF;
+
+  IF NOT public.is_admin() THEN
+    RAISE EXCEPTION 'PERMISSION_DENIED: Administrator privileges required.';
+  END IF;
+
+  IF p_user_id IS NULL THEN
+    RAISE EXCEPTION 'INVALID_USER: Primary member is required.';
+  END IF;
+
+  IF p_partner_id IS NULL THEN
+    RAISE EXCEPTION 'PARTNER_REQUIRED: A valid partnerId is required to confirm a booking.';
+  END IF;
+
+  IF p_user_id = p_partner_id THEN
+    RAISE EXCEPTION 'INVALID_PAIR: Booking participants must be two distinct members.';
+  END IF;
+
+  IF v_exp_id IS NULL THEN
+    RAISE EXCEPTION 'EXPERIENCE_REQUIRED: A valid curated experience is required.';
+  END IF;
+
+  PERFORM public.validate_date_offer_schedule(v_date, v_time);
+
+  IF v_amount < 0 THEN
+    RAISE EXCEPTION 'INVALID_AMOUNT: Booking amount must be zero or greater.';
+  END IF;
+
+  IF v_status = 'upcoming' THEN
+    v_status := 'confirmed';
+  END IF;
+
+  IF v_status NOT IN ('pending', 'confirmed', 'upcoming') THEN
+    RAISE EXCEPTION 'INVALID_STATUS: New bookings must start in pending, confirmed, or upcoming status.';
+  END IF;
+
+  IF v_payment_status = 'paid' THEN
+    v_payment_status := 'verified';
+  END IF;
+
+  IF v_payment_status NOT IN ('pending', 'verified', 'failed', 'refunded') THEN
+    RAISE EXCEPTION 'INVALID_PAYMENT_STATUS: Unsupported payment status "%".', p_payment_status;
+  END IF;
+
+  v_a := LEAST(p_user_id, p_partner_id);
+  v_b := GREATEST(p_user_id, p_partner_id);
+
+  PERFORM public.lock_matchmaking_pair(v_a, v_b);
+
+  IF NOT EXISTS (SELECT 1 FROM public.profiles WHERE id = v_a)
+     OR NOT EXISTS (SELECT 1 FROM public.profiles WHERE id = v_b) THEN
+    RAISE EXCEPTION 'PROFILE_NOT_FOUND: Both booking participants must exist.';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.blocks bl
+    WHERE (bl.blocker_id = v_a AND bl.blocked_id = v_b)
+       OR (bl.blocker_id = v_b AND bl.blocked_id = v_a)
+  ) THEN
+    RAISE EXCEPTION 'PAIR_BLOCKED: Cannot create a booking between blocked members.';
+  END IF;
+
+  SELECT b.id INTO v_existing_booking_id
+  FROM public.date_bookings b
+  WHERE b.status IN ('pending', 'confirmed', 'upcoming')
+    AND (
+      (b.user_id = v_a AND b.partner_id = v_b)
+      OR (b.user_id = v_b AND b.partner_id = v_a)
+    )
+  ORDER BY b.created_at DESC
+  LIMIT 1
+  FOR UPDATE;
+
+  IF v_existing_booking_id IS NOT NULL THEN
+    RAISE EXCEPTION 'ACTIVE_BOOKING_EXISTS: An active booking (%) already exists for this pair.', v_existing_booking_id;
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM public.experiences WHERE id = v_exp_id) THEN
+    RAISE EXCEPTION 'EXPERIENCE_NOT_FOUND: Selected experience does not exist.';
+  END IF;
+
+  IF v_cafe_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.cafes WHERE id = v_cafe_id) THEN
+    RAISE EXCEPTION 'CAFE_NOT_FOUND: Selected café does not exist.';
+  END IF;
+
+  IF v_venue IS NULL AND v_cafe_id IS NOT NULL THEN
+    SELECT name || ', ' || city INTO v_venue
+    FROM public.cafes
+    WHERE id = v_cafe_id;
+  END IF;
+
+  IF v_venue IS NULL THEN
+    RAISE EXCEPTION 'VENUE_REQUIRED: A booking venue is required.';
+  END IF;
+
+  INSERT INTO public.date_bookings (
+    user_id, partner_id, experience_id, cafe_id,
+    date, time, venue, status, amount, payment_status
+  ) VALUES (
+    p_user_id, p_partner_id, v_exp_id, v_cafe_id,
+    v_date, v_time, v_venue, v_status, v_amount, v_payment_status
+  )
+  RETURNING * INTO v_booking;
+
+  INSERT INTO public.activity_logs (actor_id, actor_role, action, detail)
+  VALUES (
+    v_admin_id,
+    'admin',
+    'booking.create',
+    'Booking ' || v_booking.id::text || ' at ' || v_booking.venue || ' on ' || v_booking.date
+  );
+
+  RETURN v_booking;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.admin_create_booking(uuid, uuid, text, text, text, text, text, text, integer, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_create_booking(uuid, uuid, text, text, text, text, text, text, integer, text) TO authenticated;
+
 COMMIT;

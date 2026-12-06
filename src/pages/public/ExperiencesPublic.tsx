@@ -211,6 +211,15 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
     const expObj = activeCafeConfig.experiences.find((item) => item.id === selectedExperience);
     const expTitle = expObj?.title || "Curated Date Experience";
     const venueLabel = `${activeCafeConfig.displayName}, ${selectedCafe.city || "Delhi"}`;
+    const structuredNote = [
+      `[Venue: ${activeCafeConfig.displayName}]`,
+      `[Experience: ${expTitle}]`,
+      `[Guests: ${guestCount}]`,
+      `[Budget: ₹${activeCafeConfig.minBudget.toLocaleString("en-IN")} – ₹${activeCafeConfig.maxBudget.toLocaleString("en-IN")}]`,
+      note.trim() ? `Note: ${note.trim()}` : null,
+    ]
+      .filter(Boolean)
+      .join("\n");
 
     setBusy(true);
     try {
@@ -223,7 +232,7 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
         guestCount,
         contactName: cleanName,
         contactEmail: cleanEmail,
-        note: note.trim(),
+        note: structuredNote,
       });
 
       const checkoutPayload: ReservationCheckoutPayload = {

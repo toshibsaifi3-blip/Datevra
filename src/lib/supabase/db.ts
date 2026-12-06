@@ -1034,14 +1034,30 @@ async function createBooking(
   input: Omit<DateBooking, "id" | "createdAt">,
   _actorId: string,
 ): Promise<DateBooking> {
+  const partnerId = input.partnerId?.trim();
+  if (!partnerId) {
+    throw new Error("PARTNER_REQUIRED: A valid partnerId is required to confirm a booking.");
+  }
+  if (partnerId === input.userId) {
+    throw new Error("INVALID_PAIR: Booking participants must be two distinct members.");
+  }
+  if (!input.venue || !input.venue.trim()) {
+    throw new Error("VENUE_REQUIRED: A booking venue is required.");
+  }
+  if (!input.date?.trim() || !input.time?.trim()) {
+    throw new Error("INVALID_SCHEDULE: Booking date and time are required.");
+  }
+  if (typeof input.amount !== "number" || !Number.isFinite(input.amount) || input.amount < 0) {
+    throw new Error("INVALID_AMOUNT: Booking amount must be zero or greater.");
+  }
   const res = await sb().rpc("admin_create_booking", {
     p_user_id: input.userId,
-    p_partner_id: input.partnerId ?? null,
+    p_partner_id: partnerId,
     p_experience_id: input.experienceId,
     p_cafe_id: input.cafeId ?? null,
-    p_date: input.date,
-    p_time: input.time,
-    p_venue: input.venue,
+    p_date: input.date.trim(),
+    p_time: input.time.trim(),
+    p_venue: input.venue.trim(),
     p_status: input.status === "upcoming" ? "confirmed" : input.status,
     p_amount: input.amount,
     p_payment_status: input.paymentStatus === "not_required" ? "verified" : input.paymentStatus,

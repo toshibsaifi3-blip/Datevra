@@ -1567,11 +1567,17 @@ export function createBooking(input: Omit<DateBooking, "id" | "createdAt">, acto
   if (!input.userId) {
     throw new Error("INVALID_USER: Primary member is required.");
   }
-  if (input.partnerId && input.partnerId === input.userId) {
+  if (!input.partnerId || !input.partnerId.trim()) {
+    throw new Error("PARTNER_REQUIRED: A valid partnerId is required to confirm a booking.");
+  }
+  if (input.partnerId === input.userId) {
     throw new Error("INVALID_PAIR: Booking participants must be two distinct members.");
   }
   if (!input.experienceId || !input.experienceId.trim()) {
     throw new Error("EXPERIENCE_REQUIRED: A valid curated experience is required.");
+  }
+  if (!input.venue || !input.venue.trim()) {
+    throw new Error("VENUE_REQUIRED: A booking venue is required.");
   }
   validateScheduleInMockDb(input.date, input.time);
   if (typeof input.amount !== "number" || !Number.isFinite(input.amount) || input.amount < 0) {
@@ -1580,19 +1586,17 @@ export function createBooking(input: Omit<DateBooking, "id" | "createdAt">, acto
   if (!db.users.some((u) => u.id === input.userId)) {
     throw new Error("PROFILE_NOT_FOUND: Selected member does not exist.");
   }
-  if (input.partnerId) {
-    if (!db.users.some((u) => u.id === input.partnerId)) {
-      throw new Error("PROFILE_NOT_FOUND: Both booking participants must exist.");
-    }
-    if (isPairBlockedInDb(db, input.userId, input.partnerId)) {
-      throw new Error("PAIR_BLOCKED: Cannot create a booking between blocked members.");
-    }
-    const existingActive = findActiveBookingForPairInDb(db, input.userId, input.partnerId);
-    if (existingActive) {
-      throw new Error(
-        `ACTIVE_BOOKING_EXISTS: An active booking (${existingActive.id}) already exists for this pair.`,
-      );
-    }
+  if (!db.users.some((u) => u.id === input.partnerId)) {
+    throw new Error("PROFILE_NOT_FOUND: Both booking participants must exist.");
+  }
+  if (isPairBlockedInDb(db, input.userId, input.partnerId)) {
+    throw new Error("PAIR_BLOCKED: Cannot create a booking between blocked members.");
+  }
+  const existingActive = findActiveBookingForPairInDb(db, input.userId, input.partnerId);
+  if (existingActive) {
+    throw new Error(
+      `ACTIVE_BOOKING_EXISTS: An active booking (${existingActive.id}) already exists for this pair.`,
+    );
   }
   if (!SEED_EXPERIENCES.some((e) => e.id === input.experienceId.trim())) {
     throw new Error("EXPERIENCE_NOT_FOUND: Selected experience does not exist.");
@@ -1600,8 +1604,7 @@ export function createBooking(input: Omit<DateBooking, "id" | "createdAt">, acto
   if (input.cafeId && !db.cafes.some((c) => c.id === input.cafeId)) {
     throw new Error("CAFE_NOT_FOUND: Selected café does not exist.");
   }
-  const cafe = input.cafeId ? db.cafes.find((c) => c.id === input.cafeId) : undefined;
-  const venue = input.venue.trim() || (cafe ? `${cafe.name}, ${cafe.city}` : "Curated Venue");
+  const venue = input.venue.trim();
   const normalizedStatus: DateBooking["status"] =
     input.status === "upcoming" || (input.status as string) === "confirmed" || (input.status as string) === "pending"
       ? "upcoming"
