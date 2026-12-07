@@ -153,6 +153,7 @@ export default function App() {
                   <Route path="reservation-payment" element={<ReservationPayment />} />
                   <Route path="passes" element={<MyPasses />} />
                   <Route path="chat" element={<Chat />} />
+                  <Route path="chat/blocked" element={<Blocked />} />
                   <Route path="notifications" element={<Notifications />} />
                   <Route path="profile" element={<Profile />} />
                   <Route path="settings" element={<Settings />} />

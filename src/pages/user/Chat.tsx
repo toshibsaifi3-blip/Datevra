@@ -17,6 +17,11 @@ import {
 import { EmojiPicker } from "../../components/EmojiPicker";
 import { MembershipTierBadge } from "../../components/MembershipTierBadge";
 import { resolveMembershipTier } from "../../lib/membershipTier";
+import {
+  APP_HEADER_HEIGHT_PX,
+  BOTTOM_NAV_HEIGHT_PX,
+  useMobileViewportState,
+} from "../../lib/mobileViewport";
 import { timeAgo } from "./shared";
 import type { Conversation, Message, UserProfile } from "../../lib/types";
 
@@ -108,6 +113,7 @@ export default function Chat() {
   const [msgSearch, setMsgSearch] = useState("");
   const [showMsgSearch, setShowMsgSearch] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [chatHeaderMenuOpen, setChatHeaderMenuOpen] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [showReport, setShowReport] = useState(false);
   const [showEmoji, setShowEmoji] = useState(false);
@@ -120,16 +126,22 @@ export default function Chat() {
   const typingTimer = useRef<number | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const messagePaneRef = useRef<HTMLDivElement>(null);
+  const chatHeaderRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
+  const lastMsgClientHeightRef = useRef(0);
+  const lastScrollTopRef = useRef(0);
+  const programmaticScrollUntilRef = useRef(0);
   const forceScrollRef = useRef(true);
+  const instantScrollRef = useRef(true);
   const inputRef = useRef<HTMLInputElement>(null);
   const profileMapRef = useRef<Map<string, UserProfile>>(new Map());
   const loadedPreviewIdsRef = useRef<Set<string>>(new Set());
   const activeIdRef = useRef<string | null>(activeId);
   activeIdRef.current = activeId;
   const [emojiMaxHeight, setEmojiMaxHeight] = useState<number | undefined>(undefined);
+  const mobileVp = useMobileViewportState(true);
 
   const me = user;
   const meId = me?.id;
@@ -247,10 +259,45 @@ export default function Chat() {
     };
   }, [db, meId, refreshConvs]);
 
+  useEffect(() => {
+    if (!chatHeaderMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setChatHeaderMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [chatHeaderMenuOpen]);
+
   const active = useMemo(
     () => convs.find((c) => c.id === activeId) ?? null,
     [convs, activeId],
   );
+  const isMobileActiveThread = Boolean(active && mobileVp.isMobile);
+
+  // Prevent document/body scroll bounce and accidental outer scrolling while an active
+  // mobile conversation occupies the visual viewport; cleanly restored on exit/unmount.
+  useEffect(() => {
+    if (!isMobileActiveThread) return;
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyOverflow = body.style.overflow;
+    const prevHtmlOverscroll = html.style.overscrollBehaviorY;
+    const prevBodyOverscroll = body.style.overscrollBehaviorY;
+
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior });
+    html.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    html.style.overscrollBehaviorY = "none";
+    body.style.overscrollBehaviorY = "none";
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyOverflow;
+      html.style.overscrollBehaviorY = prevHtmlOverscroll;
+      body.style.overscrollBehaviorY = prevBodyOverscroll;
+    };
+  }, [isMobileActiveThread]);
 
   const partnerId =
     active && meId ? active.participantIds.find((p) => p !== meId) : undefined;
@@ -289,6 +336,7 @@ export default function Chat() {
   useEffect(() => {
     setFailedText(null);
     forceScrollRef.current = true;
+    instantScrollRef.current = true;
     isNearBottomRef.current = true;
     if (!meId || !activeId) {
       setMsgs([]);
@@ -298,6 +346,9 @@ export default function Chat() {
     db.messagesFor(activeId)
       .then((ms) => {
         if (cancelled) return;
+        forceScrollRef.current = true;
+        instantScrollRef.current = true;
+        isNearBottomRef.current = true;
         setMsgs(ms);
         const last = ms[ms.length - 1];
         if (last) {
@@ -383,48 +434,125 @@ export default function Chat() {
     return () => window.removeEventListener("keydown", onKey);
   }, [menuOpen, showEmoji]);
 
-  // Calculate responsive emoji picker max height from available viewport and pane space
+  // Calculate responsive emoji picker max height from available message-pane space
+  // strictly between the chat header and the composer so it never overlaps either.
   useEffect(() => {
     if (!showEmoji) return;
     const recalc = () => {
-      const vv = window.visualViewport;
-      const vh = vv?.height ?? window.innerHeight;
-      const vw = vv?.width ?? window.innerWidth;
+      const vh = mobileVp.viewportHeight || window.innerHeight;
+      const vw = mobileVp.viewportWidth || window.innerWidth;
       const isDesktop = vw >= 640;
       const paneHeight = messagePaneRef.current?.clientHeight ?? 0;
+      const headerHeight = chatHeaderRef.current?.offsetHeight ?? 64;
       const composerHeight = composerRef.current?.offsetHeight ?? 66;
       const availableInPane =
-        paneHeight > 0 ? Math.max(196, paneHeight - composerHeight - 16) : vh * 0.45;
-      const viewportCap = isDesktop ? Math.min(380, Math.round(vh * 0.48)) : Math.min(320, Math.round(vh * 0.44));
-      setEmojiMaxHeight(Math.max(196, Math.floor(Math.min(availableInPane, viewportCap))));
+        paneHeight > 0
+          ? Math.max(168, paneHeight - headerHeight - composerHeight - 16)
+          : Math.round(vh * 0.42);
+      const viewportCap = isDesktop
+        ? Math.min(380, Math.round(vh * 0.48))
+        : Math.min(320, Math.round(vh * 0.46));
+      setEmojiMaxHeight(Math.max(168, Math.floor(Math.min(availableInPane, viewportCap))));
     };
     recalc();
-    window.addEventListener("resize", recalc);
-    window.visualViewport?.addEventListener("resize", recalc);
+    const raf = window.requestAnimationFrame(recalc);
     return () => {
-      window.removeEventListener("resize", recalc);
-      window.visualViewport?.removeEventListener("resize", recalc);
+      window.cancelAnimationFrame(raf);
     };
-  }, [showEmoji]);
+  }, [showEmoji, mobileVp.viewportHeight, mobileVp.viewportWidth, mobileVp.keyboardOpen, showMsgSearch]);
 
-  // Smart scroll: auto-scroll on thread open, own send, or when already near bottom.
-  // Never yanks the user back down if they scrolled up reading history.
+  // Scroll ONLY the message list container — never call scrollIntoView() which scrolls
+  // ancestor document/window containers and causes mobile viewport jumps.
+  const scrollMessagesToBottom = useCallback(
+    (instant = false) => {
+      const el = messagesContainerRef.current;
+      if (!el) return;
+      const dist = el.scrollHeight - el.clientHeight - el.scrollTop;
+      if (instant || reducedMotion || dist > 480) {
+        programmaticScrollUntilRef.current = 0;
+        el.scrollTop = el.scrollHeight;
+        lastScrollTopRef.current = el.scrollTop;
+        window.requestAnimationFrame(() => {
+          const cur = messagesContainerRef.current;
+          if (cur && isNearBottomRef.current) {
+            cur.scrollTop = cur.scrollHeight;
+            lastScrollTopRef.current = cur.scrollTop;
+          }
+        });
+        return;
+      }
+      programmaticScrollUntilRef.current = Date.now() + 450;
+      window.requestAnimationFrame(() => {
+        const cur = messagesContainerRef.current;
+        if (!cur) return;
+        cur.scrollTo({
+          top: cur.scrollHeight,
+          behavior: "smooth",
+        });
+      });
+    },
+    [reducedMotion],
+  );
+
+  // Smart scroll: track user scroll position without letting viewport resizes
+  // (keyboard open/close) or downward smooth scrolls falsely mark the user as scrolled up.
   const handleMessagesScroll = () => {
     const el = messagesContainerRef.current;
     if (!el) return;
-    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const prevTop = lastScrollTopRef.current;
+    const curTop = el.scrollTop;
+    lastScrollTopRef.current = curTop;
+
+    if (
+      lastMsgClientHeightRef.current > 0 &&
+      el.clientHeight !== lastMsgClientHeightRef.current
+    ) {
+      return;
+    }
+
+    // If the user actively scrolled UP, immediately clear any smooth-scroll guard.
+    if (curTop < prevTop - 2) {
+      programmaticScrollUntilRef.current = 0;
+    } else if (Date.now() < programmaticScrollUntilRef.current) {
+      return;
+    }
+
+    const distFromBottom = el.scrollHeight - curTop - el.clientHeight;
     isNearBottomRef.current = distFromBottom < 120;
   };
 
+  // Keep latest messages pinned when the message list resizes (keyboard open/close,
+  // search bar toggle), while preserving exact scroll position if the user scrolled up.
+  const hasActiveThreadPane = Boolean(active && partner);
   useEffect(() => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    lastMsgClientHeightRef.current = el.clientHeight;
+    lastScrollTopRef.current = el.scrollTop;
+
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      const nextHeight = el.clientHeight;
+      if (nextHeight === lastMsgClientHeightRef.current) return;
+      lastMsgClientHeightRef.current = nextHeight;
+      if (isNearBottomRef.current) {
+        el.scrollTop = el.scrollHeight;
+        lastScrollTopRef.current = el.scrollTop;
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [activeId, hasActiveThreadPane]);
+
+  useEffect(() => {
+    if (msgs.length === 0) return;
     if (forceScrollRef.current || isNearBottomRef.current) {
+      const instant = instantScrollRef.current;
       forceScrollRef.current = false;
-      bottomRef.current?.scrollIntoView({
-        behavior: reducedMotion ? "auto" : "smooth",
-        block: "end",
-      });
+      instantScrollRef.current = false;
+      scrollMessagesToBottom(instant);
     }
-  }, [msgs.length, activeId, reducedMotion]);
+  }, [msgs.length, activeId, scrollMessagesToBottom]);
 
   // Debounced "I'm typing" state sent to the partner.
   const handleInput = (v: string) => {
@@ -445,7 +573,7 @@ export default function Chat() {
     handleInput(next);
     requestAnimationFrame(() => {
       if (inputRef.current) {
-        inputRef.current.focus();
+        inputRef.current.focus({ preventScroll: true });
         inputRef.current.setSelectionRange(start + emoji.length, start + emoji.length);
       }
     });
@@ -471,12 +599,13 @@ export default function Chat() {
     setSending(true);
     setFailedText(null);
     forceScrollRef.current = true;
+    isNearBottomRef.current = true;
     if (preset === undefined || preset === input.trim()) {
       setInput("");
     }
     setMsgs((prev) => [...prev, optimisticMsg]);
     updateLocalConversationMeta(convId, optimisticMsg, true);
-    requestAnimationFrame(() => inputRef.current?.focus());
+    requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
 
     try {
       const m = await db.sendMessage(convId, me.id, text);
@@ -514,6 +643,8 @@ export default function Chat() {
   const selectConv = (id: string) => {
     setParams({ c: id });
     setMenuOpen(false);
+    setChatHeaderMenuOpen(false);
+    setShowEmoji(false);
     setShowMsgSearch(false);
     setMsgSearch("");
     setFailedText(null);
@@ -522,6 +653,8 @@ export default function Chat() {
   const closeConv = () => {
     setParams({});
     setMenuOpen(false);
+    setChatHeaderMenuOpen(false);
+    setShowEmoji(false);
     setShowMsgSearch(false);
     setMsgSearch("");
     setFailedText(null);
@@ -585,7 +718,7 @@ export default function Chat() {
       setConfirmBlock(false);
       setParams({});
       setConvs((prev) => prev.filter((c) => !c.participantIds.includes(blockedPartnerId)));
-      toast(`${blockedName} has been blocked. Manage blocked users anytime in Settings.`, "rose");
+      toast(`${blockedName} has been blocked. Manage blocked users anytime in the Chat menu or Settings.`, "rose");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't block right now.", "rose");
     }
@@ -618,12 +751,87 @@ export default function Chat() {
       <div aria-hidden className="pointer-events-none absolute top-1/3 -right-24 h-80 w-80 rounded-full bg-rosegold/15 blur-[120px]" />
 
       <div className="relative">
-        <div className={active ? "hidden md:block" : ""}>
-          <p className="text-[0.72rem] uppercase tracking-[0.28em] text-rosegold">Chat</p>
-          <h1 className="font-display text-3xl mt-1 mb-5">
-            <span className="text-gradient-dream">Conversations</span>
-            <span aria-hidden className="animate-twinkle inline-block ml-2 text-rosegold">✦</span>
-          </h1>
+        <div
+          className={`${active ? "hidden md:flex" : "flex"} items-start justify-between gap-3 mb-5`}
+        >
+          <div className="min-w-0">
+            <p className="text-[0.72rem] uppercase tracking-[0.28em] text-rosegold">Chat</p>
+            <h1 className="font-display text-3xl mt-1">
+              <span className="text-gradient-dream">Conversations</span>
+              <span aria-hidden className="animate-twinkle inline-block ml-2 text-rosegold">✦</span>
+            </h1>
+          </div>
+
+          {/* Chat header three-dot menu */}
+          <div className="relative shrink-0 mt-1">
+            <button
+              type="button"
+              onClick={() => setChatHeaderMenuOpen((o) => !o)}
+              className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full border transition-all ${
+                chatHeaderMenuOpen
+                  ? "bg-white/[0.08] border-rosegold/45 text-ivory shadow-[0_0_20px_-6px_rgba(255,61,154,0.45)]"
+                  : "bg-white/[0.03] border-white/10 text-mist hover:text-ivory hover:bg-white/[0.07] hover:border-rosegold/35"
+              }`}
+              aria-label="Chat options"
+              aria-haspopup="menu"
+              aria-expanded={chatHeaderMenuOpen}
+            >
+              <svg
+                className="h-5 w-5"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="5.5" r="1.8" />
+                <circle cx="12" cy="12" r="1.8" />
+                <circle cx="12" cy="18.5" r="1.8" />
+              </svg>
+            </button>
+            <AnimatePresence>
+              {chatHeaderMenuOpen && (
+                <>
+                  <button
+                    type="button"
+                    aria-hidden="true"
+                    tabIndex={-1}
+                    className="fixed inset-0 z-20 cursor-default"
+                    onClick={() => setChatHeaderMenuOpen(false)}
+                  />
+                  <motion.div
+                    role="menu"
+                    aria-label="Chat options"
+                    initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.97 }}
+                    animate={reducedMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+                    exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.97 }}
+                    transition={{ duration: 0.15 }}
+                    className="absolute right-0 top-12 z-30 glass-strong rounded-2xl p-2 w-56 shadow-2xl border border-white/10"
+                  >
+                    <Link
+                      to="/chat/blocked"
+                      role="menuitem"
+                      onClick={() => setChatHeaderMenuOpen(false)}
+                      className="w-full text-left px-3 min-h-[44px] flex items-center gap-2.5 text-sm text-ivory hover:bg-white/5 hover:text-rosegold rounded-xl transition-colors"
+                    >
+                      <svg
+                        className="h-4 w-4 text-rosegold shrink-0"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M5.64 5.64 18.36 18.36" />
+                      </svg>
+                      <span>Blocked Users</span>
+                    </Link>
+                  </motion.div>
+                </>
+              )}
+            </AnimatePresence>
+          </div>
         </div>
 
         {convsLoading ? (
@@ -657,11 +865,29 @@ export default function Chat() {
           />
         ) : (
           <div
-            className={`flex gap-4 ${
-              active
-                ? "h-[calc(100dvh-13.25rem-env(safe-area-inset-bottom))] min-h-[300px] md:h-[calc(100dvh-250px)] md:min-h-[460px]"
-                : "h-[calc(100dvh-17rem)] min-h-[340px] md:h-[calc(100dvh-250px)] md:min-h-[460px]"
-            }`}
+            data-mobile-chat-active={isMobileActiveThread ? "true" : "false"}
+            data-keyboard-open={mobileVp.keyboardOpen ? "true" : "false"}
+            style={
+              isMobileActiveThread
+                ? {
+                    top: `${mobileVp.viewportOffsetTop + APP_HEADER_HEIGHT_PX}px`,
+                    height: mobileVp.keyboardOpen
+                      ? `${Math.max(200, mobileVp.viewportHeight - APP_HEADER_HEIGHT_PX)}px`
+                      : `calc(${Math.max(220, mobileVp.viewportHeight - APP_HEADER_HEIGHT_PX)}px - ${BOTTOM_NAV_HEIGHT_PX}px - env(safe-area-inset-bottom))`,
+                  }
+                : mobileVp.isMobile && !active
+                  ? {
+                      height: mobileVp.keyboardOpen
+                        ? `${Math.max(220, mobileVp.viewportHeight - APP_HEADER_HEIGHT_PX - 118)}px`
+                        : `calc(${Math.max(260, mobileVp.viewportHeight - APP_HEADER_HEIGHT_PX - 118)}px - ${BOTTOM_NAV_HEIGHT_PX}px - env(safe-area-inset-bottom))`,
+                    }
+                  : undefined
+            }
+            className={
+              isMobileActiveThread
+                ? "fixed inset-x-0 z-30 flex flex-col px-2.5 py-2 md:static md:inset-auto md:z-auto md:flex-row md:p-0 md:gap-4 md:h-[calc(100dvh-250px)] md:min-h-[460px]"
+                : "flex gap-4 min-h-[220px] md:h-[calc(100dvh-250px)] md:min-h-[460px]"
+            }
           >
             {/* ── Conversation list ─────────────────────────────── */}
             <div
@@ -770,7 +996,7 @@ export default function Chat() {
             {/* ── Message pane ──────────────────────────────────── */}
             <div
               ref={messagePaneRef}
-              className={`${active ? "flex" : "hidden md:flex"} flex-col flex-1 glass rounded-3xl overflow-hidden min-w-0 relative`}
+              className={`${active ? "flex" : "hidden md:flex"} flex-col flex-1 min-h-0 glass rounded-3xl overflow-hidden min-w-0 relative`}
             >
               {!active || !partner ? (
                 <div className="flex-1 flex items-center justify-center p-8">
@@ -796,7 +1022,11 @@ export default function Chat() {
               ) : (
                 <>
                   {/* Header */}
-                  <div className="border-b border-white/10 bg-white/[0.02] px-2.5 sm:px-4 py-2.5 flex items-center gap-1.5 sm:gap-3 shrink-0 min-w-0">
+                  <div
+                    ref={chatHeaderRef}
+                    data-chat-thread-header="true"
+                    className="border-b border-white/10 bg-white/[0.02] px-2.5 sm:px-4 py-2.5 flex items-center gap-1.5 sm:gap-3 shrink-0 min-w-0"
+                  >
                     <button
                       type="button"
                       onClick={closeConv}
@@ -981,7 +1211,7 @@ export default function Chat() {
                   <div
                     ref={messagesContainerRef}
                     onScroll={handleMessagesScroll}
-                    className="flex-1 min-h-0 overflow-y-auto px-4 py-5"
+                    className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 sm:px-4 py-4 sm:py-5"
                     aria-live="polite"
                   >
                     {timeline.length === 0 && msgs.length === 0 ? (
@@ -1149,7 +1379,12 @@ export default function Chat() {
                       <div className="shrink-0">
                         <button
                           type="button"
-                          onClick={() => setShowEmoji((s) => !s)}
+                          onClick={() => {
+                            if (!showEmoji && mobileVp.isMobile) {
+                              inputRef.current?.blur();
+                            }
+                            setShowEmoji((s) => !s);
+                          }}
                           className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full transition-colors ${
                             showEmoji ? "text-rosegold bg-rosegold/15" : "text-mist hover:text-ivory"
                           }`}
@@ -1192,7 +1427,7 @@ export default function Chat() {
                         type="submit"
                         disabled={!input.trim() || sending}
                         className="btn-gold rounded-full h-11 w-11 shrink-0 flex items-center justify-center disabled:opacity-40 transition-opacity"
-                        aria-label="Send message"
+                        aria-label={sending ? "Sending message" : "Send message"}
                       >
                         {sending ? (
                           <span className="h-4 w-4 rounded-full border-2 border-white/40 border-t-white animate-spin" aria-hidden />
@@ -1203,9 +1438,9 @@ export default function Chat() {
                         )}
                       </button>
                     </form>
-                    {sending && (
-                      <p className="text-[0.7rem] text-mist/80 text-center pt-1.5">Sending…</p>
-                    )}
+                    <span className="sr-only" aria-live="polite">
+                      {sending ? "Sending message" : ""}
+                    </span>
                   </div>
                 </>
               )}
@@ -1351,11 +1586,11 @@ export default function Chat() {
           They won&apos;t be able to see your profile, message you, or send date invitations, and
           this conversation will be hidden for both of you. You can unblock them anytime in{" "}
           <Link
-            to="/blocked"
+            to="/chat/blocked"
             onClick={() => setConfirmBlock(false)}
             className="text-champagne underline underline-offset-4 hover:text-ivory"
           >
-            Settings → Blocked Users
+            Blocked Users
           </Link>
           .
         </p>

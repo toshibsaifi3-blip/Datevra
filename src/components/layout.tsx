@@ -38,6 +38,7 @@ import { hasStoredAuthHint, useAuth } from "../context/AuthContext";
 import { Logo, BrandWordmark, GlowOrbs, PetalField, Badge } from "./ui";
 import { useBackend, useAsync } from "../lib/data";
 import { partnerOf } from "../pages/user/shared";
+import { useMobileViewportState } from "../lib/mobileViewport";
 import DateOfferCelebrationHost from "./DateOfferCelebrationHost";
 
 /* ============================== ScrollToTop ============================== */
@@ -562,6 +563,11 @@ export function UserShell() {
   useEffect(() => setMobileOpen(false), [loc.pathname]);
   const nav = useNavigate();
   const badges = useMemberNavBadges(user?.id, true);
+  const isChatPath = loc.pathname === "/chat";
+  const hasActiveChatParam = isChatPath && Boolean(new URLSearchParams(loc.search).get("c"));
+  const mobileVp = useMobileViewportState(isChatPath);
+  const isMobileActiveChat = hasActiveChatParam && mobileVp.isMobile;
+  const hideBottomNavForKeyboard = isChatPath && mobileVp.isMobile && mobileVp.keyboardOpen;
 
   // Verifiable presence heartbeat (throttled every 5 minutes across route mounts)
   useEffect(() => {
@@ -649,7 +655,12 @@ export function UserShell() {
         {sidebar}
       </aside>
       <div className="flex-1 min-w-0 flex flex-col">
-        <div className="sticky top-0 z-40 bg-[#0b0612]/90 backdrop-blur-xl border-b border-rosegold/22 shadow-[0_6px_26px_-16px_rgba(232,74,168,0.28)]">
+        <div
+          style={isMobileActiveChat ? { top: `${mobileVp.viewportOffsetTop}px` } : undefined}
+          className={`${
+            isMobileActiveChat ? "fixed inset-x-0" : "sticky top-0"
+          } z-40 bg-[#0b0612]/90 backdrop-blur-xl border-b border-rosegold/22 shadow-[0_6px_26px_-16px_rgba(232,74,168,0.28)]`}
+        >
           <div className="relative flex items-center justify-between px-3 sm:px-4 md:px-8 h-[68px] gap-2">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
               <button
@@ -694,11 +705,21 @@ export function UserShell() {
             </div>
           </div>
         </div>
-        <main className="flex-1 px-3.5 sm:px-4 md:px-8 pt-6 sm:pt-8 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8 max-w-6xl w-full mx-auto relative min-w-0">
+        <main
+          className={
+            isMobileActiveChat
+              ? "flex-1 min-w-0 p-0 relative"
+              : `flex-1 px-3.5 sm:px-4 md:px-8 pt-6 sm:pt-8 ${
+                  hideBottomNavForKeyboard
+                    ? "pb-2"
+                    : "pb-[calc(6rem+env(safe-area-inset-bottom))]"
+                } lg:pb-8 max-w-6xl w-full mx-auto relative min-w-0`
+          }
+        >
           <Outlet />
         </main>
       </div>
-      <BottomNav badges={badges} />
+      {!hideBottomNavForKeyboard && <BottomNav badges={badges} />}
       <DateOfferCelebrationHost />
       <AnimatePresence>
         {mobileOpen && (

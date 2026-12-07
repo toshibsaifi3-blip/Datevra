@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { useAsync, useBackend } from "../../lib/data";
 import { Avatar, Badge, EmptyState, Modal, Reveal, Skeleton, useToast } from "../../components/ui";
@@ -10,10 +10,18 @@ export default function Blocked() {
   const { user } = useAuth();
   const { toast } = useToast();
   const db = useBackend();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
   const tick = useDbRefresh("blocks");
 
   const [unblockTarget, setUnblockTarget] = useState<BlockedUserEntry | null>(null);
   const [unblocking, setUnblocking] = useState(false);
+
+  const isFromChat =
+    location.pathname.startsWith("/chat/blocked") ||
+    searchParams.get("from") === "chat";
+  const backTo = isFromChat ? "/chat" : "/settings";
+  const backLabel = isFromChat ? "Back to Chats" : "Back to Settings";
 
   const {
     data: blocks,
@@ -54,14 +62,28 @@ export default function Blocked() {
   return (
     <div className="max-w-3xl mx-auto px-0 sm:px-4 py-2 sm:py-6">
       <Reveal>
-        <p className="text-[0.72rem] uppercase tracking-[0.28em] text-rosegold">Privacy</p>
-        <div className="flex flex-wrap items-baseline justify-between gap-3 mt-1 mb-2">
+        <p className="text-[0.72rem] uppercase tracking-[0.28em] text-rosegold">
+          {isFromChat ? "Chat · Privacy" : "Privacy"}
+        </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 mt-1 mb-2">
           <h1 className="font-display text-3xl text-ivory">Blocked Users</h1>
           <Link
-            to="/settings"
-            className="text-xs text-champagne hover:text-ivory underline underline-offset-4"
+            to={backTo}
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-full border border-white/10 bg-white/[0.03] text-xs font-medium text-champagne hover:text-ivory hover:border-rosegold/40 hover:bg-white/[0.06] transition-all"
           >
-            ← Back to Settings
+            <svg
+              className="h-3.5 w-3.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+            <span>{backLabel}</span>
           </Link>
         </div>
         <p className="text-sm text-mist mb-8">
@@ -84,8 +106,8 @@ export default function Blocked() {
           title="No blocked users"
           body="Your block list is empty. If someone makes you uncomfortable, you can block them from their profile or any conversation."
           action={
-            <Link to="/settings" className="btn-ghost rounded-full px-6 py-2.5 text-sm inline-block">
-              Back to Settings
+            <Link to={backTo} className="btn-ghost rounded-full px-6 py-2.5 text-sm inline-block">
+              {backLabel}
             </Link>
           }
         />
