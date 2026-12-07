@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { MessageCircle } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useAsync, useBackend } from "../../lib/data";
 import { EmptyState, Reveal, Skeleton, useToast } from "../../components/ui";
@@ -21,12 +23,27 @@ const KIND_ICON: Record<NotificationKind, string> = {
   date_invitation: "✉",
 };
 
+/** Extract invitation ID for accepted member Date Invitation notifications. */
+function extractAcceptedDateInviteId(n: AppNotification): string | null {
+  if (n.kind !== "date_invitation" || !n.link) return null;
+  if (!/accepted your date invitation/i.test(n.title)) return null;
+  try {
+    const parsed = new URL(n.link, "https://datevra.local");
+    if (parsed.pathname !== "/bookings") return null;
+    const id = parsed.searchParams.get("memberInvite")?.trim();
+    return id || null;
+  } catch {
+    return null;
+  }
+}
+
 export default function Notifications() {
   const { user } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
   const db = useBackend();
   const tick = useDbRefresh("notifications");
+  const [openingChatNotifId, setOpeningChatNotifId] = useState<string | null>(null);
 
   const {
     data: notifs,
@@ -45,14 +62,44 @@ export default function Notifications() {
 
   if (!user) return null;
 
-  const open = async (id: string, link?: string) => {
+  const markReadSilently = async (id: string) => {
     try {
       await db.markNotificationRead(id);
       refresh();
     } catch {
       /* non-fatal — still navigate */
     }
+  };
+
+  const open = async (id: string, link?: string) => {
+    await markReadSilently(id);
     if (link) navigate(link);
+  };
+
+  const openInviteAction = async (
+    notifId: string,
+    inviteId: string,
+    action: "reserve" | "manage",
+  ) => {
+    await markReadSilently(notifId);
+    navigate(`/bookings?memberInvite=${encodeURIComponent(inviteId)}&action=${action}`);
+  };
+
+  const openInviteChat = async (notifId: string, inviteId: string) => {
+    if (openingChatNotifId) return;
+    setOpeningChatNotifId(notifId);
+    try {
+      await markReadSilently(notifId);
+      const conv = await db.openDateInvitationChat(inviteId, user.id);
+      navigate(`/chat?c=${encodeURIComponent(conv.id)}`);
+    } catch (e) {
+      toast(
+        e instanceof Error ? e.message : "Could not open chat for this invitation.",
+        "rose",
+      );
+    } finally {
+      setOpeningChatNotifId(null);
+    }
   };
 
   const markAll = async () => {
@@ -101,29 +148,94 @@ export default function Notifications() {
         />
       ) : (
         <div className="space-y-3">
-          {notifs.map((n) => (
-            <Reveal key={n.id}>
-              <button
-                onClick={() => open(n.id, n.link)}
-                className={`w-full text-left glass rounded-2xl p-4 flex gap-4 items-start transition-colors hover:border-rosegold/30 ${
-                  n.read ? "opacity-70" : ""
-                }`}
-              >
-                <span className="shrink-0 h-11 w-11 rounded-full bg-gradient-to-br from-burgundy to-burgundy-deep border border-rosegold/30 flex items-center justify-center text-champagne text-lg">
-                  {KIND_ICON[n.kind]}
-                </span>
-                <span className="flex-1 min-w-0">
-                  <span className="flex items-center gap-2">
-                    <span className="text-ivory font-medium text-[0.95rem]">{n.title}</span>
-                    {!n.read && <span className="h-2 w-2 rounded-full bg-rosegold shrink-0" />}
+          {notifs.map((n) => {
+            const acceptedInviteId = extractAcceptedDateInviteId(n);
+            if (acceptedInviteId) {
+              const isChatBusy = openingChatNotifId === n.id;
+              return (
+                <Reveal key={n.id}>
+                  <div
+                    className={`w-full text-left glass rounded-2xl p-4 border border-rosegold/25 transition-colors hover:border-rosegold/45 ${
+                      n.read ? "opacity-85" : ""
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => open(n.id, n.link)}
+                      className="w-full text-left flex gap-4 items-start"
+                    >
+                      <span className="shrink-0 h-11 w-11 rounded-full bg-gradient-to-br from-burgundy to-burgundy-deep border border-rosegold/30 flex items-center justify-center text-champagne text-lg">
+                        {KIND_ICON[n.kind]}
+                      </span>
+                      <span className="flex-1 min-w-0">
+                        <span className="flex items-center gap-2">
+                          <span className="text-ivory font-medium text-[0.95rem]">{n.title}</span>
+                          {!n.read && <span className="h-2 w-2 rounded-full bg-rosegold shrink-0" />}
+                        </span>
+                        <span className="block text-sm text-ivory-dim/90 mt-0.5">
+                          Choose Make a Reservation, Manage by Own, or Chat to plan your date.
+                        </span>
+                        <span className="block text-xs text-mist/70 mt-1">{timeAgo(n.createdAt)}</span>
+                      </span>
+                      <span className="text-rosegold shrink-0 self-center">→</span>
+                    </button>
+
+                    <div className="mt-3.5 pt-3.5 border-t border-white/10 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        disabled={isChatBusy}
+                        onClick={() => openInviteAction(n.id, acceptedInviteId, "reserve")}
+                        className="btn-gold rounded-full px-3.5 py-2.5 min-h-[42px] text-xs font-semibold tracking-wide disabled:opacity-50"
+                      >
+                        MAKE A RESERVATION
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isChatBusy}
+                        onClick={() => openInviteAction(n.id, acceptedInviteId, "manage")}
+                        className="btn-ghost rounded-full px-3.5 py-2.5 min-h-[42px] text-xs font-semibold tracking-wide disabled:opacity-50"
+                      >
+                        MANAGE BY OWN
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isChatBusy}
+                        onClick={() => openInviteChat(n.id, acceptedInviteId)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 py-2.5 min-h-[42px] text-xs font-semibold tracking-wide text-ivory border border-[#ec4899]/55 bg-gradient-to-r from-[#2c103b]/95 via-[#3d1247]/95 to-[#2c103b]/95 shadow-[0_0_20px_-6px_rgba(236,72,153,0.5)] hover:border-[#f472b6]/80 hover:shadow-[0_0_26px_-4px_rgba(236,72,153,0.68)] transition-all disabled:opacity-50"
+                      >
+                        <MessageCircle size={14} aria-hidden="true" className="text-[#f472b6] shrink-0" />
+                        <span>{isChatBusy ? "OPENING CHAT…" : "CHAT"}</span>
+                      </button>
+                    </div>
+                  </div>
+                </Reveal>
+              );
+            }
+
+            return (
+              <Reveal key={n.id}>
+                <button
+                  onClick={() => open(n.id, n.link)}
+                  className={`w-full text-left glass rounded-2xl p-4 flex gap-4 items-start transition-colors hover:border-rosegold/30 ${
+                    n.read ? "opacity-70" : ""
+                  }`}
+                >
+                  <span className="shrink-0 h-11 w-11 rounded-full bg-gradient-to-br from-burgundy to-burgundy-deep border border-rosegold/30 flex items-center justify-center text-champagne text-lg">
+                    {KIND_ICON[n.kind]}
                   </span>
-                  <span className="block text-sm text-ivory-dim/90 mt-0.5">{n.body}</span>
-                  <span className="block text-xs text-mist/70 mt-1">{timeAgo(n.createdAt)}</span>
-                </span>
-                {n.link && <span className="text-rosegold shrink-0 self-center">→</span>}
-              </button>
-            </Reveal>
-          ))}
+                  <span className="flex-1 min-w-0">
+                    <span className="flex items-center gap-2">
+                      <span className="text-ivory font-medium text-[0.95rem]">{n.title}</span>
+                      {!n.read && <span className="h-2 w-2 rounded-full bg-rosegold shrink-0" />}
+                    </span>
+                    <span className="block text-sm text-ivory-dim/90 mt-0.5">{n.body}</span>
+                    <span className="block text-xs text-mist/70 mt-1">{timeAgo(n.createdAt)}</span>
+                  </span>
+                  {n.link && <span className="text-rosegold shrink-0 self-center">→</span>}
+                </button>
+              </Reveal>
+            );
+          })}
         </div>
       )}
     </div>

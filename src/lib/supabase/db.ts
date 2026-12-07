@@ -2477,6 +2477,61 @@ async function chooseDateInvitationManageByOwn(
   return list.find((x) => x.id === invitationId) ?? mapMemberDateInvitation(res.data as Row);
 }
 
+async function openDateInvitationChat(
+  invitationId: string,
+  userId: string,
+): Promise<Conversation> {
+  const cleanId = (invitationId ?? "").trim();
+  if (!cleanId) {
+    throw new Error("INVITATION_NOT_FOUND: Date Invitation not found.");
+  }
+
+  const res = await sb().rpc("open_date_invitation_chat", {
+    p_invitation_id: cleanId,
+  });
+
+  if (!res.error && res.data) {
+    const row = Array.isArray(res.data) ? (res.data[0] as Row | undefined) : (res.data as Row);
+    if (row && row.id) {
+      return mapConversation(row, {});
+    }
+  }
+
+  if (res.error) {
+    // Graceful fallback ONLY if migration 049 is not yet applied AND an existing
+    // authorized conversation already exists for this accepted invitation's participants.
+    if (isMissingMigration038Error(res.error)) {
+      const invitations = await listMyMemberDateInvitations(userId);
+      const inv = invitations.find((i) => i.id === cleanId);
+      if (!inv) {
+        throw new Error("PERMISSION_DENIED: Only participants of this invitation can open its chat.");
+      }
+      if (inv.status !== "accepted") {
+        throw new Error("INVITATION_NOT_ACCEPTED: Chat is available once the Date Invitation has been accepted.");
+      }
+      const otherId = inv.senderId === userId ? inv.recipientId : inv.senderId;
+      const blocked = await isBlocked(userId, otherId).catch(() => false);
+      if (blocked) {
+        throw new Error("USER_BLOCKED: Chat is unavailable because a block exists between these members.");
+      }
+      const convs = await conversationsFor(userId);
+      const existing = convs.find(
+        (c) =>
+          c.participantIds.length === 2 &&
+          c.participantIds.includes(userId) &&
+          c.participantIds.includes(otherId),
+      );
+      if (existing) return existing;
+      throw new Error(
+        "Database update required: run db/migrations/049_date_invitation_chat.sql in Supabase to start new chats from accepted Date Invitations.",
+      );
+    }
+    throw new Error(res.error.message);
+  }
+
+  throw new Error("Could not open conversation for this Date Invitation.");
+}
+
 async function submitDateInvitationReservation(
   input: SubmitDateInvitationReservationInput,
   _userId: string,
@@ -2714,6 +2769,7 @@ export const supabaseBackend = {
   listMyMemberDateInvitations,
   respondToMemberDateInvitation,
   chooseDateInvitationManageByOwn,
+  openDateInvitationChat,
   submitDateInvitationReservation,
   adminListInvitationReservations,
   adminUpdateInvitationReservationStatus,

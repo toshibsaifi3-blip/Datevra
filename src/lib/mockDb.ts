@@ -4257,6 +4257,83 @@ export function chooseDateInvitationManageByOwn(
 ): MemberDateInvitation {
   throw new Error("Managing a member invitation requires the connected Datevra backend.");
 }
+export function openDateInvitationChat(
+  invitationId: string,
+  userId: string,
+): Conversation {
+  const db = load();
+  const inv = db.memberDateInvitations.find((i) => i.id === invitationId);
+  if (!inv) {
+    throw new Error("INVITATION_NOT_FOUND: Date Invitation not found.");
+  }
+  if (inv.senderId !== userId && inv.recipientId !== userId) {
+    throw new Error("PERMISSION_DENIED: Only participants of this invitation can open its chat.");
+  }
+  if (inv.status !== "accepted") {
+    throw new Error("INVITATION_NOT_ACCEPTED: Chat is available once the Date Invitation has been accepted.");
+  }
+  const otherId = inv.senderId === userId ? inv.recipientId : inv.senderId;
+  if (
+    db.blocks.some(
+      (b) =>
+        (b.blockerId === userId && b.blockedId === otherId) ||
+        (b.blockerId === otherId && b.blockedId === userId),
+    )
+  ) {
+    throw new Error("USER_BLOCKED: Chat is unavailable because a block exists between these members.");
+  }
+
+  // 1) Reuse existing conversation between these exact two participants
+  const existingConv = db.conversations.find(
+    (c) =>
+      c.participantIds.length === 2 &&
+      c.participantIds.includes(inv.senderId) &&
+      c.participantIds.includes(inv.recipientId),
+  );
+  if (existingConv) {
+    return existingConv;
+  }
+
+  // 2) Reuse or create match row, then create a single conversation (no reservation, no duplicate notification)
+  const [userA, userB] =
+    inv.senderId < inv.recipientId
+      ? [inv.senderId, inv.recipientId]
+      : [inv.recipientId, inv.senderId];
+  let match = db.matches.find(
+    (m) =>
+      (m.userA === userA && m.userB === userB) ||
+      (m.userA === userB && m.userB === userA),
+  );
+  const nowIso = new Date().toISOString();
+  if (!match) {
+    match = {
+      id: uid("m"),
+      userA,
+      userB,
+      compatibility: 0,
+      factors: ["Accepted Date Invitation"],
+      createdAt: nowIso,
+    };
+    db.matches.push(match);
+  }
+
+  const byMatch = db.conversations.find((c) => c.matchId === match!.id);
+  if (byMatch) {
+    return byMatch;
+  }
+
+  const conv: Conversation = {
+    id: uid("c"),
+    matchId: match.id,
+    participantIds: [userA, userB],
+    lastMessageAt: nowIso,
+    unread: { [userA]: 0, [userB]: 0 },
+  };
+  db.conversations.push(conv);
+  save(db);
+  emit("conversations");
+  return conv;
+}
 export function submitDateInvitationReservation(
   _input: SubmitDateInvitationReservationInput, _userId: string,
 ): DateInvitationReservation {

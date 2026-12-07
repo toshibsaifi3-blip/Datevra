@@ -21,13 +21,14 @@ import {
 import { LimitReachedModal } from "../../components/LimitModal";
 import { CompatibilityBlockedModal } from "../../components/CompatibilityBlockedModal";
 import { MembershipTierBadge, TierAccentBar } from "../../components/MembershipTierBadge";
+import MembershipProfileHeroCard from "../../components/MembershipProfileHeroCard";
 import SelectMugKeychain from "../../components/SelectMugKeychain";
 import { resolveMembershipTier } from "../../lib/membershipTier";
+import { profileCompleteness } from "../../lib/supabase/mappers";
 import {
   APP_STATUS_META,
   excludedIdsFor,
   fmtExpiry,
-  greeting,
   inr,
   timeAgo,
   useDbRefresh,
@@ -217,70 +218,45 @@ export default function Dashboard() {
   const myTier = resolveMembershipTier(me, {
     subscription: data.sub ?? undefined,
   });
+  const liveCompleteness = profileCompleteness({
+    bio: me.bio ?? "",
+    relationshipIntent: me.relationshipIntent ?? "",
+    city: me.city ?? "",
+    interests: me.interests ?? [],
+    photos: me.photos ?? [],
+  });
 
   return (
     <div className="max-w-6xl mx-auto px-0 sm:px-4 py-2 sm:py-6 space-y-8 sm:space-y-10 overflow-x-clip">
-      {/* Welcome */}
+      {/* Membership-based cinematic profile card */}
       <Reveal>
-        <div
-          data-tier={myTier.key}
-          className={`glass rounded-3xl p-5 sm:p-6 md:p-8 relative overflow-hidden ${myTier.cardAccentClassName}`}
-        >
-          <TierAccentBar tier={myTier} />
-          <div className="absolute -top-24 -right-24 h-64 w-64 rounded-full bg-burgundy/40 blur-[100px]" />
-          <div className="relative flex flex-wrap items-center gap-4 sm:gap-5">
-            <Avatar
-              name={me.firstName}
-              photo={me.photos[0]}
-              size={72}
-              ring
-              ringClassName={myTier.avatarRingClassName}
+        <MembershipProfileHeroCard
+          user={me}
+          subscription={data.sub}
+          avatarName={me.firstName}
+          displayName={displayName}
+          age={me.age}
+          completeness={liveCompleteness}
+          accentBar={<TierAccentBar tier={myTier} />}
+          badge={
+            <PlanBadge
+              plan={me.plan}
+              planExpiresAt={me.planExpiresAt}
+              subscription={data.sub ?? undefined}
+              size="md"
             />
-            <div className="flex-1 min-w-0 sm:min-w-[220px]">
-              <p className="text-[0.72rem] uppercase tracking-[0.28em] text-rosegold">
-                {greeting()}
-              </p>
-              <h1 className="font-display text-3xl md:text-4xl text-ivory mt-1 break-words">
-                <span>{displayName}</span>
-                <SelectMugKeychain
-                  userId={me.id}
-                  activeTierKey={myTier.key}
-                  activationKey={data.sub?.paymentId ?? data.sub?.id ?? me.planExpiresAt ?? null}
-                />
-              </h1>
-              <div className="mt-2 flex flex-wrap items-center gap-2 sm:gap-3">
-                <PlanBadge
-                  plan={me.plan}
-                  planExpiresAt={me.planExpiresAt}
-                  subscription={data.sub ?? undefined}
-                />
-                {me.verified && (
-                  <Badge tone="green">✓ Verified</Badge>
-                )}
-              </div>
-            </div>
-            <div className="w-full md:w-64">
-              <div className="flex justify-between text-xs text-mist mb-1.5">
-                <span className="uppercase tracking-[0.18em]">Profile</span>
-                <span className="text-champagne">{me.profileComplete}%</span>
-              </div>
-              <div className="h-2 rounded-full bg-white/10 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-rosegold to-champagne transition-all"
-                  style={{ width: `${me.profileComplete}%` }}
-                />
-              </div>
-              {me.profileComplete < 100 && (
-                <Link
-                  to="/profile"
-                  className="text-xs text-rosegold hover:text-champagne mt-2 inline-block"
-                >
-                  Complete your profile →
-                </Link>
-              )}
-            </div>
-          </div>
-        </div>
+          }
+          nameContent={
+            <>
+              <span>{displayName}</span>
+              <SelectMugKeychain
+                userId={me.id}
+                activeTierKey={myTier.key}
+                activationKey={data.sub?.paymentId ?? data.sub?.id ?? me.planExpiresAt ?? null}
+              />
+            </>
+          }
+        />
       </Reveal>
 
       {/* Stats */}

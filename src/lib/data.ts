@@ -258,6 +258,7 @@ export interface Backend {
   listMyMemberDateInvitations(userId: string): Promise<MemberDateInvitation[]>;
   respondToMemberDateInvitation(invitationId: string, userId: string, accept: boolean): Promise<MemberDateInvitation>;
   chooseDateInvitationManageByOwn(invitationId: string, userId: string): Promise<MemberDateInvitation>;
+  openDateInvitationChat(invitationId: string, userId: string): Promise<Conversation>;
   submitDateInvitationReservation(input: SubmitDateInvitationReservationInput, userId: string): Promise<DateInvitationReservation>;
   adminListInvitationReservations(adminId: string): Promise<DateInvitationReservation[]>;
   adminUpdateInvitationReservationStatus(
@@ -433,6 +434,7 @@ export const demoBackend: Backend = {
   listMyMemberDateInvitations: (u) => Promise.resolve(mock.listMyMemberDateInvitations(u)),
   respondToMemberDateInvitation: (id, u, a) => Promise.resolve(mock.respondToMemberDateInvitation(id, u, a)),
   chooseDateInvitationManageByOwn: (id, u) => Promise.resolve(mock.chooseDateInvitationManageByOwn(id, u)),
+  openDateInvitationChat: (id, u) => Promise.resolve(mock.openDateInvitationChat(id, u)),
   submitDateInvitationReservation: (i, u) => Promise.resolve(mock.submitDateInvitationReservation(i, u)),
   adminListInvitationReservations: (a) => Promise.resolve(mock.adminListInvitationReservations(a)),
   adminUpdateInvitationReservationStatus: (id, st, a, n) =>

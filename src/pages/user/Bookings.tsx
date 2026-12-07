@@ -183,6 +183,9 @@ export default function Bookings() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const targetOfferId = searchParams.get("offer")?.trim() || null;
   const targetMemberInviteId = searchParams.get("memberInvite")?.trim() || null;
+  const rawAction = searchParams.get("action")?.trim();
+  const targetMemberInviteAction =
+    rawAction === "reserve" || rawAction === "manage" ? rawAction : null;
 
   const {
     data,
@@ -349,7 +352,10 @@ export default function Bookings() {
         </p>
       </Reveal>
 
-      <MemberDateInvitationsSection highlightInviteId={targetMemberInviteId} />
+      <MemberDateInvitationsSection
+        highlightInviteId={targetMemberInviteId}
+        initialAction={targetMemberInviteAction}
+      />
 
       {loading ? (
         <div className="space-y-4">

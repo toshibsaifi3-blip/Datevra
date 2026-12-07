@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, X } from "lucide-react";
+import { MessageCircle, Search, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useAsync, useBackend } from "../lib/data";
 import { Badge, HeartDivider, Modal, Skeleton, inputCls, useToast } from "./ui";
@@ -90,10 +90,12 @@ function CandidateAvatar({ candidate }: { candidate: MemberSearchCandidate }) {
 
 interface MemberDateInvitationsSectionProps {
   highlightInviteId?: string | null;
+  initialAction?: "reserve" | "manage" | null;
 }
 
 export function MemberDateInvitationsSection({
   highlightInviteId = null,
+  initialAction = null,
 }: MemberDateInvitationsSectionProps) {
   const { user } = useAuth();
   const db = useBackend();
@@ -119,6 +121,8 @@ export function MemberDateInvitationsSection({
 
   // Per-invitation action state
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [openingChatId, setOpeningChatId] = useState<string | null>(null);
+  const handledActionKeyRef = useRef<string | null>(null);
 
   // Reservation modal state
   const [reserveInvite, setReserveInvite] = useState<MemberDateInvitation | null>(null);
@@ -232,14 +236,38 @@ export function MemberDateInvitationsSection({
     void executeMemberSearch(clean);
   };
 
-  // Scroll to highlighted invitation from notification deep-link
+  // Scroll to highlighted invitation from notification deep-link and optionally open requested modal
   useEffect(() => {
     if (!highlightInviteId || loading) return;
     const match = invitations.find((i) => i.id === highlightInviteId);
     if (!match) return;
     const el = document.getElementById(`member-invite-${match.id}`);
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [highlightInviteId, loading, invitations]);
+
+    if (
+      initialAction &&
+      match.status === "accepted" &&
+      match.arrangement === "undecided" &&
+      !match.reservation
+    ) {
+      const actionKey = `${match.id}:${initialAction}`;
+      if (handledActionKeyRef.current !== actionKey) {
+        handledActionKeyRef.current = actionKey;
+        if (initialAction === "reserve") {
+          setReserveInvite(match);
+          setSelectedCafe(null);
+          setCafeSearch("");
+          setResDate(todayIsoDate());
+          setResTime("7:30 PM");
+          setResGuests(2);
+          setResEmail(user?.email || "");
+          setResNotes("");
+        } else if (initialAction === "manage") {
+          setManageOwnTarget(match);
+        }
+      }
+    }
+  }, [highlightInviteId, initialAction, loading, invitations, user?.email]);
 
   const pendingPairIds = useMemo(() => {
     const s = new Set<string>();
@@ -322,7 +350,7 @@ export function MemberDateInvitationsSection({
       await db.respondToMemberDateInvitation(inv.id, user.id, accept);
       toast(
         accept
-          ? `Accepted Date Invitation from ${inv.sender.firstName}. Choose Make a Reservation or Manage by Own.`
+          ? `Accepted Date Invitation from ${inv.sender.firstName}. Choose Make a Reservation, Manage by Own, or Chat.`
           : `Rejected Date Invitation from ${inv.sender.firstName}.`,
         accept ? "gold" : "rose",
       );
@@ -485,6 +513,22 @@ export function MemberDateInvitationsSection({
     }
   };
 
+  const handleOpenChat = async (inv: MemberDateInvitation) => {
+    if (!user || busyId || openingChatId) return;
+    setOpeningChatId(inv.id);
+    try {
+      const conv = await db.openDateInvitationChat(inv.id, user.id);
+      navigate(`/chat?c=${encodeURIComponent(conv.id)}`);
+    } catch (err) {
+      toast(
+        err instanceof Error ? err.message : "Could not open chat with this member.",
+        "rose",
+      );
+    } finally {
+      setOpeningChatId(null);
+    }
+  };
+
   if (!user) return null;
 
   const canSend = Boolean(
@@ -559,28 +603,38 @@ export function MemberDateInvitationsSection({
           </div>
         )}
 
-        {/* Accepted invitation — Post-acceptance choices */}
+        {/* Accepted invitation — Post-acceptance choices (3 equal-importance options) */}
         {inv.status === "accepted" && inv.arrangement === "undecided" && !inv.reservation && (
           <div className="mt-4 pt-4 border-t border-white/10 space-y-3">
             <p className="text-xs text-champagne uppercase tracking-[0.2em]">
               Invitation accepted · Choose how you&apos;d like to plan
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <button
                 type="button"
                 onClick={() => openReservationModal(inv)}
-                disabled={isBusy}
-                className="btn-gold rounded-full px-5 py-3 min-h-[44px] text-xs sm:text-sm font-semibold tracking-wide disabled:opacity-50"
+                disabled={isBusy || openingChatId === inv.id}
+                className="btn-gold rounded-full px-4 py-3 min-h-[44px] text-xs sm:text-sm font-semibold tracking-wide disabled:opacity-50"
               >
                 MAKE A RESERVATION
               </button>
               <button
                 type="button"
                 onClick={() => setManageOwnTarget(inv)}
-                disabled={isBusy}
-                className="btn-ghost rounded-full px-5 py-3 min-h-[44px] text-xs sm:text-sm font-semibold tracking-wide disabled:opacity-50"
+                disabled={isBusy || openingChatId === inv.id}
+                className="btn-ghost rounded-full px-4 py-3 min-h-[44px] text-xs sm:text-sm font-semibold tracking-wide disabled:opacity-50"
               >
                 MANAGE BY OWN
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenChat(inv)}
+                disabled={isBusy || openingChatId === inv.id}
+                data-testid={`invitation-chat-btn-${inv.id}`}
+                className="inline-flex items-center justify-center gap-2 rounded-full px-4 py-3 min-h-[44px] text-xs sm:text-sm font-semibold tracking-wide text-ivory border border-[#ec4899]/55 bg-gradient-to-r from-[#2c103b]/95 via-[#3d1247]/95 to-[#2c103b]/95 shadow-[0_0_22px_-6px_rgba(236,72,153,0.52),inset_0_1px_0_rgba(247,169,218,0.22)] hover:border-[#f472b6]/80 hover:shadow-[0_0_28px_-4px_rgba(236,72,153,0.68)] hover:-translate-y-[1px] active:scale-[0.985] transition-all disabled:opacity-50"
+              >
+                <MessageCircle size={15} aria-hidden="true" className="text-[#f472b6] shrink-0" />
+                <span>{openingChatId === inv.id ? "OPENING CHAT…" : "CHAT"}</span>
               </button>
             </div>
           </div>
@@ -589,8 +643,8 @@ export function MemberDateInvitationsSection({
         {/* Accepted invitation — Manage by Own chosen */}
         {inv.status === "accepted" && inv.arrangement === "manage_by_own" && (
           <div className="mt-4 pt-4 border-t border-white/10">
-            <div className="rounded-2xl bg-white/[0.03] border border-champagne/20 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
+            <div className="rounded-2xl bg-white/[0.03] border border-champagne/20 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
                 <p className="text-xs uppercase tracking-[0.18em] text-champagne font-medium">
                   Managed Independently
                 </p>
@@ -598,7 +652,18 @@ export function MemberDateInvitationsSection({
                   You and {other.firstName} chose to arrange this date on your own. No café reservation request was submitted.
                 </p>
               </div>
-              <Badge tone="muted">Manage by Own</Badge>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Badge tone="muted">Manage by Own</Badge>
+                <button
+                  type="button"
+                  onClick={() => handleOpenChat(inv)}
+                  disabled={isBusy || openingChatId === inv.id}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 min-h-[38px] text-xs font-semibold tracking-wide text-ivory border border-[#ec4899]/50 bg-gradient-to-r from-[#2c103b]/95 via-[#3d1247]/95 to-[#2c103b]/95 shadow-[0_0_18px_-6px_rgba(236,72,153,0.48)] hover:border-[#f472b6]/80 transition-all disabled:opacity-50"
+                >
+                  <MessageCircle size={14} aria-hidden="true" className="text-[#f472b6] shrink-0" />
+                  <span>{openingChatId === inv.id ? "OPENING…" : "CHAT"}</span>
+                </button>
+              </div>
             </div>
           </div>
         )}
