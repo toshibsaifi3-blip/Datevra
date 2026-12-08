@@ -581,10 +581,12 @@ export default function Membership() {
               <div className="relative flex flex-wrap items-center gap-5 sm:gap-6">
                 <div className="flex-1 min-w-0 sm:min-w-[220px]">
                   <p className="text-[0.72rem] uppercase tracking-[0.24em] text-mist mb-2">Current plan</p>
-                  <div className="flex items-center gap-3 flex-wrap">
-                    <PlanBadge plan={data?.sub?.planId ?? null} />
-                    {plan && <span className="text-ivory-dim text-sm italic">{plan.tagline}</span>}
-                  </div>
+                  {data?.sub && (
+                    <div className="flex items-center gap-3 flex-wrap">
+                      <PlanBadge plan={data.sub.planId} />
+                      {plan && <span className="text-ivory-dim text-sm italic">{plan.tagline}</span>}
+                    </div>
+                  )}
                   {data?.sub ? (
                     <p className="text-sm text-mist mt-3">
                       Active {data.sub.expiresAt ? "until" : ""} <span className="text-champagne">{fmtExpiry(data.sub.expiresAt)}</span>

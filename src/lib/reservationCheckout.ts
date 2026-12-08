@@ -23,7 +23,7 @@ export const RESERVATION_CONFIRMED_MESSAGE = "Your reservation is confirmed." as
 export const RESERVATION_EMAIL_SUBJECT = "Your Datevra Reservation Is Confirmed!" as const;
 export const DEFAULT_CAFE_RESERVATION_FEE_INR = 499;
 
-export type ReservationKind = "experience" | "date_invitation_reservation";
+export type ReservationKind = "experience" | "date_invitation_reservation" | "table_reservation";
 
 export interface ReservationEmailTemplateInput {
   reservationId: string;
@@ -273,8 +273,11 @@ export function reservationStatusTone(
 
 export interface AdminUnifiedReservation {
   id: string;
-  reservationType: "experience" | "date_invitation";
-  reservationTypeLabel: "Experience Reservation" | "Date Invitation Reservation";
+  reservationType: "experience" | "date_invitation" | "table_reservation";
+  reservationTypeLabel:
+    | "Experience Reservation"
+    | "Date Invitation Reservation"
+    | "Table Reservation";
   userId: string;
   userName: string;
   userEmail: string;
@@ -316,9 +319,10 @@ export function buildUnifiedAdminReservations(params: {
   for (const b of params.bookings) {
     const member = userMap.get(b.userId);
     const partner = b.partnerId ? userMap.get(b.partnerId) : null;
-    const exp = expMap.get(b.experienceId);
+    const exp = b.experienceId ? expMap.get(b.experienceId) : undefined;
     const cafe = b.cafeId ? cafeMap.get(b.cafeId) : null;
     const payment = b.paymentId ? paymentMap.get(b.paymentId) : undefined;
+    const isTableReservation = b.bookingType === "table_reservation" || !b.experienceId;
 
     const payStatus: NormalizedPaymentStatus =
       payment?.status === "failed"
@@ -347,13 +351,17 @@ export function buildUnifiedAdminReservations(params: {
 
     items.push({
       id: b.id,
-      reservationType: "experience",
-      reservationTypeLabel: "Experience Reservation",
+      reservationType: isTableReservation ? "table_reservation" : "experience",
+      reservationTypeLabel: isTableReservation ? "Table Reservation" : "Experience Reservation",
       userId: b.userId,
       userName: displayUserName,
       userEmail: b.contactEmail?.trim() || member?.email || "—",
       partnerName: partner ? partner.firstName : null,
-      detailsTitle: exp?.title ?? "Curated Experience",
+      detailsTitle: isTableReservation
+        ? cafe?.name
+          ? `Reserve a Table · ${cafe.name}`
+          : "Reserve a Table by Datevra"
+        : (exp?.title ?? "Curated Experience"),
       venue: b.venue || cafe?.name || "Partner Venue",
       city: cafe?.city ?? exp?.city ?? null,
       bookingDate: b.date,
@@ -457,7 +465,7 @@ export function filterAndSortAdminReservations(
   items: AdminUnifiedReservation[],
   opts: {
     search?: string;
-    typeFilter?: "all" | "experience" | "date_invitation";
+    typeFilter?: "all" | "experience" | "date_invitation" | "table_reservation";
     reservationStatus?: "all" | NormalizedReservationStatus;
     paymentStatus?: "all" | NormalizedPaymentStatus;
     sort?: AdminReservationSort;

@@ -66,7 +66,7 @@ function makeSub(overrides: Partial<Subscription> = {}): Subscription {
 // ---------------------------------------------------------------------------
 // 1–4. Exact Datevra Tier Mapping & Distinct Progressive Visual Identity
 // ---------------------------------------------------------------------------
-test("1. Free member displays FREE badge with clean standard appearance", () => {
+test("1. Free member renders NO visual FREE badge while resolving cleanly as free tier", () => {
   const freeUser = makeProfile({ plan: null, planExpiresAt: null });
   const tier = resolveMembershipTier(freeUser);
   assert.equal(tier.key, "free");
@@ -78,9 +78,7 @@ test("1. Free member displays FREE badge with clean standard appearance", () => 
   assert.equal(tier.topAccentBarClassName, "");
 
   const html = renderToStaticMarkup(React.createElement(MembershipTierBadge, { profile: freeUser }));
-  assert.match(html, /data-tier="free"/);
-  assert.match(html, /aria-label="Free membership"/);
-  assert.match(html, />FREE</);
+  assert.equal(html, "", "Free tier must render no FREE badge or replacement label");
 
   const barHtml = renderToStaticMarkup(React.createElement(TierAccentBar, { tier }));
   assert.equal(barHtml, "", "Free tier renders no extra top shimmer bar");
@@ -185,9 +183,8 @@ test("5. Expired paid membership falls back to FREE (profile expiry, expired sub
     const html = renderToStaticMarkup(
       React.createElement(MembershipTierBadge, { profile: expiredProfile }),
     );
-    assert.match(html, /data-tier="free"/);
-    assert.match(html, />FREE</);
-    assert.doesNotMatch(html, /SELECT|SIGNATURE|PRIVÉ/);
+    assert.equal(html, "", "Expired membership falling back to free must render no FREE badge");
+    assert.doesNotMatch(html, /FREE|SELECT|SIGNATURE|PRIVÉ/);
   }
 
   // Expired authoritative Subscription overrides stale profile.plan
@@ -269,9 +266,9 @@ test("6. Missing, null, undefined, or unrecognized membership data falls back to
 // ---------------------------------------------------------------------------
 // 7. Discover ProfileCard Renders Correct Tier Identity & Zero Duplicate Badges
 // ---------------------------------------------------------------------------
-test("7. Discover ProfileCard displays exact tier badge and progressive styling for all 4 tiers", () => {
-  const cases: Array<{ plan: PlanId | null; expectedTier: string; expectedLabel: string }> = [
-    { plan: null, expectedTier: "free", expectedLabel: "FREE" },
+test("7. Discover ProfileCard omits FREE badge for free members and renders exact paid badges for paid tiers", () => {
+  const cases: Array<{ plan: PlanId | null; expectedTier: string; expectedLabel: string | null }> = [
+    { plan: null, expectedTier: "free", expectedLabel: null },
     { plan: "connect", expectedTier: "select", expectedLabel: "SELECT" },
     { plan: "plus", expectedTier: "signature", expectedLabel: "SIGNATURE" },
     { plan: "elite", expectedTier: "prive", expectedLabel: "PRIVÉ" },
@@ -288,13 +285,17 @@ test("7. Discover ProfileCard displays exact tier badge and progressive styling 
     );
 
     assert.match(html, new RegExp(`data-tier="${expectedTier}"`));
-    assert.match(html, new RegExp(`>${expectedLabel}<`));
     assert.match(html, /Full Profile/);
     assert.match(html, /Aarav, 27/);
 
-    // Verify no duplicate tier badges on the same card
     const badgeMatches = html.match(/aria-label="(Free|Select|Signature|Privé) membership"/g) ?? [];
-    assert.equal(badgeMatches.length, 1, `Expected exactly 1 tier badge on ${expectedLabel} card`);
+    if (expectedLabel === null) {
+      assert.doesNotMatch(html, />FREE</);
+      assert.equal(badgeMatches.length, 0, "Free ProfileCard must render zero tier badges");
+    } else {
+      assert.match(html, new RegExp(`>${expectedLabel}<`));
+      assert.equal(badgeMatches.length, 1, `Expected exactly 1 tier badge on ${expectedLabel} card`);
+    }
 
     // Verify no private billing/expiry/price data leaks onto profile cards
     assert.doesNotMatch(html, /₹499|₹799|₹1,199|planExpiresAt|sub-/);
@@ -305,10 +306,10 @@ test("7. Discover ProfileCard displays exact tier badge and progressive styling 
 // 8 & 9. Full Profile Views & Other Member Profile Surfaces Integration Check
 // ---------------------------------------------------------------------------
 test("8 & 9. All member-display surfaces wire MembershipTierBadge cleanly with PlanBadge alignment", () => {
-  // PlanBadge delegates to MembershipTierBadge across all 4 tiers
-  assert.match(
+  // PlanBadge delegates to MembershipTierBadge (no badge for null/free; paid badges intact)
+  assert.equal(
     renderToStaticMarkup(React.createElement(PlanBadge, { plan: null })),
-    /data-tier="free"[\s\S]*>FREE</,
+    "",
   );
   assert.match(
     renderToStaticMarkup(React.createElement(PlanBadge, { plan: "connect" })),

@@ -312,11 +312,17 @@ const BOOKING_PAYMENT_STATUS: Record<string, DateBooking["paymentStatus"]> = {
 };
 
 export function mapBooking(r: Row): DateBooking {
+  const rawExpId = (r.experience_id as string | null) ?? null;
+  const bookingType: DateBooking["bookingType"] =
+    str(r.booking_type) === "table_reservation" || !rawExpId
+      ? "table_reservation"
+      : "experience";
   return {
     id: str(r.id),
     userId: str(r.user_id),
     partnerId: (r.partner_id as string | null) ?? null,
-    experienceId: str(r.experience_id),
+    experienceId: rawExpId,
+    bookingType,
     cafeId: (r.cafe_id as string | null) ?? null,
     date: str(r.date),
     time: str(r.time),
@@ -538,6 +544,7 @@ export function mapSettings(r: Row): PlatformSettings {
     razorpayTestMode: bool(r.razorpay_test_mode, true),
     supportEmail: str(r.support_email, "care@datevra.in"),
     announcements,
+    premiumExperiencesEnabled: bool(r.premium_experiences_enabled, false),
   };
 }
 
@@ -550,6 +557,7 @@ export function unmapSettings(s: PlatformSettings): Row {
     announcements: s.announcements
       ? s.announcements.split("\n").map((x) => x.trim()).filter(Boolean)
       : [],
+    premium_experiences_enabled: Boolean(s.premiumExperiencesEnabled),
   };
 }
 

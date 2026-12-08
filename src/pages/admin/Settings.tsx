@@ -114,6 +114,19 @@ export default function Settings() {
               <Toggle on={form.razorpayTestMode} onClick={() => set("razorpayTestMode", !form.razorpayTestMode)} />
             </div>
 
+            <div className="flex items-start sm:items-center justify-between gap-4">
+              <div>
+                <p className="text-ivory font-medium">Premium Date Experiences</p>
+                <p className="text-xs text-mist mt-1">
+                  Keep OFF to offer ₹499/- café table reservations only on Experiences. Existing Premium Date data remains safely preserved.
+                </p>
+              </div>
+              <Toggle
+                on={Boolean(form.premiumExperiencesEnabled)}
+                onClick={() => set("premiumExperiencesEnabled", !form.premiumExperiencesEnabled)}
+              />
+            </div>
+
             <Field label="Support email">
               <input
                 value={form.supportEmail}

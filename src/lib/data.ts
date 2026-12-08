@@ -19,6 +19,7 @@ import type {
   CreateDateInvitationReservationOrderResult,
   CreateExperienceOrderInput,
   CreateManualDateOfferInput,
+  CreateTableReservationOrderInput,
   DailyUsage,
   DateApplication,
   DateBooking,
@@ -55,6 +56,7 @@ import type {
   RevokeComplimentaryPassResult,
   VerifyDateInvitationReservationPaymentResult,
   VerifyExperiencePaymentResult,
+  VerifyTableReservationPaymentResult,
 } from "./types";
 
 /* =====================================================================
@@ -178,6 +180,15 @@ export interface Backend {
     userId: string,
     razorpayDetails?: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string },
   ): Promise<VerifyExperiencePaymentResult>;
+  createTableReservationOrder(
+    userId: string,
+    input: CreateTableReservationOrderInput,
+  ): Promise<Payment>;
+  verifyTableReservationPayment(
+    paymentId: string,
+    userId: string,
+    razorpayDetails?: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string },
+  ): Promise<VerifyTableReservationPaymentResult>;
   createDateInvitationReservationOrder(
     userId: string,
     input: CreateDateInvitationReservationOrderInput,
@@ -375,6 +386,8 @@ export const demoBackend: Backend = {
   verifyPayment: (id, a) => Promise.resolve(mock.verifyPayment(id, a)),
   createExperienceOrder: (u, i) => Promise.resolve(mock.createExperienceOrder(u, i)),
   verifyExperiencePayment: (pid, uid) => Promise.resolve(mock.verifyExperiencePayment(pid, uid)),
+  createTableReservationOrder: (u, i) => Promise.resolve(mock.createTableReservationOrder(u, i)),
+  verifyTableReservationPayment: (pid, uid) => Promise.resolve(mock.verifyTableReservationPayment(pid, uid)),
   createDateInvitationReservationOrder: (u, i) =>
     Promise.resolve(mock.createDateInvitationReservationOrder(u, i)),
   verifyDateInvitationReservationPayment: (pid, uid) =>

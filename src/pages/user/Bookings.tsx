@@ -95,7 +95,9 @@ function BookingCard({ booking, exp, partner }: BookingRow) {
           </span>
           <div className="min-w-0 flex-1 pt-0.5">
             <h3 className="font-display text-xl sm:text-[1.35rem] leading-snug text-ivory break-words">
-              {exp?.title ?? "Curated date"}
+              {booking.bookingType === "table_reservation" || !booking.experienceId
+                ? "Reserve a Table by Datevra"
+                : (exp?.title ?? "Curated date")}
             </h3>
           </div>
         </div>
@@ -201,7 +203,9 @@ export default function Bookings() {
         b.myManualDateOffers(user.id).catch(() => [] as ManualDateOffer[]),
         b.myDateInvitations(user.id).catch(() => [] as DateInvitation[]),
       ]);
-      const exps = await Promise.all(all.map((x) => b.getExperience(x.experienceId)));
+      const exps = await Promise.all(
+        all.map((x) => (x.experienceId ? b.getExperience(x.experienceId) : Promise.resolve(undefined))),
+      );
       const parts = await Promise.all(
         all.map((x) => (x.partnerId ? b.getUser(x.partnerId) : Promise.resolve(undefined))),
       );
@@ -218,14 +222,22 @@ export default function Bookings() {
             return b.getUser(otherId).catch(() => undefined);
           }),
         ),
-        Promise.all(autoList.map((o) => b.getExperience(o.experienceId).catch(() => undefined))),
+        Promise.all(
+          autoList.map((o) =>
+            o.experienceId ? b.getExperience(o.experienceId).catch(() => undefined) : Promise.resolve(undefined),
+          ),
+        ),
         Promise.all(
           manualList.map((o) => {
             const otherId = o.userA === user.id ? o.userB : o.userA;
             return b.getUser(otherId).catch(() => undefined);
           }),
         ),
-        Promise.all(manualList.map((o) => b.getExperience(o.experienceId).catch(() => undefined))),
+        Promise.all(
+          manualList.map((o) =>
+            o.experienceId ? b.getExperience(o.experienceId).catch(() => undefined) : Promise.resolve(undefined),
+          ),
+        ),
       ]);
 
       return {

@@ -274,26 +274,55 @@ export default function Chat() {
   );
   const isMobileActiveThread = Boolean(active && mobileVp.isMobile);
 
-  // Prevent document/body scroll bounce and accidental outer scrolling while an active
-  // mobile conversation occupies the visual viewport; cleanly restored on exit/unmount.
+  // Prevent document/body scroll bounce and accidental outer scrolling/panning while an
+  // active mobile conversation occupies the full visual viewport; cleanly restored on exit.
   useEffect(() => {
     if (!isMobileActiveThread) return;
     const html = document.documentElement;
     const body = document.body;
     const prevHtmlOverflow = html.style.overflow;
     const prevBodyOverflow = body.style.overflow;
+    const prevHtmlHeight = html.style.height;
+    const prevBodyHeight = body.style.height;
     const prevHtmlOverscroll = html.style.overscrollBehaviorY;
     const prevBodyOverscroll = body.style.overscrollBehaviorY;
 
-    window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior });
+    const lockScrollToTop = () => {
+      if (window.scrollY !== 0 || window.scrollX !== 0) {
+        window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior });
+      }
+      if (html.scrollTop !== 0) html.scrollTop = 0;
+      if (body.scrollTop !== 0) body.scrollTop = 0;
+    };
+
+    lockScrollToTop();
     html.style.overflow = "hidden";
     body.style.overflow = "hidden";
+    html.style.height = "100%";
+    body.style.height = "100%";
     html.style.overscrollBehaviorY = "none";
     body.style.overscrollBehaviorY = "none";
 
+    const handleFocusOrViewport = () => {
+      lockScrollToTop();
+      window.requestAnimationFrame(lockScrollToTop);
+    };
+
+    const vv = window.visualViewport;
+    window.addEventListener("scroll", lockScrollToTop, { passive: true });
+    document.addEventListener("focusin", handleFocusOrViewport);
+    vv?.addEventListener("resize", handleFocusOrViewport);
+    vv?.addEventListener("scroll", handleFocusOrViewport);
+
     return () => {
+      window.removeEventListener("scroll", lockScrollToTop);
+      document.removeEventListener("focusin", handleFocusOrViewport);
+      vv?.removeEventListener("resize", handleFocusOrViewport);
+      vv?.removeEventListener("scroll", handleFocusOrViewport);
       html.style.overflow = prevHtmlOverflow;
       body.style.overflow = prevBodyOverflow;
+      html.style.height = prevHtmlHeight;
+      body.style.height = prevBodyHeight;
       html.style.overscrollBehaviorY = prevHtmlOverscroll;
       body.style.overscrollBehaviorY = prevBodyOverscroll;
     };
@@ -745,7 +774,13 @@ export default function Chat() {
   if (!me) return null;
 
   return (
-    <div className="relative overflow-x-clip">
+    <div
+      className={
+        isMobileActiveThread
+          ? "relative h-full overflow-hidden md:h-auto md:overflow-x-clip"
+          : "relative overflow-x-clip"
+      }
+    >
       {/* Dreamy ambient glows */}
       <div aria-hidden className="pointer-events-none absolute -top-24 -left-24 h-72 w-72 rounded-full bg-burgundy/30 blur-[110px]" />
       <div aria-hidden className="pointer-events-none absolute top-1/3 -right-24 h-80 w-80 rounded-full bg-rosegold/15 blur-[120px]" />
@@ -870,10 +905,8 @@ export default function Chat() {
             style={
               isMobileActiveThread
                 ? {
-                    top: `${mobileVp.viewportOffsetTop + APP_HEADER_HEIGHT_PX}px`,
-                    height: mobileVp.keyboardOpen
-                      ? `${Math.max(200, mobileVp.viewportHeight - APP_HEADER_HEIGHT_PX)}px`
-                      : `calc(${Math.max(220, mobileVp.viewportHeight - APP_HEADER_HEIGHT_PX)}px - ${BOTTOM_NAV_HEIGHT_PX}px - env(safe-area-inset-bottom))`,
+                    top: `${mobileVp.viewportOffsetTop}px`,
+                    height: `${Math.max(220, mobileVp.viewportHeight)}px`,
                   }
                 : mobileVp.isMobile && !active
                   ? {
@@ -885,7 +918,7 @@ export default function Chat() {
             }
             className={
               isMobileActiveThread
-                ? "fixed inset-x-0 z-30 flex flex-col px-2.5 py-2 md:static md:inset-auto md:z-auto md:flex-row md:p-0 md:gap-4 md:h-[calc(100dvh-250px)] md:min-h-[460px]"
+                ? "fixed inset-x-0 z-50 flex flex-col p-0 bg-[#0b0612] md:static md:inset-auto md:z-auto md:flex-row md:p-0 md:bg-transparent md:gap-4 md:h-[calc(100dvh-250px)] md:min-h-[460px]"
                 : "flex gap-4 min-h-[220px] md:h-[calc(100dvh-250px)] md:min-h-[460px]"
             }
           >
@@ -996,7 +1029,11 @@ export default function Chat() {
             {/* ── Message pane ──────────────────────────────────── */}
             <div
               ref={messagePaneRef}
-              className={`${active ? "flex" : "hidden md:flex"} flex-col flex-1 min-h-0 glass rounded-3xl overflow-hidden min-w-0 relative`}
+              className={`${active ? "flex" : "hidden md:flex"} flex-col flex-1 min-h-0 overflow-hidden min-w-0 relative transition-opacity duration-200 ${
+                isMobileActiveThread
+                  ? "bg-[#0b0612] rounded-none border-0 md:glass md:rounded-3xl"
+                  : "glass rounded-3xl"
+              }`}
             >
               {!active || !partner ? (
                 <div className="flex-1 flex items-center justify-center p-8">
@@ -1025,7 +1062,11 @@ export default function Chat() {
                   <div
                     ref={chatHeaderRef}
                     data-chat-thread-header="true"
-                    className="border-b border-white/10 bg-white/[0.02] px-2.5 sm:px-4 py-2.5 flex items-center gap-1.5 sm:gap-3 shrink-0 min-w-0"
+                    className={`border-b shrink-0 min-w-0 flex items-center gap-1.5 sm:gap-3 ${
+                      isMobileActiveThread
+                        ? "border-rosegold/20 bg-[#100817]/96 backdrop-blur-xl px-2 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 md:px-4 md:py-2.5"
+                        : "border-white/10 bg-white/[0.02] px-2.5 sm:px-4 py-2.5"
+                    }`}
                   >
                     <button
                       type="button"
@@ -1163,6 +1204,14 @@ export default function Chat() {
                               >
                                 Unmatch
                               </button>
+                              <div className="hairline my-1" />
+                              <Link
+                                to="/chat/blocked"
+                                onClick={() => setMenuOpen(false)}
+                                className="w-full text-left px-3 min-h-[44px] flex items-center text-sm text-ivory-dim hover:text-ivory hover:bg-white/5 rounded-xl transition-colors"
+                              >
+                                Blocked Users
+                              </Link>
                             </motion.div>
                           </>
                         )}
@@ -1313,7 +1362,15 @@ export default function Chat() {
                   {/* Composer */}
                   <div
                     ref={composerRef}
-                    className="relative border-t border-white/10 bg-white/[0.02] px-2.5 sm:px-4 pt-2.5 pb-2.5 lg:pb-3 shrink-0"
+                    className={`relative border-t px-2.5 sm:px-4 pt-2.5 shrink-0 ${
+                      isMobileActiveThread
+                        ? `border-rosegold/20 bg-[#100817]/98 backdrop-blur-xl ${
+                            mobileVp.keyboardOpen
+                              ? "pb-2.5"
+                              : "pb-[max(0.625rem,env(safe-area-inset-bottom))]"
+                          } md:pb-2.5 lg:pb-3`
+                        : "border-white/10 bg-white/[0.02] pb-2.5 lg:pb-3"
+                    }`}
                   >
                     {/* Emoji Picker anchored directly above the composer (never overlaps composer or clips horizontally) */}
                     <AnimatePresence>
@@ -1419,6 +1476,23 @@ export default function Chat() {
                         className="input-lux rounded-full px-5 py-3 text-base flex-1 min-w-0"
                         placeholder={`Message ${partner.firstName}…`}
                         value={input}
+                        onFocus={() => {
+                          if (mobileVp.isMobile) {
+                            setShowEmoji(false);
+                            window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior });
+                            document.documentElement.scrollTop = 0;
+                            document.body.scrollTop = 0;
+                            if (isNearBottomRef.current) {
+                              window.setTimeout(() => {
+                                const el = messagesContainerRef.current;
+                                if (el && isNearBottomRef.current) {
+                                  el.scrollTop = el.scrollHeight;
+                                  lastScrollTopRef.current = el.scrollTop;
+                                }
+                              }, 120);
+                            }
+                          }
+                        }}
                         onChange={(e) => handleInput(e.target.value)}
                         maxLength={2000}
                         aria-label={`Message ${partner.firstName}`}

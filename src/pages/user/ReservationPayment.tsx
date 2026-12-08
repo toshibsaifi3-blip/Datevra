@@ -111,9 +111,11 @@ export default function ReservationPayment() {
           amount: Math.round(payload.amountInr * 100),
           currency: payload.currency,
           name:
-            payload.kind === "experience"
-              ? "Datevra Experiences"
-              : "Datevra Reservations",
+            payload.kind === "table_reservation"
+              ? "Datevra Table Reservations"
+              : payload.kind === "experience"
+                ? "Datevra Experiences"
+                : "Datevra Reservations",
           description: `${payload.title} · ${payload.venue}`,
           prefill: {
             name: payload.contactName,
@@ -133,7 +135,21 @@ export default function ReservationPayment() {
         };
       }
 
-      if (payload.kind === "experience") {
+      if (payload.kind === "table_reservation") {
+        const res = await db.verifyTableReservationPayment(payload.paymentId, user.id, proof);
+        setPaymentStatus("paid");
+        clearPendingReservationCheckout();
+        setConfirmed({
+          reservationId: res.bookingId ?? payload.paymentId,
+          paymentReference: res.paymentReference || res.payment.razorpayPaymentId || res.payment.id,
+          amountInr: res.payment.amount,
+          confirmedAt: res.confirmedAt ?? new Date().toISOString(),
+          emailSent: res.emailSent,
+          emailReason: res.emailReason,
+          message: res.confirmationMessage || RESERVATION_CONFIRMED_MESSAGE,
+        });
+        toast(RESERVATION_CONFIRMED_MESSAGE, "gold");
+      } else if (payload.kind === "experience") {
         const res = await db.verifyExperiencePayment(payload.paymentId, user.id, proof);
         setPaymentStatus("paid");
         clearPendingReservationCheckout();
@@ -292,9 +308,11 @@ export default function ReservationPayment() {
               <div className="flex flex-wrap justify-between gap-2 border-b border-white/5 pb-2.5">
                 <span className="text-mist">Reservation Type</span>
                 <span className="text-ivory font-medium">
-                  {payload.kind === "experience"
-                    ? "Experience Reservation"
-                    : "Date Invitation Reservation"}
+                  {payload.kind === "table_reservation"
+                    ? "Table Reservation"
+                    : payload.kind === "experience"
+                      ? "Experience Reservation"
+                      : "Date Invitation Reservation"}
                 </span>
               </div>
 
@@ -387,7 +405,9 @@ export default function ReservationPayment() {
                 to="/experiences"
                 className="btn-ghost rounded-full px-6 py-3 min-h-[46px] inline-flex items-center justify-center text-sm"
               >
-                Explore More Experiences
+                {payload.kind === "table_reservation"
+                  ? "Explore Curated Venues"
+                  : "Explore More Experiences"}
               </Link>
             </div>
           </div>
@@ -418,9 +438,11 @@ export default function ReservationPayment() {
           <div className="relative flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-[0.7rem] uppercase tracking-[0.26em] text-rosegold">
-                {payload.kind === "experience"
-                  ? "Experience Reservation Payment"
-                  : "Date Invitation Reservation Payment"}
+                {payload.kind === "table_reservation"
+                  ? "Table Reservation Payment"
+                  : payload.kind === "experience"
+                    ? "Experience Reservation Payment"
+                    : "Date Invitation Reservation Payment"}
               </p>
               <h1 className="font-display text-2xl sm:text-3xl text-ivory mt-1.5 leading-tight">
                 Complete Payment to Confirm

@@ -32,6 +32,7 @@ import {
   serviceRole,
   activateVerifiedPayment,
   activateVerifiedExperiencePayment,
+  activateVerifiedTableReservationPayment,
   activateVerifiedInvitationReservationPayment,
   markBookingEmailSent,
   markInvitationReservationEmailSent,
@@ -304,6 +305,112 @@ serve(async (req) => {
         detail: `Experience payment ${paymentId} activation failed: ${(e as Error).message}`,
       });
       return json({ error: "Could not confirm your experience reservation. Please contact support." }, 500);
+    }
+  }
+
+  // ---- Flow 4: Standalone Café Table Reservation Payment ----
+  if (payment.kind === "table_reservation") {
+    const meta = (payment.metadata ?? {}) as Record<string, unknown>;
+    const cafeId = typeof meta.cafeId === "string" ? meta.cafeId.trim() : "";
+    if (!cafeId) {
+      return json({ error: "Café information missing for this table reservation." }, 400);
+    }
+
+    const { data: cafe } = await db
+      .from("cafes")
+      .select("id, name, city, reservation_fee")
+      .eq("id", cafeId)
+      .single();
+
+    const expectedFee =
+      typeof cafe?.reservation_fee === "number" && cafe.reservation_fee > 0
+        ? Math.round(cafe.reservation_fee)
+        : DEFAULT_CAFE_FEE_INR;
+
+    if (!cafe || Number(payment.amount) !== expectedFee) {
+      console.warn("[verify-payment] Table reservation amount mismatch for payment", paymentId);
+      await db.from("activity_logs").insert({
+        actor_id: userId,
+        actor_role: "system",
+        action: "payment.amount_mismatch",
+        detail: `Table reservation payment ${paymentId} amount ${payment.amount} != cafe ${cafeId} fee ${expectedFee}. Held for review.`,
+      });
+      return json({ error: "Payment verification failed. Please contact support." }, 402);
+    }
+
+    if (payment.status !== "pending" && payment.status !== "verified") {
+      return json({ error: `Payment is ${payment.status}` }, 409);
+    }
+
+    try {
+      const activated = await activateVerifiedTableReservationPayment(
+        db,
+        String(paymentId),
+        String(razorpayPaymentId),
+        "razorpay",
+      );
+
+      let emailSent = Boolean(activated.confirmation_email_sent_at);
+      let emailReason: string | undefined = emailSent ? "ALREADY_SENT" : undefined;
+
+      if (!emailSent && activated.booking_id && activated.contact_email) {
+        const emailRes = await sendReservationConfirmationEmail({
+          to: activated.contact_email,
+          contactName: activated.contact_name ?? "Datevra Member",
+          reservationId: activated.booking_id,
+          bookingName: "Reserve a Table by Datevra",
+          venue: activated.venue ?? `${cafe.name}, ${cafe.city}`,
+          date: activated.date ?? "",
+          time: activated.time ?? "",
+          guestCount: activated.guest_count ?? 2,
+          amountInr: activated.amount ?? Number(payment.amount),
+          paymentReference: activated.payment_reference ?? String(razorpayPaymentId),
+          note: typeof meta.note === "string" ? meta.note : null,
+        });
+        emailSent = emailRes.sent;
+        emailReason = emailRes.reason;
+        if (emailRes.sent) {
+          await markBookingEmailSent(db, activated.booking_id);
+        } else {
+          await recordReservationEmailError(
+            db,
+            "table_reservation",
+            activated.booking_id,
+            emailRes.reason || "EMAIL_DISPATCH_FAILED",
+          );
+        }
+      }
+
+      return json({
+        ok: true,
+        already: Boolean(activated.already_verified),
+        confirmationMessage: CONFIRMATION_MESSAGE,
+        reservationStatus: "CONFIRMED",
+        paymentId: activated.payment_id,
+        bookingId: activated.booking_id,
+        cafeId: activated.cafe_id,
+        cafeName: activated.cafe_name,
+        venue: activated.venue,
+        date: activated.date,
+        time: activated.time,
+        guestCount: activated.guest_count,
+        amount: activated.amount,
+        paymentReference: activated.payment_reference ?? String(razorpayPaymentId),
+        verifiedAt: activated.verified_at,
+        paidAt: activated.paid_at,
+        confirmedAt: activated.confirmed_at,
+        emailSent,
+        emailReason,
+      });
+    } catch (e) {
+      console.error("[verify-payment] Table reservation activation failed:", e);
+      await db.from("activity_logs").insert({
+        actor_id: userId,
+        actor_role: "system",
+        action: "payment.activation_failed",
+        detail: `Table reservation payment ${paymentId} activation failed: ${(e as Error).message}`,
+      });
+      return json({ error: "Could not confirm your table reservation. Please contact support." }, 500);
     }
   }
 

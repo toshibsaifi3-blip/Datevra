@@ -151,6 +151,46 @@ export async function activateVerifiedInvitationReservationPayment(
   return (data ?? {}) as ActivatedInvitationReservationPaymentResult;
 }
 
+export interface ActivatedTableReservationPaymentResult {
+  already_verified: boolean;
+  payment_id: string;
+  booking_id: string | null;
+  cafe_id: string | null;
+  cafe_name: string | null;
+  cafe_city: string | null;
+  venue: string | null;
+  date: string | null;
+  time: string | null;
+  guest_count: number | null;
+  amount: number | null;
+  payment_reference: string | null;
+  contact_name: string | null;
+  contact_email: string | null;
+  verified_at: string | null;
+  paid_at: string | null;
+  confirmed_at: string | null;
+  reservation_status: string | null;
+  confirmation_email_sent_at: string | null;
+  confirmation_email_error: string | null;
+}
+
+export async function activateVerifiedTableReservationPayment(
+  db: SupabaseClient,
+  paymentId: string,
+  razorpayPaymentId: string,
+  method = "razorpay",
+): Promise<ActivatedTableReservationPaymentResult> {
+  const { data, error } = await db.rpc("service_activate_verified_table_reservation_payment", {
+    p_payment_id: paymentId,
+    p_razorpay_payment_id: razorpayPaymentId,
+    p_method: method,
+  });
+  if (error) {
+    throw new Error(`Could not activate verified table reservation payment: ${error.message}`);
+  }
+  return (data ?? {}) as ActivatedTableReservationPaymentResult;
+}
+
 export async function markBookingEmailSent(
   db: SupabaseClient,
   bookingId: string,
@@ -177,7 +217,7 @@ export async function markInvitationReservationEmailSent(
 
 export async function recordReservationEmailError(
   db: SupabaseClient,
-  kind: "experience" | "date_invitation_reservation",
+  kind: "experience" | "table_reservation" | "date_invitation_reservation",
   recordId: string,
   reason: string,
 ): Promise<void> {

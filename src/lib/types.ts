@@ -208,7 +208,8 @@ export interface DateBooking {
   id: string;
   userId: string;
   partnerId: string | null;
-  experienceId: string;
+  experienceId: string | null;
+  bookingType?: "experience" | "table_reservation";
   cafeId: string | null;
   date: string;
   time: string;
@@ -248,6 +249,33 @@ export interface VerifyExperiencePaymentResult {
   confirmedAt?: string | null;
   reservationStatus?: "CONFIRMED";
   confirmationMessage?: string;
+  emailSent: boolean;
+  emailReason?: string;
+}
+
+export interface CreateTableReservationOrderInput {
+  cafeId: string;
+  reservationDate: string;
+  preferredTime: string;
+  guestCount?: number;
+  contactName?: string;
+  contactEmail?: string;
+  note?: string;
+}
+
+export interface VerifyTableReservationPaymentResult {
+  payment: Payment;
+  bookingId: string | null;
+  cafeId?: string | null;
+  cafeName?: string | null;
+  venue?: string | null;
+  date?: string | null;
+  time?: string | null;
+  guestCount?: number;
+  paymentReference?: string | null;
+  confirmedAt?: string | null;
+  reservationStatus: "CONFIRMED";
+  confirmationMessage: string;
   emailSent: boolean;
   emailReason?: string;
 }
@@ -323,7 +351,12 @@ export interface Cafe {
 }
 
 export type PaymentStatus = "pending" | "verified" | "failed" | "refunded";
-export type PaymentKind = "membership" | "experience" | "date_invitation_reservation" | "cash";
+export type PaymentKind =
+  | "membership"
+  | "experience"
+  | "date_invitation_reservation"
+  | "table_reservation"
+  | "cash";
 
 export interface Payment {
   id: string;
@@ -441,6 +474,7 @@ export interface PlatformSettings {
   razorpayTestMode: boolean;
   supportEmail: string;
   announcements: string;
+  premiumExperiencesEnabled?: boolean;
 }
 
 /* ---------------- Complimentary passes ---------------- */

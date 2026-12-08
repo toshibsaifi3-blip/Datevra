@@ -133,4 +133,19 @@ describe("DATEVRA — Mobile Chat Viewport & Android Keyboard Stability", () => 
     assert.match(hookSrc, /document\.removeEventListener\("focusin"/);
     assert.match(hookSrc, /document\.removeEventListener\("focusout"/);
   });
+
+  it("5. Active mobile chat renders edge-to-edge full-screen Instagram DM mode without outer navbar or rounded card box", () => {
+    const chatSrc = read("src/pages/user/Chat.tsx");
+    const layoutSrc = read("src/components/layout.tsx");
+
+    // Outer navbar and bottom nav are hidden when active thread is open on mobile
+    assert.match(layoutSrc, /isMobileActiveChat\s*\?\s*"hidden md:block fixed inset-x-0"/);
+    assert.match(layoutSrc, /isMobileActiveChat\)\s*;/);
+
+    // Active mobile thread uses exact visualViewport height starting at viewportOffsetTop (no APP_HEADER_HEIGHT_PX push)
+    assert.match(chatSrc, /top:\s*`\$\{mobileVp\.viewportOffsetTop\}px`/);
+    assert.match(chatSrc, /height:\s*`\$\{Math\.max\(220,\s*mobileVp\.viewportHeight\)\}px`/);
+    assert.match(chatSrc, /fixed inset-x-0 z-50 flex flex-col p-0 bg-\[#0b0612\]/);
+    assert.match(chatSrc, /bg-\[#0b0612\] rounded-none border-0 md:glass md:rounded-3xl/);
+  });
 });

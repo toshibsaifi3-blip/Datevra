@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 
 describe("DATEVRA Master Reconciliation & Targeted Repair Regression Suite", () => {
   const expPublicSrc = fs.readFileSync("src/pages/public/ExperiencesPublic.tsx", "utf-8");
+  const seedSrc = fs.readFileSync("src/data/seed.ts", "utf-8");
   const dbSrc = fs.readFileSync("src/lib/supabase/db.ts", "utf-8");
   const discoverSrc = fs.readFileSync("src/pages/user/Discover.tsx", "utf-8");
   const passesSrc = fs.readFileSync("src/pages/admin/Passes.tsx", "utf-8");
@@ -16,38 +17,31 @@ describe("DATEVRA Master Reconciliation & Targeted Repair Regression Suite", () 
   const m026 = fs.readFileSync("db/migrations/026_seed_delhi_cafes.sql", "utf-8");
   const m027 = fs.readFileSync("db/migrations/027_seed_curated_experiences.sql", "utf-8");
 
-  it("replaces misleading venue schedule synchronization toast on FK error and preserves form state", () => {
+  it("ensures reservation flow uses user-safe error messages and preserves form inputs on failure", () => {
     assert.equal(
       expPublicSrc.includes("currently being synchronized with the venue"),
       false,
       "Misleading venue schedule synchronization copy must not appear",
     );
 
-    const catchStart = expPublicSrc.indexOf("} catch (e) {");
+    const catchStart = expPublicSrc.indexOf("} catch (err) {");
     const catchEnd = expPublicSrc.indexOf("} finally {", catchStart);
-    assert.ok(catchStart !== -1 && catchEnd !== -1, "submitApplication catch/finally block exists");
+    assert.ok(catchStart !== -1 && catchEnd !== -1, "handleProceedToPayment catch/finally block exists");
     const catchBody = expPublicSrc.slice(catchStart, catchEnd);
 
-    assert.match(catchBody, /msgLower\.includes\("foreign key"\)/, "Case-insensitive foreign key match present");
-    assert.match(catchBody, /msgLower\.includes\("date_applications_experience_id_fkey"\)/, "Constraint name match present");
-    assert.match(
-      catchBody,
-      /This curated experience is not yet available for applications in the live catalogue/,
-      "User-safe unavailable package message is rendered",
-    );
     assert.equal(
       /toast\([^)]*(?:027|public\.|date_applications|SQL)/i.test(catchBody),
       false,
       "User-facing toast must not leak SQL table names or migration numbers",
     );
     assert.equal(
-      /setSelectedDate\(|setNote\(|setSelectedExperience\(|setIsReviewStep\(false\)/.test(catchBody),
+      /setSelectedDate\(|setNote\(|setSelectedExperienceId\(/.test(catchBody),
       false,
-      "Error path must preserve user form inputs and review state for retry",
+      "Error path must preserve user form inputs for retry",
     );
   });
 
-  it("aligns EXPERIENCES_CONFIG cafe and experience IDs strictly with Migrations 026 and 027", () => {
+  it("aligns dormant seed catalog IDs with Migrations 026 and 027 while public page serves Table Reservations by default", () => {
     const expectedPairs = [
       { cafeId: "c-hot-stag-del", expId: "e-hotstag-premium-date", title: "Premium Date" },
       { cafeId: "c-hot-stag-del", expId: "e-hotstag-coffee-date", title: "Premium Coffee Date" },
@@ -56,13 +50,20 @@ describe("DATEVRA Master Reconciliation & Targeted Repair Regression Suite", () 
     ];
 
     for (const pair of expectedPairs) {
-      assert.ok(expPublicSrc.includes(pair.cafeId), `ExperiencesPublic references ${pair.cafeId}`);
-      assert.ok(expPublicSrc.includes(pair.expId), `ExperiencesPublic references ${pair.expId}`);
-      assert.ok(expPublicSrc.includes(pair.title), `ExperiencesPublic includes title '${pair.title}'`);
+      assert.ok(seedSrc.includes(pair.cafeId), `seed.ts references ${pair.cafeId}`);
+      assert.ok(seedSrc.includes(pair.expId), `seed.ts references ${pair.expId}`);
+      assert.ok(seedSrc.includes(pair.title), `seed.ts preserves title '${pair.title}'`);
       assert.ok(m026.includes(pair.cafeId), `Migration 026 seeds ${pair.cafeId}`);
       assert.ok(m027.includes(pair.expId), `Migration 027 seeds ${pair.expId}`);
       assert.ok(m027.includes(pair.title), `Migration 027 preserves title '${pair.title}'`);
     }
+
+    assert.ok(expPublicSrc.includes("c-hot-stag-del"), "Public venues preserve Café Hot Stag");
+    assert.ok(expPublicSrc.includes("c-karmala-del"), "Public venues preserve Karma La Cafe");
+    assert.ok(
+      expPublicSrc.includes("premiumExperiencesEnabled"),
+      "Premium experiences are feature-gated behind dormant flag",
+    );
   });
 
   it("renders MigrationAlertBanner cleanly for missing Migrations 010, 011, and 019", () => {

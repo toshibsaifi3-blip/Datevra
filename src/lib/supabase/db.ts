@@ -24,6 +24,7 @@ import type {
   CreateDateInvitationReservationOrderResult,
   CreateExperienceOrderInput,
   CreateManualDateOfferInput,
+  CreateTableReservationOrderInput,
   DailyUsage,
   DateApplication,
   DateBooking,
@@ -59,6 +60,7 @@ import type {
   RevokeComplimentaryPassResult,
   VerifyDateInvitationReservationPaymentResult,
   VerifyExperiencePaymentResult,
+  VerifyTableReservationPaymentResult,
 } from "../types";
 import {
   mapActivity,
@@ -1398,6 +1400,122 @@ async function verifyExperiencePayment(
 }
 
 /**
+ * Create a server-priced Razorpay order for a standalone Café Table Reservation.
+ * The Edge Function reads `cafes.reservation_fee` (default ₹499) directly from Postgres,
+ * isolates it from Premium Date experiences/partner bookings, and blocks duplicate slots.
+ */
+async function createTableReservationOrder(
+  userId: string,
+  input: CreateTableReservationOrderInput,
+): Promise<Payment> {
+  const orderRes = await sb().functions.invoke("create-order", {
+    body: {
+      kind: "table_reservation",
+      cafeId: input.cafeId,
+      reservationDate: input.reservationDate,
+      preferredTime: input.preferredTime,
+      guestCount: input.guestCount ?? 2,
+      contactName: input.contactName ?? "",
+      contactEmail: input.contactEmail ?? "",
+      note: input.note ?? "",
+    },
+  });
+  if (orderRes.error) {
+    throw new Error(orderRes.error.message || "Could not create a secure Razorpay order.");
+  }
+  const order = orderRes.data as {
+    paymentId?: string;
+    orderId?: string;
+    amount?: number;
+    currency?: string;
+    keyId?: string;
+    error?: string;
+  } | null;
+  if (order?.error) {
+    throw new Error(order.error);
+  }
+  if (!order?.paymentId || !order.orderId || !order.keyId) {
+    throw new Error("Razorpay did not return a complete table reservation checkout order.");
+  }
+  const paymentRes = await sb()
+    .from("payments")
+    .select("*")
+    .eq("id", order.paymentId)
+    .eq("user_id", userId)
+    .single();
+  if (paymentRes.error || !paymentRes.data) {
+    throw new Error(
+      paymentRes.error?.message || "Could not load the pending table reservation payment.",
+    );
+  }
+  return {
+    ...mapPayment(paymentRes.data as Record<string, unknown>),
+    razorpayKeyId: order.keyId,
+  };
+}
+
+/**
+ * Verify a Razorpay table reservation payment server-side, atomically confirm
+ * the isolated `date_bookings` record (`booking_type = 'table_reservation'`),
+ * and dispatch the confirmation email.
+ */
+async function verifyTableReservationPayment(
+  paymentId: string,
+  _userId: string,
+  razorpayDetails?: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string },
+): Promise<VerifyTableReservationPaymentResult> {
+  if (!razorpayDetails) {
+    throw new Error("Missing Razorpay payment signature details for verification.");
+  }
+  const edgeRes = await sb().functions.invoke("verify-payment", {
+    body: { paymentId, ...razorpayDetails },
+  });
+  if (edgeRes.error) {
+    throw new Error(edgeRes.error.message || "Razorpay payment verification failed.");
+  }
+  const data = edgeRes.data as {
+    ok?: boolean;
+    error?: string;
+    bookingId?: string | null;
+    cafeId?: string | null;
+    cafeName?: string | null;
+    venue?: string | null;
+    date?: string | null;
+    time?: string | null;
+    guestCount?: number;
+    paymentReference?: string | null;
+    confirmedAt?: string | null;
+    confirmationMessage?: string;
+    emailSent?: boolean;
+    emailReason?: string;
+  } | null;
+  if (data?.error) {
+    throw new Error(data.error);
+  }
+  const paymentRes = await sb().from("payments").select("*").eq("id", paymentId).single();
+  if (paymentRes.error || !paymentRes.data) {
+    throw new Error(paymentRes.error?.message || "Could not reload the verified payment.");
+  }
+  const payment = mapPayment(paymentRes.data as Record<string, unknown>);
+  return {
+    payment,
+    bookingId: data?.bookingId ?? payment.bookingId ?? null,
+    cafeId: data?.cafeId ?? null,
+    cafeName: data?.cafeName ?? null,
+    venue: data?.venue ?? null,
+    date: data?.date ?? null,
+    time: data?.time ?? null,
+    guestCount: data?.guestCount,
+    paymentReference: data?.paymentReference ?? payment.razorpayPaymentId ?? null,
+    confirmedAt: data?.confirmedAt ?? payment.verifiedAt ?? new Date().toISOString(),
+    reservationStatus: "CONFIRMED",
+    confirmationMessage: data?.confirmationMessage || "Your reservation is confirmed.",
+    emailSent: Boolean(data?.emailSent),
+    emailReason: data?.emailReason,
+  };
+}
+
+/**
  * Create a server-priced Razorpay order for an accepted Date Invitation café reservation.
  * The Edge Function validates invitation ownership, reads `cafes.reservation_fee`
  * authoritatively from Postgres, creates/reuses a pending reservation, and returns
@@ -1624,7 +1742,14 @@ async function getSettings(): Promise<PlatformSettings> {
   const res = await sb().from("platform_settings").select("*").eq("id", 1).maybeSingle();
   if (res.error) throw new Error(`Could not load settings: ${res.error.message}`);
   if (!res.data) {
-    return { maintenanceMode: false, minAge: 18, razorpayTestMode: true, supportEmail: "care@datevra.in", announcements: "" };
+    return {
+      maintenanceMode: false,
+      minAge: 18,
+      razorpayTestMode: true,
+      supportEmail: "care@datevra.in",
+      announcements: "",
+      premiumExperiencesEnabled: false,
+    };
   }
   return mapSettings(res.data as Record<string, unknown>);
 }
@@ -2063,7 +2188,7 @@ async function revenueSummary(): Promise<{
   const rows = throwIf(pays, "Could not load payments") as { kind: string; amount: number; status: string }[];
   const sum = (k: string) => rows.filter((p) => p.status === "verified" && p.kind === k).reduce((s, p) => s + p.amount, 0);
   const membership = sum("membership");
-  const experience = sum("experience");
+  const experience = sum("experience") + sum("table_reservation");
   const cash = sum("cash");
   const refunded = rows.filter((p) => p.status === "refunded").reduce((s, p) => s + p.amount, 0);
 
@@ -2713,6 +2838,8 @@ export const supabaseBackend = {
   verifyPayment,
   createExperienceOrder,
   verifyExperiencePayment,
+  createTableReservationOrder,
+  verifyTableReservationPayment,
   createDateInvitationReservationOrder,
   verifyDateInvitationReservationPayment,
   failReservationPayment,

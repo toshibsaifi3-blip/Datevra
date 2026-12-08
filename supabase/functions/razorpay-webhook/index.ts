@@ -31,6 +31,7 @@ import {
   serviceRole,
   activateVerifiedPayment,
   activateVerifiedExperiencePayment,
+  activateVerifiedTableReservationPayment,
   activateVerifiedInvitationReservationPayment,
   markBookingEmailSent,
   markInvitationReservationEmailSent,
@@ -229,6 +230,47 @@ serve(async (req) => {
             await recordReservationEmailError(
               db,
               "experience",
+              activated.booking_id,
+              emailRes.reason || "EMAIL_DISPATCH_FAILED",
+            );
+          }
+        }
+        return json({
+          ok: true,
+          already: Boolean(activated.already_verified),
+          paymentId: activated.payment_id,
+          bookingId: activated.booking_id,
+        });
+      }
+
+      if (existing.kind === "table_reservation") {
+        const activated = await activateVerifiedTableReservationPayment(
+          db,
+          existing.id,
+          paymentRzpId,
+          "razorpay",
+        );
+        if (!activated.confirmation_email_sent_at && activated.booking_id && activated.contact_email) {
+          const meta = (existing.metadata ?? {}) as Record<string, unknown>;
+          const emailRes = await sendReservationConfirmationEmail({
+            to: activated.contact_email,
+            contactName: activated.contact_name ?? "Datevra Member",
+            reservationId: activated.booking_id,
+            bookingName: "Reserve a Table by Datevra",
+            venue: activated.venue ?? activated.cafe_name ?? "Partner Venue",
+            date: activated.date ?? "",
+            time: activated.time ?? "",
+            guestCount: activated.guest_count ?? 2,
+            amountInr: activated.amount ?? Number(existing.amount),
+            paymentReference: activated.payment_reference ?? paymentRzpId,
+            note: typeof meta.note === "string" ? meta.note : null,
+          });
+          if (emailRes.sent) {
+            await markBookingEmailSent(db, activated.booking_id);
+          } else {
+            await recordReservationEmailError(
+              db,
+              "table_reservation",
               activated.booking_id,
               emailRes.reason || "EMAIL_DISPATCH_FAILED",
             );

@@ -67,15 +67,15 @@ function readViewportMetrics(): {
   const vv = window.visualViewport;
   return {
     width: Math.round(vv?.width ?? window.innerWidth),
-    visualHeight: Math.round(vv?.height ?? window.innerHeight),
-    innerHeight: Math.round(window.innerHeight),
+    visualHeight: Math.max(180, Math.round(vv?.height ?? window.innerHeight)),
+    innerHeight: Math.max(180, Math.round(window.innerHeight)),
     offsetTop: Math.max(0, Math.round(vv?.offsetTop ?? 0)),
   };
 }
 
 /**
  * Tracks mobile viewport dimensions, visualViewport offsetTop, and virtual keyboard
- * visibility with a single rAF-coalesced subscription cleaned up on unmount.
+ * visibility with rAF-coalesced updates plus post-transition IME re-syncs.
  *
  * Pass `enabled = false` on non-chat routes to avoid attaching unnecessary listeners.
  */
@@ -102,6 +102,7 @@ export function useMobileViewportState(enabled: boolean): MobileViewportState {
     baselineHeightRef.current = Math.max(initial.visualHeight, initial.innerHeight);
 
     let rafId: number | null = null;
+    const settleTimers = new Set<number>();
 
     const sync = () => {
       rafId = null;
@@ -153,25 +154,39 @@ export function useMobileViewportState(enabled: boolean): MobileViewportState {
       rafId = window.requestAnimationFrame(sync);
     };
 
+    // Android IME open/close animations often finish 80–280ms after focus/resize
+    const scheduleSettleSync = () => {
+      scheduleSync();
+      for (const delay of [80, 260]) {
+        const id = window.setTimeout(() => {
+          settleTimers.delete(id);
+          sync();
+        }, delay);
+        settleTimers.add(id);
+      }
+    };
+
     // Initial sync
     sync();
 
     const vv = window.visualViewport;
-    vv?.addEventListener("resize", scheduleSync);
+    vv?.addEventListener("resize", scheduleSettleSync);
     vv?.addEventListener("scroll", scheduleSync);
-    window.addEventListener("resize", scheduleSync);
-    window.addEventListener("orientationchange", scheduleSync);
-    document.addEventListener("focusin", scheduleSync);
-    document.addEventListener("focusout", scheduleSync);
+    window.addEventListener("resize", scheduleSettleSync);
+    window.addEventListener("orientationchange", scheduleSettleSync);
+    document.addEventListener("focusin", scheduleSettleSync);
+    document.addEventListener("focusout", scheduleSettleSync);
 
     return () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
-      vv?.removeEventListener("resize", scheduleSync);
+      settleTimers.forEach((id) => window.clearTimeout(id));
+      settleTimers.clear();
+      vv?.removeEventListener("resize", scheduleSettleSync);
       vv?.removeEventListener("scroll", scheduleSync);
-      window.removeEventListener("resize", scheduleSync);
-      window.removeEventListener("orientationchange", scheduleSync);
-      document.removeEventListener("focusin", scheduleSync);
-      document.removeEventListener("focusout", scheduleSync);
+      window.removeEventListener("resize", scheduleSettleSync);
+      window.removeEventListener("orientationchange", scheduleSettleSync);
+      document.removeEventListener("focusin", scheduleSettleSync);
+      document.removeEventListener("focusout", scheduleSettleSync);
     };
   }, [enabled]);
 

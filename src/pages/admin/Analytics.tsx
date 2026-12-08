@@ -117,7 +117,7 @@ export default function Analytics() {
       .filter((p) => p.kind === "membership")
       .reduce((sum, p) => sum + p.amount, 0);
     const verifiedExperience = verifiedPayments
-      .filter((p) => p.kind === "experience")
+      .filter((p) => p.kind === "experience" || p.kind === "table_reservation")
       .reduce((sum, p) => sum + p.amount, 0);
     const verifiedCash = verifiedPayments
       .filter((p) => p.kind === "cash")

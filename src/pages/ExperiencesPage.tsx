@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Navigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { hasStoredAuthHint, useAuth } from "../context/AuthContext";
+import { useAsync, useBackend } from "../lib/data";
+import type { PlatformSettings } from "../lib/types";
 import { PageHero } from "../components/ui";
 import ExperiencesPublic from "./public/ExperiencesPublic";
 import Applications from "./user/Applications";
@@ -28,13 +30,27 @@ export default function ExperiencesPage() {
 }
 
 function MemberExperiences() {
+  const db = useBackend();
   const [tab, setTab] = useState<Tab>("explore");
+  const { data: settings } = useAsync(
+    (b) => b.getSettings().catch(() => null),
+    [db],
+    null as PlatformSettings | null,
+  );
+  const premiumEnabled = Boolean(settings?.premiumExperiencesEnabled);
+  const visibleTabs = premiumEnabled ? TABS : TABS.filter((t) => t.id !== "applications");
+  const activeTab: Tab = !premiumEnabled && tab === "applications" ? "explore" : tab;
+
   return (
     <div>
       <PageHero
-        kicker="Curated experiences"
-        title="Dates, arranged like art"
-        sub="Golden-hour tastings, candlelit courtyards, chef's tables for two — explore, apply, and track your evenings."
+        kicker={premiumEnabled ? "Curated experiences" : "Table Reservations"}
+        title={premiumEnabled ? "Dates, arranged like art" : "Reserve your table"}
+        sub={
+          premiumEnabled
+            ? "Golden-hour tastings, candlelit courtyards, chef's tables for two — explore, apply, and track your evenings."
+            : "Reserve a table at our curated Delhi cafés for ₹499/-, complete secure payment, and track your bookings."
+        }
       />
       <div className="max-w-6xl mx-auto px-4 sm:px-5">
         <div
@@ -42,17 +58,17 @@ function MemberExperiences() {
           role="tablist"
           aria-label="Experiences sections"
         >
-          {TABS.map((t) => (
+          {visibleTabs.map((t) => (
             <button
               key={t.id}
               role="tab"
-              aria-selected={tab === t.id}
+              aria-selected={activeTab === t.id}
               onClick={() => setTab(t.id)}
               className={`relative rounded-full px-3.5 sm:px-6 min-h-[40px] py-2 text-xs sm:text-sm whitespace-nowrap transition-colors ${
-                tab === t.id ? "text-onyx font-semibold" : "text-ivory-dim/80 hover:text-ivory"
+                activeTab === t.id ? "text-onyx font-semibold" : "text-ivory-dim/80 hover:text-ivory"
               }`}
             >
-              {tab === t.id && (
+              {activeTab === t.id && (
                 <motion.span
                   layoutId="exp-tab"
                   className="absolute inset-0 rounded-full bg-gradient-to-r from-champagne to-rosegold"
@@ -65,13 +81,13 @@ function MemberExperiences() {
         </div>
       </div>
       <div className="pt-2">
-        {tab === "explore" && <ExperiencesPublic hideHero />}
-        {tab === "applications" && (
+        {activeTab === "explore" && <ExperiencesPublic hideHero />}
+        {activeTab === "applications" && premiumEnabled && (
           <div className="max-w-6xl mx-auto px-4 sm:px-5 pb-16 sm:pb-20">
             <Applications />
           </div>
         )}
-        {tab === "bookings" && (
+        {activeTab === "bookings" && (
           <div className="max-w-6xl mx-auto px-4 sm:px-5 pb-16 sm:pb-20">
             <Bookings />
           </div>

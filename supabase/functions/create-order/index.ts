@@ -304,8 +304,221 @@ serve(async (req) => {
     });
   }
 
-  // ---- Flow 2: Experience Reservation ----
+  // ---- Flow 4: Standalone Café Table Reservation (Fixed ₹499 server fee) ----
+  if (body.kind === "table_reservation") {
+    const cafeId = String(body.cafeId ?? "").trim();
+    const reservationDate = String(body.reservationDate ?? "").trim();
+    const preferredTime = String(body.preferredTime ?? "").trim().slice(0, 40);
+    const guestCountRaw = Number(body.guestCount ?? 2);
+    const guestCount = Number.isFinite(guestCountRaw)
+      ? Math.max(1, Math.min(10, Math.round(guestCountRaw)))
+      : 2;
+    const contactName = String(body.contactName ?? "").trim().slice(0, 120);
+    const contactEmail = String(body.contactEmail ?? "").trim().slice(0, 180);
+    const note = String(body.note ?? "").trim().slice(0, 600);
+
+    if (!cafeId) {
+      return json({ error: "Please select a café." }, 400);
+    }
+    if (!ISO_DATE_RE.test(reservationDate)) {
+      return json({ error: "Please choose a valid reservation date (YYYY-MM-DD)." }, 400);
+    }
+    const todayIso = new Date().toISOString().slice(0, 10);
+    if (reservationDate < todayIso) {
+      return json({ error: "Past dates cannot be selected." }, 400);
+    }
+    if (!preferredTime) {
+      return json({ error: "Please select a reservation time." }, 400);
+    }
+    if (contactEmail && !EMAIL_RE.test(contactEmail)) {
+      return json({ error: "Please enter a valid confirmation email address." }, 400);
+    }
+
+    const { data: cafe, error: cafeErr } = await db
+      .from("cafes")
+      .select("id, name, city, reservation_fee")
+      .eq("id", cafeId)
+      .single();
+    if (cafeErr || !cafe) {
+      return json({ error: "Selected café was not found." }, 404);
+    }
+
+    const amountInr =
+      typeof cafe.reservation_fee === "number" && cafe.reservation_fee > 0
+        ? Math.round(cafe.reservation_fee)
+        : DEFAULT_CAFE_FEE_INR;
+    const amountPaise = amountInr * 100;
+
+    // Prevent duplicate confirmed/active table reservations for the same user + café + date + time
+    const { data: existingConfirmed } = await db
+      .from("date_bookings")
+      .select("id")
+      .eq("user_id", userId)
+      .eq("booking_type", "table_reservation")
+      .eq("cafe_id", cafe.id)
+      .eq("date", reservationDate)
+      .eq("time", preferredTime)
+      .neq("status", "cancelled")
+      .neq("payment_status", "refunded")
+      .limit(1)
+      .maybeSingle();
+
+    if (existingConfirmed) {
+      return json(
+        { error: "You already have a confirmed table reservation for this café, date, and time." },
+        409,
+      );
+    }
+
+    let resolvedName = contactName;
+    let resolvedEmail = contactEmail;
+    if (!resolvedName || !resolvedEmail) {
+      const { data: prof } = await db
+        .from("profiles")
+        .select("first_name, last_name, email")
+        .eq("id", userId)
+        .maybeSingle();
+      if (prof) {
+        if (!resolvedName) {
+          resolvedName = [prof.first_name, prof.last_name].filter(Boolean).join(" ").trim() || "Datevra Member";
+        }
+        if (!resolvedEmail && prof.email) {
+          resolvedEmail = String(prof.email).trim();
+        }
+      }
+    }
+
+    const resolvedVenue = `${cafe.name}, ${cafe.city}`;
+    const updatedMeta = {
+      cafeId: cafe.id,
+      cafeName: cafe.name,
+      cafeCity: cafe.city,
+      slotDate: reservationDate,
+      slotTime: preferredTime,
+      venue: resolvedVenue,
+      guestCount,
+      contactName: resolvedName,
+      contactEmail: resolvedEmail,
+      note,
+      partnerId: null,
+    };
+
+    // Reuse an unpaid pending table reservation order created within the last 30 minutes for the same slot
+    const thirtyMinAgo = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+    const { data: pendingRows } = await db
+      .from("payments")
+      .select("id, razorpay_order_id, amount, metadata")
+      .eq("user_id", userId)
+      .eq("kind", "table_reservation")
+      .eq("status", "pending")
+      .gte("created_at", thirtyMinAgo)
+      .order("created_at", { ascending: false })
+      .limit(5);
+
+    const reusable = (pendingRows ?? []).find((row) => {
+      const m = (row.metadata ?? {}) as Record<string, unknown>;
+      return (
+        row.razorpay_order_id &&
+        Number(row.amount) === amountInr &&
+        m.cafeId === cafe.id &&
+        m.slotDate === reservationDate &&
+        m.slotTime === preferredTime
+      );
+    });
+
+    if (reusable?.razorpay_order_id) {
+      await db.from("payments").update({ metadata: updatedMeta }).eq("id", reusable.id);
+      return json({
+        paymentId: reusable.id,
+        orderId: reusable.razorpay_order_id,
+        amount: amountPaise,
+        amountInr,
+        currency: "INR",
+        keyId,
+        cafeName: cafe.name,
+        cafeCity: cafe.city,
+        reused: true,
+      });
+    }
+
+    const orderRes = await fetch("https://api.razorpay.com/v1/orders", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Basic " + btoa(`${keyId}:${keySecret}`),
+      },
+      body: JSON.stringify({
+        amount: amountPaise,
+        currency: "INR",
+        receipt: `dvr_tbl_${crypto.randomUUID().slice(0, 28)}`,
+        notes: {
+          kind: "table_reservation",
+          cafe_id: cafe.id,
+          slot_date: reservationDate,
+          slot_time: preferredTime,
+          user_id: userId,
+          app: "datevra",
+        },
+      }),
+    });
+
+    if (!orderRes.ok) {
+      const text = await orderRes.text().catch(() => "");
+      console.error("[create-order] Razorpay table reservation order failed:", orderRes.status, text);
+      return json({ error: "Could not create a payment order. Please try again." }, 502);
+    }
+    const order = await orderRes.json();
+
+    const { data: payment, error: payErr } = await db
+      .from("payments")
+      .insert({
+        user_id: userId,
+        kind: "table_reservation",
+        amount: amountInr,
+        plan_id: null,
+        experience_id: null,
+        status: "pending",
+        razorpay_order_id: order.id,
+        method: "razorpay",
+        metadata: updatedMeta,
+      })
+      .select("id")
+      .single();
+
+    if (payErr || !payment) {
+      console.error("[create-order] Could not record table reservation payment:", payErr);
+      return json({ error: "Could not record the table reservation payment. Please try again." }, 500);
+    }
+
+    return json({
+      paymentId: payment.id,
+      orderId: order.id,
+      amount: order.amount,
+      amountInr,
+      currency: order.currency,
+      keyId,
+      cafeName: cafe.name,
+      cafeCity: cafe.city,
+    });
+  }
+
+  // ---- Flow 2: Experience Reservation (Dormant unless enabled by admin) ----
   if (body.kind === "experience") {
+    const { data: settingsRow } = await db
+      .from("platform_settings")
+      .select("premium_experiences_enabled")
+      .eq("id", 1)
+      .maybeSingle();
+    if (!settingsRow?.premium_experiences_enabled) {
+      return json(
+        {
+          error: "Premium date experiences are currently unavailable. Please use Table Reservation.",
+          code: "PREMIUM_EXPERIENCES_DORMANT",
+        },
+        403,
+      );
+    }
+
     const experienceId = String(body.experienceId ?? "").trim();
     const slotDate = String(body.slotDate ?? "").trim();
     const slotTime = String(body.slotTime ?? "").trim();

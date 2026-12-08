@@ -567,7 +567,7 @@ export function UserShell() {
   const hasActiveChatParam = isChatPath && Boolean(new URLSearchParams(loc.search).get("c"));
   const mobileVp = useMobileViewportState(isChatPath);
   const isMobileActiveChat = hasActiveChatParam && mobileVp.isMobile;
-  const hideBottomNavForKeyboard = isChatPath && mobileVp.isMobile && mobileVp.keyboardOpen;
+  const hideBottomNavForKeyboard = isChatPath && mobileVp.isMobile && (mobileVp.keyboardOpen || isMobileActiveChat);
 
   // Verifiable presence heartbeat (throttled every 5 minutes across route mounts)
   useEffect(() => {
@@ -649,7 +649,13 @@ export function UserShell() {
   );
 
   return (
-    <div className="min-h-screen lg:flex overflow-x-clip">
+    <div
+      className={
+        isMobileActiveChat
+          ? "h-[100dvh] overflow-hidden md:h-auto md:min-h-screen lg:flex overflow-x-clip"
+          : "min-h-screen lg:flex overflow-x-clip"
+      }
+    >
       <GlowOrbs />
       <aside className="hidden lg:block w-[264px] shrink-0 border-r border-champagne/18 bg-[#100817]/92 backdrop-blur-xl sticky top-0 h-screen">
         {sidebar}
@@ -658,7 +664,7 @@ export function UserShell() {
         <div
           style={isMobileActiveChat ? { top: `${mobileVp.viewportOffsetTop}px` } : undefined}
           className={`${
-            isMobileActiveChat ? "fixed inset-x-0" : "sticky top-0"
+            isMobileActiveChat ? "hidden md:block fixed inset-x-0" : "sticky top-0"
           } z-40 bg-[#0b0612]/90 backdrop-blur-xl border-b border-rosegold/22 shadow-[0_6px_26px_-16px_rgba(232,74,168,0.28)]`}
         >
           <div className="relative flex items-center justify-between px-3 sm:px-4 md:px-8 h-[68px] gap-2">

@@ -46,7 +46,9 @@ export default function Bookings() {
 
   // Search, Filters, Sorting, and Read-Only Detail Modal
   const [search, setSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState<"all" | "experience" | "date_invitation">("all");
+  const [typeFilter, setTypeFilter] = useState<
+    "all" | "table_reservation" | "experience" | "date_invitation"
+  >("all");
   const [reservationStatusFilter, setReservationStatusFilter] = useState<
     "all" | NormalizedReservationStatus
   >("all");
@@ -138,7 +140,7 @@ export default function Bookings() {
         <SectionHead
           kicker="Automated Reservation & Payment Tracking"
           title="Reservation History"
-          sub="Unified live history of all Experience Reservations and Date Invitation Reservations. Reservations confirm automatically upon verified payment — no manual admin approval required."
+          sub="Unified live history of all Table Reservations, Experience Reservations, and Date Invitation Reservations. Reservations confirm automatically upon verified payment."
           align="left"
         />
 
@@ -232,11 +234,18 @@ export default function Bookings() {
                 aria-label="Filter by reservation type"
                 value={typeFilter}
                 onChange={(e) =>
-                  setTypeFilter(e.target.value as "all" | "experience" | "date_invitation")
+                  setTypeFilter(
+                    e.target.value as
+                      | "all"
+                      | "table_reservation"
+                      | "experience"
+                      | "date_invitation",
+                  )
                 }
                 className={`${inputCls} !py-2 text-xs`}
               >
                 <option value="all">All Types</option>
+                <option value="table_reservation">Table Reservation</option>
                 <option value="experience">Experience</option>
                 <option value="date_invitation">Date Invitation</option>
               </select>
@@ -370,8 +379,12 @@ export default function Bookings() {
 
                       {/* 4. Reservation type */}
                       <td className={tdCls}>
-                        <Badge tone={item.reservationType === "experience" ? "gold" : "rose"}>
-                          {item.reservationType === "experience" ? "Experience" : "Date Invite"}
+                        <Badge tone={item.reservationType === "date_invitation" ? "rose" : "gold"}>
+                          {item.reservationType === "table_reservation"
+                            ? "Table"
+                            : item.reservationType === "experience"
+                              ? "Experience"
+                              : "Date Invite"}
                         </Badge>
                       </td>
 
@@ -474,7 +487,7 @@ export default function Bookings() {
                 <Badge tone={paymentStatusTone(selectedItem.paymentStatus)}>
                   {formatPaymentStatusLabel(selectedItem.paymentStatus)}
                 </Badge>
-                <Badge tone={selectedItem.reservationType === "experience" ? "gold" : "rose"}>
+                <Badge tone={selectedItem.reservationType === "date_invitation" ? "rose" : "gold"}>
                   {selectedItem.reservationTypeLabel}
                 </Badge>
               </div>

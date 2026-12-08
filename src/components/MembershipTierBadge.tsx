@@ -30,8 +30,9 @@ const SIZE_CLASSES: Record<NonNullable<MembershipTierBadgeProps["size"]>, string
 };
 
 /**
- * Displays a member's authoritative Datevra membership tier badge:
- * FREE, SELECT, SIGNATURE, or PRIVÉ.
+ * Displays a member's authoritative Datevra paid membership tier badge:
+ * SELECT, SIGNATURE, or PRIVÉ.
+ * Returns null for Free members so no FREE badge renders on cards or profiles.
  * Never exposes private billing details, prices, or expiry timestamps.
  */
 export function MembershipTierBadge({
@@ -53,6 +54,10 @@ export function MembershipTierBadge({
     subscription,
     enforceSubscription,
   });
+
+  if (!tier.isPaid) {
+    return null;
+  }
 
   const toneCls =
     variant === "overlay" ? tier.overlayBadgeClassName : tier.badgeClassName;

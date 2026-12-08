@@ -13,6 +13,7 @@ import type {
   CreateDateInvitationReservationOrderResult,
   CreateExperienceOrderInput,
   CreateManualDateOfferInput,
+  CreateTableReservationOrderInput,
   DailyUsage,
   DateApplication,
   DateBooking,
@@ -45,6 +46,7 @@ import type {
   RevokeComplimentaryPassResult,
   VerifyDateInvitationReservationPaymentResult,
   VerifyExperiencePaymentResult,
+  VerifyTableReservationPaymentResult,
 } from "./types";
 import { DEMO_PROFILES, SEED_CAFES, SEED_EXPERIENCES } from "../data/seed";
 import { sanitizeRealLocation } from "../data/worldLocations";
@@ -56,6 +58,7 @@ import {
   MIN_COMPATIBILITY_SCORE,
 } from "./compat";
 import { enrichCafeWithVerifiedResearch, isDemoCafe, DEMO_CAFE_IDS, sanitizeCafeList } from "./cafeFilter";
+import { resolveCafeReservationFee } from "./reservationCheckout";
 
 /* =====================================================================
  * Demo data adapter.
@@ -605,6 +608,7 @@ function seed(): DbShape {
       razorpayTestMode: true,
       supportEmail: "care@datevra.in",
       announcements: "Privé-only Chef's Table evenings now open in Hyderabad.",
+      premiumExperiencesEnabled: false,
     },
   };
 }
@@ -627,6 +631,9 @@ function load(): DbShape {
         if (!Array.isArray(parsed.dateInvitations)) parsed.dateInvitations = [];
         if (!Array.isArray(parsed.memberDateInvitations)) parsed.memberDateInvitations = [];
         if (!Array.isArray(parsed.dateInvitationReservations)) parsed.dateInvitationReservations = [];
+        if (parsed.settings && parsed.settings.premiumExperiencesEnabled === undefined) {
+          parsed.settings.premiumExperiencesEnabled = false;
+        }
         for (const u of parsed.users) {
           if (!u.publicMemberCode) {
             u.publicMemberCode = derivePublicMemberCode(u.id);
@@ -1576,6 +1583,7 @@ export function createBooking(input: Omit<DateBooking, "id" | "createdAt">, acto
   if (!input.experienceId || !input.experienceId.trim()) {
     throw new Error("EXPERIENCE_REQUIRED: A valid curated experience is required.");
   }
+  const trimmedExperienceId = input.experienceId.trim();
   if (!input.venue || !input.venue.trim()) {
     throw new Error("VENUE_REQUIRED: A booking venue is required.");
   }
@@ -1598,7 +1606,7 @@ export function createBooking(input: Omit<DateBooking, "id" | "createdAt">, acto
       `ACTIVE_BOOKING_EXISTS: An active booking (${existingActive.id}) already exists for this pair.`,
     );
   }
-  if (!SEED_EXPERIENCES.some((e) => e.id === input.experienceId.trim())) {
+  if (!SEED_EXPERIENCES.some((e) => e.id === trimmedExperienceId)) {
     throw new Error("EXPERIENCE_NOT_FOUND: Selected experience does not exist.");
   }
   if (input.cafeId && !db.cafes.some((c) => c.id === input.cafeId)) {
@@ -1614,7 +1622,7 @@ export function createBooking(input: Omit<DateBooking, "id" | "createdAt">, acto
 
   const b: DateBooking = {
     ...input,
-    experienceId: input.experienceId.trim(),
+    experienceId: trimmedExperienceId,
     date: input.date.trim(),
     time: input.time.trim(),
     venue,
@@ -2638,6 +2646,261 @@ export function verifyExperiencePayment(
 }
 
 /**
+ * Demo-mode isolated Café Table Reservation payment order creation.
+ * Fixed server-authoritative fee (`cafe.reservationFee || 499`) — never accepts
+ * frontend price overrides, never creates/triggers Premium Date bookings, and
+ * reuses recent pending orders or blocks duplicate confirmed slots.
+ */
+export function createTableReservationOrder(
+  userId: string,
+  input: CreateTableReservationOrderInput,
+): Payment {
+  const db = load();
+  const cafe = db.cafes.find((c) => c.id === input.cafeId);
+  if (!cafe) {
+    throw new Error("CAFE_NOT_FOUND: Selected café was not found.");
+  }
+  const slotDate = input.reservationDate?.trim() ?? "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(slotDate)) {
+    throw new Error("Please select a valid reservation date.");
+  }
+  const todayIso = new Date().toISOString().slice(0, 10);
+  if (slotDate < todayIso) {
+    throw new Error("Past dates cannot be selected.");
+  }
+  const slotTime = input.preferredTime?.trim() ?? "";
+  if (!slotTime || slotTime.length > 40) {
+    throw new Error("Please select a reservation time.");
+  }
+  const guestCount = Math.max(1, Math.min(10, Math.round(Number(input.guestCount ?? 2) || 2)));
+  const member = db.users.find((u) => u.id === userId);
+  const contactName = input.contactName?.trim().slice(0, 120) || member?.firstName || "Datevra Member";
+  const contactEmail = input.contactEmail?.trim().slice(0, 180) || member?.email || "";
+  if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
+    throw new Error("Please enter a valid confirmation email address.");
+  }
+  const note = input.note?.trim().slice(0, 600) || "";
+  const feeInr = resolveCafeReservationFee(cafe);
+
+  // Prevent duplicate active reservation for the same user, café, date & time slot
+  const duplicateActive = db.bookings.some(
+    (b) =>
+      b.userId === userId &&
+      (b.bookingType === "table_reservation" || !b.experienceId) &&
+      b.cafeId === cafe.id &&
+      b.date === slotDate &&
+      b.time === slotTime &&
+      b.status !== "cancelled" &&
+      b.paymentStatus !== "refunded",
+  );
+  if (duplicateActive) {
+    throw new Error(
+      "DUPLICATE_TABLE_RESERVATION: You already have a confirmed table reservation for this café, date, and time.",
+    );
+  }
+
+  // Reuse recent unpaid pending table reservation order (within 30 mins) for the same slot
+  const thirtyMinAgo = Date.now() - 30 * 60 * 1000;
+  const reusable = [...db.payments].reverse().find((p) => {
+    if (p.userId !== userId || p.kind !== "table_reservation" || p.status !== "pending") return false;
+    if (new Date(p.createdAt).getTime() < thirtyMinAgo) return false;
+    const m = (p.metadata ?? {}) as Record<string, unknown>;
+    return m.cafeId === cafe.id && m.slotDate === slotDate && m.slotTime === slotTime;
+  });
+  if (reusable) {
+    reusable.amount = feeInr;
+    reusable.metadata = {
+      ...(reusable.metadata ?? {}),
+      cafeId: cafe.id,
+      cafeName: cafe.name,
+      cafeCity: cafe.city,
+      slotDate,
+      slotTime,
+      venue: `${cafe.name}, ${cafe.city}`,
+      guestCount,
+      contactName,
+      contactEmail,
+      note,
+      partnerId: null,
+    };
+    save(db);
+    emit("payments", reusable);
+    return reusable;
+  }
+
+  const payment: Payment = {
+    id: uid("pay"),
+    userId,
+    kind: "table_reservation",
+    amount: feeInr,
+    planId: null,
+    experienceId: null,
+    bookingId: null,
+    metadata: {
+      cafeId: cafe.id,
+      cafeName: cafe.name,
+      cafeCity: cafe.city,
+      slotDate,
+      slotTime,
+      venue: `${cafe.name}, ${cafe.city}`,
+      guestCount,
+      contactName,
+      contactEmail,
+      note,
+      partnerId: null,
+    },
+    status: "pending",
+    razorpayOrderId: `order_tbl_demo_${Date.now().toString(36)}`,
+    razorpayPaymentId: null,
+    method: "razorpay_test",
+    createdAt: new Date().toISOString(),
+  };
+  db.payments.push(payment);
+  save(db);
+  emit("payments", payment);
+  return payment;
+}
+
+/**
+ * Demo-mode table reservation payment verification. Strictly isolated:
+ * creates a `bookingType: "table_reservation"` record with `experienceId: null`
+ * and `partnerId: null`.
+ */
+export function verifyTableReservationPayment(
+  paymentId: string,
+  userId: string,
+): VerifyTableReservationPaymentResult {
+  const db = load();
+  const p = db.payments.find((x) => x.id === paymentId && x.userId === userId);
+  if (!p || p.kind !== "table_reservation") {
+    throw new Error("Table reservation payment not found.");
+  }
+  const meta = (p.metadata ?? {}) as Record<string, unknown>;
+  const cafeId = typeof meta.cafeId === "string" ? meta.cafeId : "";
+  const cafe = db.cafes.find((c) => c.id === cafeId);
+  if (!cafe) {
+    throw new Error("CAFE_NOT_FOUND: Café not found for reservation.");
+  }
+
+  if (p.status === "verified" && p.bookingId) {
+    const existingBk = db.bookings.find((b) => b.id === p.bookingId);
+    return {
+      payment: p,
+      bookingId: p.bookingId,
+      cafeId: cafe.id,
+      cafeName: cafe.name,
+      venue: existingBk?.venue ?? `${cafe.name}, ${cafe.city}`,
+      date: existingBk?.date ?? (typeof meta.slotDate === "string" ? meta.slotDate : ""),
+      time: existingBk?.time ?? (typeof meta.slotTime === "string" ? meta.slotTime : ""),
+      guestCount: existingBk?.guestCount ?? 2,
+      paymentReference: p.razorpayPaymentId,
+      confirmedAt: p.verifiedAt ?? p.createdAt,
+      reservationStatus: "CONFIRMED",
+      confirmationMessage: "Your reservation is confirmed.",
+      emailSent: false,
+      emailReason: "DEMO_MODE",
+    };
+  }
+  if (p.status !== "pending") {
+    throw new Error(`Payment is ${p.status} and cannot be confirmed.`);
+  }
+
+  const authoritativeFee = resolveCafeReservationFee(cafe);
+  if (p.amount !== authoritativeFee) {
+    throw new Error("AMOUNT_MISMATCH: Table reservation payment does not match authoritative ₹499 fee.");
+  }
+
+  const slotDate = typeof meta.slotDate === "string" ? meta.slotDate : new Date().toISOString().slice(0, 10);
+  const slotTime = typeof meta.slotTime === "string" ? meta.slotTime : "7:30 PM";
+
+  const duplicateActive = db.bookings.some(
+    (b) =>
+      b.userId === userId &&
+      (b.bookingType === "table_reservation" || !b.experienceId) &&
+      b.cafeId === cafe.id &&
+      b.date === slotDate &&
+      b.time === slotTime &&
+      b.status !== "cancelled" &&
+      b.paymentStatus !== "refunded",
+  );
+  if (duplicateActive) {
+    throw new Error("DUPLICATE_TABLE_RESERVATION: Table reservation already exists for this slot.");
+  }
+
+  const nowIso = new Date().toISOString();
+  const rzpPaymentId = p.razorpayPaymentId || `pay_tbl_demo_${Date.now().toString(36)}`;
+
+  const booking: DateBooking = {
+    id: uid("bk"),
+    userId,
+    partnerId: null,
+    experienceId: null,
+    bookingType: "table_reservation",
+    cafeId: cafe.id,
+    date: slotDate,
+    time: slotTime,
+    venue: typeof meta.venue === "string" && meta.venue ? meta.venue : `${cafe.name}, ${cafe.city}`,
+    status: "upcoming",
+    amount: p.amount,
+    paymentStatus: "paid",
+    guestCount: typeof meta.guestCount === "number" ? meta.guestCount : 2,
+    contactName: typeof meta.contactName === "string" ? meta.contactName : null,
+    contactEmail: typeof meta.contactEmail === "string" ? meta.contactEmail : null,
+    note: typeof meta.note === "string" && meta.note ? meta.note : null,
+    paymentId: p.id,
+    paymentReference: rzpPaymentId,
+    paidAt: nowIso,
+    confirmedAt: nowIso,
+    confirmationEmailSentAt: null,
+    confirmationEmailError: null,
+    createdAt: nowIso,
+  };
+
+  p.status = "verified";
+  p.verifiedAt = nowIso;
+  p.razorpayPaymentId = rzpPaymentId;
+  p.bookingId = booking.id;
+
+  db.bookings.push(booking);
+  db.notifications.push({
+    id: uid("n"),
+    userId,
+    kind: "booking",
+    title: "Your table reservation is confirmed.",
+    body: `${booking.venue} — ${booking.date} at ${booking.time}`,
+    link: "/bookings",
+    read: false,
+    createdAt: nowIso,
+  });
+  logActivity(
+    userId,
+    "table_reservation.booking_confirmed",
+    `Automatically confirmed table reservation ${booking.id} at ${cafe.name} (₹${p.amount}, Ref: ${rzpPaymentId})`,
+  );
+  save(db);
+  emit("payments", p);
+  emit("bookings", booking);
+  emit("notifications");
+
+  return {
+    payment: p,
+    bookingId: booking.id,
+    cafeId: cafe.id,
+    cafeName: cafe.name,
+    venue: booking.venue,
+    date: booking.date,
+    time: booking.time,
+    guestCount: booking.guestCount,
+    paymentReference: rzpPaymentId,
+    confirmedAt: nowIso,
+    reservationStatus: "CONFIRMED",
+    confirmationMessage: "Your reservation is confirmed.",
+    emailSent: false,
+    emailReason: "DEMO_MODE",
+  };
+}
+
+/**
  * Demo-mode Date Invitation café reservation payment order creation.
  * Reads authoritative cafe reservation fee (default ₹499), creates or reuses
  * a pending reservation, and records a pending payment.
@@ -3119,13 +3382,21 @@ export function saveCmsPage(page: CmsPage, actorId: string) {
 }
 
 export function getSettings(): PlatformSettings {
-  return load().settings;
+  const s = load().settings;
+  return {
+    ...s,
+    premiumExperiencesEnabled: Boolean(s.premiumExperiencesEnabled),
+  };
 }
 export function saveSettings(s: PlatformSettings, actorId: string) {
   const db = load();
-  db.settings = s;
+  db.settings = {
+    ...s,
+    premiumExperiencesEnabled: Boolean(s.premiumExperiencesEnabled),
+  };
   logActivity(actorId, "settings.update", "Platform settings updated");
   save(db);
+  emit("settings");
 }
 
 /* ---------------- admin: users ---------------- */
@@ -3203,7 +3474,9 @@ export function revenueSummary() {
   const verified = db.payments.filter((p) => p.status === "verified");
   const membership = verified.filter((p) => p.kind === "membership").reduce((s, p) => s + p.amount, 0);
   const cash = verified.filter((p) => p.kind === "cash").reduce((s, p) => s + p.amount, 0);
-  const experience = verified.filter((p) => p.kind === "experience").reduce((s, p) => s + p.amount, 0);
+  const experience = verified
+    .filter((p) => p.kind === "experience" || p.kind === "table_reservation")
+    .reduce((s, p) => s + p.amount, 0);
   const refunded = db.payments.filter((p) => p.status === "refunded").reduce((s, p) => s + p.amount, 0);
   const cafeCommissions = db.cafes
     .filter((c) => c.partner)

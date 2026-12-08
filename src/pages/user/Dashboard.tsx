@@ -135,7 +135,9 @@ export default function Dashboard() {
       const appRows: AppRow[] = appSlice.map((app, i) => ({ app, exp: appExps[i] }));
       const upcomingBookings = bookings.filter((bk) => bk.status === "upcoming").slice(0, 3);
       const bkExps = await Promise.all(
-        upcomingBookings.map((x) => b.getExperience(x.experienceId)),
+        upcomingBookings.map((x) =>
+          x.experienceId ? b.getExperience(x.experienceId) : Promise.resolve(undefined),
+        ),
       );
       const upcoming: BookingRow[] = upcomingBookings.map((booking, i) => ({
         booking,
@@ -537,7 +539,11 @@ export default function Dashboard() {
                     <div key={b.id} className="flex items-center gap-3">
                       <div className="flex-1 min-w-0">
                         <p className="text-ivory text-sm font-medium truncate">
-                          ✦ {exp?.title ?? "Booked date"} — {b.venue}
+                          ✦{" "}
+                          {b.bookingType === "table_reservation" || !b.experienceId
+                            ? "Reserve a Table by Datevra"
+                            : (exp?.title ?? "Booked date")}{" "}
+                          — {b.venue}
                         </p>
                         <p className="text-xs text-mist">
                           {b.date} · {b.time}
