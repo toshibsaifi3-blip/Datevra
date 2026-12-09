@@ -89,9 +89,10 @@ describe("Change 3 — Table Reservation Only (₹499/-) & Dormant Premium Exper
     assert.ok(expPublicSrc.includes("Reserve a Table by Datevra"));
     assert.ok(expPublicSrc.includes("and have a nice experience."));
     assert.ok(expPublicSrc.includes("Table Booking: ₹{reservationFee"));
-    assert.ok(expPublicSrc.includes("Reserve & Pay"));
+    assert.ok(expPublicSrc.includes("Online Payments Unavailable"));
+    assert.ok(expPublicSrc.includes("Table reservation payments are temporarily unavailable. Please check back soon."));
+    assert.ok(!expPublicSrc.includes("/reservation-payment"));
     assert.ok(expPublicSrc.includes("Café details"));
-    assert.match(expPublicSrc, /busyRef\.current \|\| busy/);
   });
 
   it("enforces server-authoritative ₹499 fee and rejects tampered payment amounts", () => {

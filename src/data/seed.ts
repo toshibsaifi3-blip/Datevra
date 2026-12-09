@@ -437,7 +437,7 @@ export const FAQS: { q: string; a: string; group: string }[] = [
   {
     group: "Payments",
     q: "How do payments work?",
-    a: "Payments are processed securely via Razorpay in test mode until live credentials are configured. Every transaction is recorded with verification status, and refunds are tracked transparently in your membership dashboard.",
+    a: "Online payments are temporarily unavailable while Datevra transitions to a new payment provider. Previously recorded transactions and refunds remain tracked transparently in your membership dashboard.",
   },
   {
     group: "Privacy",

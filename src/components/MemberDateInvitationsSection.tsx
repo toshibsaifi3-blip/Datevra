@@ -12,21 +12,15 @@ import {
   paymentStatusTone,
   RESERVATION_CONFIRMED_MESSAGE,
   reservationStatusTone,
-  resolveCafeReservationFee,
-  savePendingReservationCheckout,
   type NormalizedPaymentStatus,
   type NormalizedReservationStatus,
-  type ReservationCheckoutPayload,
 } from "../lib/reservationCheckout";
 import { timeAgo, useDbRefresh } from "../pages/user/shared";
 import type {
-  Cafe,
   DateInvitationAllowance,
   MemberDateInvitation,
   MemberSearchCandidate,
 } from "../lib/types";
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const INVITE_STATUS_TONE: Record<MemberDateInvitation["status"], "gold" | "green" | "muted" | "rose"> = {
   pending: "gold",
@@ -47,25 +41,6 @@ function normalizeInvPayStatus(status?: string | null): NormalizedPaymentStatus 
   if (status === "failed") return "failed";
   if (status === "refunded") return "refunded";
   return "pending";
-}
-
-const PREFERRED_TIME_SLOTS = [
-  "11:30 AM",
-  "1:00 PM",
-  "3:00 PM",
-  "5:00 PM",
-  "6:30 PM",
-  "7:30 PM",
-  "8:30 PM",
-  "9:30 PM",
-];
-
-function todayIsoDate(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
 }
 
 function CandidateAvatar({ candidate }: { candidate: MemberSearchCandidate }) {
@@ -124,16 +99,8 @@ export function MemberDateInvitationsSection({
   const [openingChatId, setOpeningChatId] = useState<string | null>(null);
   const handledActionKeyRef = useRef<string | null>(null);
 
-  // Reservation modal state
+  // Reservation unavailable modal state
   const [reserveInvite, setReserveInvite] = useState<MemberDateInvitation | null>(null);
-  const [cafeSearch, setCafeSearch] = useState("");
-  const [selectedCafe, setSelectedCafe] = useState<Cafe | null>(null);
-  const [resDate, setResDate] = useState("");
-  const [resTime, setResTime] = useState("7:30 PM");
-  const [resGuests, setResGuests] = useState(2);
-  const [resEmail, setResEmail] = useState("");
-  const [resNotes, setResNotes] = useState("");
-  const [submittingRes, setSubmittingRes] = useState(false);
 
   // Manage-by-own confirmation modal
   const [manageOwnTarget, setManageOwnTarget] = useState<MemberDateInvitation | null>(null);
@@ -158,16 +125,6 @@ export function MemberDateInvitationsSection({
       allowance: DateInvitationAllowance | null;
       invitations: MemberDateInvitation[];
     },
-  );
-
-  // Load real cafes only when reservation modal opens
-  const { data: cafes, loading: loadingCafes } = useAsync(
-    async (b): Promise<Cafe[]> => {
-      if (!reserveInvite) return [];
-      return b.listCafes();
-    },
-    [reserveInvite?.id],
-    [] as Cafe[],
   );
 
   const allowance = bundle.allowance;
@@ -255,19 +212,12 @@ export function MemberDateInvitationsSection({
         handledActionKeyRef.current = actionKey;
         if (initialAction === "reserve") {
           setReserveInvite(match);
-          setSelectedCafe(null);
-          setCafeSearch("");
-          setResDate(todayIsoDate());
-          setResTime("7:30 PM");
-          setResGuests(2);
-          setResEmail(user?.email || "");
-          setResNotes("");
         } else if (initialAction === "manage") {
           setManageOwnTarget(match);
         }
       }
     }
-  }, [highlightInviteId, initialAction, loading, invitations, user?.email]);
+  }, [highlightInviteId, initialAction, loading, invitations]);
 
   const pendingPairIds = useMemo(() => {
     const s = new Set<string>();
@@ -288,17 +238,6 @@ export function MemberDateInvitationsSection({
     () => invitations.filter((i) => i.senderId === user?.id),
     [invitations, user?.id],
   );
-
-  const filteredCafes = useMemo(() => {
-    const q = cafeSearch.trim().toLowerCase();
-    if (!q) return cafes;
-    return cafes.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) ||
-        c.city.toLowerCase().includes(q) ||
-        c.address.toLowerCase().includes(q),
-    );
-  }, [cafes, cafeSearch]);
 
   const openSendModal = useCallback(
     (candidate: MemberSearchCandidate) => {
@@ -369,133 +308,7 @@ export function MemberDateInvitationsSection({
 
   const openReservationModal = (inv: MemberDateInvitation) => {
     setReserveInvite(inv);
-    setSelectedCafe(null);
-    setCafeSearch("");
-    setResDate(inv.reservation?.reservationDate || todayIsoDate());
-    setResTime(inv.reservation?.preferredTime || "7:30 PM");
-    setResGuests(inv.reservation?.guestCount || 2);
-    setResEmail(inv.reservation?.contactEmail || user?.email || "");
-    setResNotes(inv.reservation?.specialRequests || "");
-  };
-
-  const handleCompletePendingPayment = async (inv: MemberDateInvitation) => {
-    if (!user || !inv.reservation || busyId) return;
-    setBusyId(inv.id);
-    try {
-      const other = inv.senderId === user.id ? inv.recipient : inv.sender;
-      const cleanName = [user.firstName, user.lastName].filter(Boolean).join(" ").trim() || user.firstName;
-      const cleanEmail = (inv.reservation.contactEmail || user.email || "").trim();
-      const orderRes = await db.createDateInvitationReservationOrder(user.id, {
-        invitationId: inv.id,
-        cafeId: inv.reservation.cafeId,
-        reservationDate: inv.reservation.reservationDate,
-        preferredTime: inv.reservation.preferredTime,
-        guestCount: inv.reservation.guestCount,
-        specialRequests: inv.reservation.specialRequests,
-        contactName: cleanName,
-        contactEmail: cleanEmail,
-      });
-
-      const checkoutPayload: ReservationCheckoutPayload = {
-        kind: "date_invitation_reservation",
-        paymentId: orderRes.payment.id,
-        reservationId: orderRes.reservationId,
-        invitationId: inv.id,
-        orderId: orderRes.payment.razorpayOrderId,
-        razorpayKeyId: orderRes.payment.razorpayKeyId,
-        amountInr: orderRes.amountInr,
-        currency: "INR",
-        title: `Date Reservation with ${other.firstName}`,
-        venue: orderRes.cafeName || inv.reservation.cafeName,
-        city: orderRes.cafeCity ?? inv.reservation.cafeCity,
-        date: inv.reservation.reservationDate,
-        time: inv.reservation.preferredTime,
-        participants: inv.reservation.guestCount,
-        contactName: cleanName,
-        contactEmail: cleanEmail,
-        partnerName: other.firstName,
-        note: inv.reservation.specialRequests || null,
-        returnTo: "/bookings",
-      };
-
-      savePendingReservationCheckout(checkoutPayload);
-      navigate("/reservation-payment", { state: checkoutPayload });
-    } catch (err) {
-      toast(
-        err instanceof Error ? err.message : "Could not initialize reservation payment.",
-        "rose",
-      );
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleSubmitReservation = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!user || !reserveInvite || !selectedCafe || submittingRes) return;
-    if (!resDate) {
-      toast("Please choose a reservation date.", "rose");
-      return;
-    }
-    if (!resTime.trim()) {
-      toast("Please choose a preferred time.", "rose");
-      return;
-    }
-    const cleanEmail = resEmail.trim();
-    if (!cleanEmail || !EMAIL_RE.test(cleanEmail)) {
-      toast("Please enter a valid confirmation email address.", "rose");
-      return;
-    }
-    const other =
-      reserveInvite.senderId === user.id ? reserveInvite.recipient : reserveInvite.sender;
-    const cleanName = [user.firstName, user.lastName].filter(Boolean).join(" ").trim() || user.firstName;
-
-    setSubmittingRes(true);
-    try {
-      const orderRes = await db.createDateInvitationReservationOrder(user.id, {
-        invitationId: reserveInvite.id,
-        cafeId: selectedCafe.id,
-        reservationDate: resDate,
-        preferredTime: resTime.trim(),
-        guestCount: resGuests,
-        specialRequests: resNotes.trim(),
-        contactName: cleanName,
-        contactEmail: cleanEmail,
-      });
-
-      const checkoutPayload: ReservationCheckoutPayload = {
-        kind: "date_invitation_reservation",
-        paymentId: orderRes.payment.id,
-        reservationId: orderRes.reservationId,
-        invitationId: reserveInvite.id,
-        orderId: orderRes.payment.razorpayOrderId,
-        razorpayKeyId: orderRes.payment.razorpayKeyId,
-        amountInr: orderRes.amountInr,
-        currency: "INR",
-        title: `Date Reservation with ${other.firstName}`,
-        venue: selectedCafe.name,
-        city: selectedCafe.city,
-        date: resDate,
-        time: resTime.trim(),
-        participants: resGuests,
-        contactName: cleanName,
-        contactEmail: cleanEmail,
-        partnerName: other.firstName,
-        note: resNotes.trim() || null,
-        returnTo: "/bookings",
-      };
-
-      savePendingReservationCheckout(checkoutPayload);
-      setReserveInvite(null);
-      navigate("/reservation-payment", { state: checkoutPayload });
-    } catch (err) {
-      toast(
-        err instanceof Error ? err.message : "Could not proceed to reservation payment",
-        "rose",
-      );
-    } finally {
-      setSubmittingRes(false);
-    }
+    toast("Café reservation payments are temporarily unavailable. Please check back soon.", "gold");
   };
 
   const confirmManageByOwn = async () => {
@@ -732,24 +545,10 @@ export function MemberDateInvitationsSection({
                 )}
 
                 {needsPayment && (
-                  <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+                  <div className="pt-1">
                     <p className="text-xs text-champagne/85">
-                      {payStatus === "failed"
-                        ? "Payment failed. Retry payment to automatically confirm your reservation."
-                        : "Complete payment to automatically confirm this reservation."}
+                      Online café reservation payments are temporarily unavailable. Please check back soon, or choose Manage by Own / Chat to plan directly.
                     </p>
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleCompletePendingPayment(inv)}
-                      className="btn-gold rounded-full px-4 py-2 min-h-[38px] text-xs font-semibold disabled:opacity-50"
-                    >
-                      {isBusy
-                        ? "Opening Payment…"
-                        : payStatus === "failed"
-                          ? "Retry Payment →"
-                          : "Complete Payment →"}
-                    </button>
                   </div>
                 )}
 
@@ -1022,248 +821,47 @@ export function MemberDateInvitationsSection({
         )}
       </Modal>
 
-      {/* Modal: Make a Reservation (Real Cafés) */}
+      {/* Modal: Café Reservation Unavailable */}
       <Modal
         open={!!reserveInvite}
-        onClose={() => !submittingRes && setReserveInvite(null)}
-        title="Make a Café Reservation"
+        onClose={() => setReserveInvite(null)}
+        title="Café Reservations Temporarily Unavailable"
       >
         {reserveInvite && (
           <div className="space-y-4">
+            <p className="text-sm text-ivory-dim leading-relaxed">
+              Café reservation payments are temporarily unavailable. Please check back soon.
+            </p>
             <p className="text-xs text-mist leading-relaxed">
-              Choose a partner café for your date with{" "}
+              You can still plan your date with{" "}
               <span className="text-ivory font-medium">
                 {reserveInvite.senderId === user.id
                   ? reserveInvite.recipient.firstName
                   : reserveInvite.sender.firstName}
-              </span>
-              . Next, you&apos;ll complete secure payment for{" "}
-              <span className="text-champagne">instant automatic confirmation</span> and email receipt.
+              </span>{" "}
+              using <span className="text-champagne">MANAGE BY OWN</span> or{" "}
+              <span className="text-champagne">CHAT</span>.
             </p>
-
-            {!selectedCafe ? (
-              <div className="space-y-3">
-                <div className="relative flex items-center">
-                  <Search
-                    aria-hidden="true"
-                    size={16}
-                    className="pointer-events-none absolute left-4 text-champagne/85"
-                  />
-                  <input
-                    type="search"
-                    value={cafeSearch}
-                    onChange={(e) => setCafeSearch(e.target.value)}
-                    placeholder="Filter cafés by name or city…"
-                    className="search-neon w-full rounded-full pl-10 pr-4 py-2.5 min-h-[46px] text-sm"
-                  />
-                </div>
-                {loadingCafes ? (
-                  <div className="space-y-2.5">
-                    <Skeleton className="h-20" />
-                    <Skeleton className="h-20" />
-                  </div>
-                ) : filteredCafes.length === 0 ? (
-                  <p className="text-sm text-mist py-6 text-center">
-                    No cafés match your filter right now.
-                  </p>
-                ) : (
-                  <div className="max-h-72 overflow-y-auto space-y-2.5 pr-1">
-                    {filteredCafes.map((cafe) => (
-                      <button
-                        key={cafe.id}
-                        type="button"
-                        onClick={() => setSelectedCafe(cafe)}
-                        className="w-full text-left rounded-2xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/10 hover:border-champagne/40 p-3 flex items-center gap-3 transition-colors"
-                      >
-                        {cafe.image ? (
-                          <img
-                            src={cafe.image}
-                            alt={cafe.name}
-                            className="h-14 w-14 rounded-xl object-cover shrink-0 border border-white/10"
-                          />
-                        ) : (
-                          <div className="h-14 w-14 rounded-xl bg-burgundy/40 border border-rosegold/30 flex items-center justify-center text-champagne shrink-0">
-                            ☕
-                          </div>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium text-ivory truncate">{cafe.name}</p>
-                          <p className="text-xs text-mist truncate">
-                            {cafe.city} · {cafe.priceRange}
-                            {cafe.openingHours ? ` · ${cafe.openingHours}` : ""}
-                          </p>
-                          <p className="text-[0.72rem] text-ivory-dim/75 truncate mt-0.5">
-                            {cafe.address}
-                          </p>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <span className="text-xs font-semibold text-champagne block">
-                            ₹{resolveCafeReservationFee(cafe).toLocaleString("en-IN")}
-                          </span>
-                          <span className="text-[0.7rem] text-mist">Select →</span>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <form onSubmit={handleSubmitReservation} className="space-y-4">
-                <div className="rounded-2xl bg-white/[0.04] border border-champagne/25 p-3.5 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs uppercase tracking-[0.18em] text-rosegold">
-                      Selected Café
-                    </p>
-                    <p className="text-sm font-medium text-ivory truncate mt-0.5">
-                      {selectedCafe.name}
-                    </p>
-                    <p className="text-xs text-mist truncate">
-                      {selectedCafe.city} · {selectedCafe.address}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCafe(null)}
-                    disabled={submittingRes}
-                    className="btn-ghost rounded-full px-3.5 py-1.5 text-xs shrink-0"
-                  >
-                    Change
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label
-                      htmlFor="res-date"
-                      className="block text-xs uppercase tracking-[0.18em] text-mist mb-1.5"
-                    >
-                      Date
-                    </label>
-                    <input
-                      id="res-date"
-                      type="date"
-                      required
-                      min={todayIsoDate()}
-                      value={resDate}
-                      onChange={(e) => setResDate(e.target.value)}
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="res-guests"
-                      className="block text-xs uppercase tracking-[0.18em] text-mist mb-1.5"
-                    >
-                      Number of guests
-                    </label>
-                    <input
-                      id="res-guests"
-                      type="number"
-                      required
-                      min={1}
-                      max={10}
-                      value={resGuests}
-                      onChange={(e) =>
-                        setResGuests(Math.max(1, Math.min(10, Number(e.target.value) || 2)))
-                      }
-                      className={inputCls}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="res-time"
-                    className="block text-xs uppercase tracking-[0.18em] text-mist mb-1.5"
-                  >
-                    Preferred time
-                  </label>
-                  <select
-                    id="res-time"
-                    value={resTime}
-                    onChange={(e) => setResTime(e.target.value)}
-                    className={inputCls}
-                  >
-                    {PREFERRED_TIME_SLOTS.map((slot) => (
-                      <option key={slot} value={slot}>
-                        {slot}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="res-email"
-                    className="block text-xs uppercase tracking-[0.18em] text-mist mb-1.5"
-                  >
-                    Confirmation Email
-                  </label>
-                  <input
-                    id="res-email"
-                    type="email"
-                    required
-                    maxLength={180}
-                    value={resEmail}
-                    onChange={(e) => setResEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    className={inputCls}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="res-notes"
-                    className="block text-xs uppercase tracking-[0.18em] text-mist mb-1.5"
-                  >
-                    Special requests / notes (optional)
-                  </label>
-                  <textarea
-                    id="res-notes"
-                    rows={3}
-                    maxLength={1000}
-                    value={resNotes}
-                    onChange={(e) => setResNotes(e.target.value)}
-                    placeholder="Window table, dietary preferences, quiet corner…"
-                    className={`${inputCls} resize-none`}
-                  />
-                </div>
-
-                <div className="rounded-2xl bg-white/[0.03] border border-champagne/25 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-[0.65rem] uppercase tracking-[0.2em] text-mist">
-                      Reservation Fee
-                    </p>
-                    <p className="text-xs text-ivory-dim">
-                      Confirmed instantly after payment verification
-                    </p>
-                  </div>
-                  <span className="font-display text-xl text-champagne font-semibold tabular-nums">
-                    ₹{resolveCafeReservationFee(selectedCafe).toLocaleString("en-IN")}
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap justify-end gap-2.5 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setReserveInvite(null)}
-                    disabled={submittingRes}
-                    className="btn-ghost rounded-full px-5 py-2.5 min-h-[44px] text-sm"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={submittingRes}
-                    className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm font-medium disabled:opacity-50"
-                  >
-                    {submittingRes
-                      ? "Preparing Payment…"
-                      : `Proceed to Payment · ₹${resolveCafeReservationFee(selectedCafe).toLocaleString("en-IN")} →`}
-                  </button>
-                </div>
-              </form>
-            )}
+            <div className="flex flex-wrap justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = reserveInvite;
+                  setReserveInvite(null);
+                  void handleOpenChat(target);
+                }}
+                className="btn-gold rounded-full px-5 py-2.5 min-h-[44px] text-sm font-medium"
+              >
+                Open Chat
+              </button>
+              <button
+                type="button"
+                onClick={() => setReserveInvite(null)}
+                className="btn-ghost rounded-full px-5 py-2.5 min-h-[44px] text-sm"
+              >
+                Close
+              </button>
+            </div>
           </div>
         )}
       </Modal>

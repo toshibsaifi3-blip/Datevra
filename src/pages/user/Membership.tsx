@@ -6,7 +6,6 @@ import { useAsync, useBackend } from "../../lib/data";
 import { MEMBERSHIP_DISCLAIMER, PLANS } from "../../data/seed";
 import {
   Badge,
-  Modal,
   PlanBadge,
   Reveal,
   Skeleton,
@@ -30,26 +29,6 @@ import {
 } from "../../lib/membershipPassCode";
 import { fmtDate, fmtExpiry, inr, timeAgo, useDbRefresh } from "./shared";
 import type { Payment, PlanId, Subscription } from "../../lib/types";
-
-function loadRazorpayCheckout(): Promise<boolean> {
-  if (window.Razorpay) return Promise.resolve(true);
-  const existing = document.querySelector<HTMLScriptElement>("script[data-datevra-razorpay]");
-  if (existing) {
-    return new Promise((resolve) => {
-      existing.addEventListener("load", () => resolve(true), { once: true });
-      existing.addEventListener("error", () => resolve(false), { once: true });
-    });
-  }
-  return new Promise((resolve) => {
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.async = true;
-    script.dataset.datevraRazorpay = "true";
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.head.appendChild(script);
-  });
-}
 
 const PAY_TONE: Record<Payment["status"], "gold" | "rose" | "muted" | "green"> = {
   pending: "gold",
@@ -77,10 +56,6 @@ export default function Membership() {
   const navigate = useNavigate();
   const tick = useDbRefresh("payments", "subscriptions", "profiles");
 
-  const [termsFor, setTermsFor] = useState<PlanId | null>(null);
-  const [agreed, setAgreed] = useState(false);
-  const [pending, setPending] = useState<Payment | null>(null);
-  const [verifying, setVerifying] = useState(false);
   const [passCode, setPassCode] = useState("");
   const [redeeming, setRedeeming] = useState(false);
   const passInputRef = useRef<HTMLInputElement | null>(null);
@@ -139,7 +114,7 @@ export default function Membership() {
     null as MembershipData | null,
   );
 
-  // Event 1 — Pass Purchase Celebration (server-synced verification / Razorpay webhook / admin verify):
+  // Event 1 — Pass Purchase Celebration (server-synced verification / admin verify):
   // Triggers ONLY for genuinely verified paid purchase payments owned by the signed-in member
   // with an active subscription, using server-side `payments.celebration_shown_at` as durable idempotency.
   useEffect(() => {
@@ -281,137 +256,6 @@ export default function Membership() {
   const me = user;
 
   const plan = data?.sub ? PLANS.find((p) => p.id === data.sub?.planId) : undefined;
-  const termsPlan = termsFor ? PLANS.find((p) => p.id === termsFor) : undefined;
-
-  const startCheckout = (planId: PlanId) => {
-    setTermsFor(planId);
-    setAgreed(false);
-  };
-
-  const handleVerifiedPayment = async (result: Payment | undefined) => {
-    if (!result || result.status !== "verified") {
-      toast("Payment could not be verified. Please try again.", "rose");
-      return;
-    }
-    const verifiedPlan = result.planId ? PLANS.find((x) => x.id === result.planId) : undefined;
-    setPending(null);
-    if (result.planId === "connect") {
-      markSelectKeychainPending(me.id, result.id);
-    }
-    refreshData();
-    await refresh();
-    toast(`Payment verified — welcome to ${verifiedPlan?.name ?? "your plan"}.`, "gold");
-
-    if (isVerifiedPassPurchasePayment(result) && !result.celebrationShownAt) {
-      void purchaseCelebrationControllerRef.current.triggerDirectAndAcknowledge({
-        paymentId: result.id,
-        userId: me.id,
-        acknowledge: (paymentId, uid) => db.acknowledgeMembershipCelebration(paymentId, uid),
-        onShow: () => {
-          if (!mountedRef.current) return;
-          setCelebrationState({
-            ownerUserId: me.id,
-            payload: {
-              eventType: "purchase",
-              eventId: result.id,
-              detailLabel: verifiedPlan?.name ?? "Datevra Membership",
-              detailSubtext: verifiedPlan?.tagline,
-              destinationPath: "/membership",
-            },
-          });
-        },
-        onAcknowledged: () => {
-          if (mountedRef.current) refreshData();
-        },
-        onError: (_paymentId, err) => {
-          console.warn(
-            "Pass purchase celebration acknowledgement failed; will retry on dismiss:",
-            err instanceof Error ? err.message : "unknown error",
-          );
-        },
-      });
-    }
-  };
-
-  const openRazorpayCheckout = async (payment: Payment) => {
-    if (!payment.razorpayKeyId || !payment.razorpayOrderId) {
-      throw new Error("This payment has no Razorpay order. Please start checkout again.");
-    }
-    const loaded = await loadRazorpayCheckout();
-    if (!loaded || !window.Razorpay) {
-      throw new Error("Razorpay Checkout could not load. Check your connection and try again.");
-    }
-
-    const checkout = new window.Razorpay({
-      key: payment.razorpayKeyId,
-      amount: payment.amount * 100,
-      currency: "INR",
-      name: "Datevra",
-      description: `${PLANS.find((p) => p.id === payment.planId)?.name ?? "Membership"} membership`,
-      order_id: payment.razorpayOrderId,
-      handler: async (response) => {
-        setVerifying(true);
-        try {
-          const result = await db.verifyPayment(payment.id, me.id, {
-            razorpayOrderId: response.razorpay_order_id,
-            razorpayPaymentId: response.razorpay_payment_id,
-            razorpaySignature: response.razorpay_signature,
-          });
-          await handleVerifiedPayment(result);
-        } catch (e) {
-          toast(e instanceof Error ? e.message : "Payment verification failed. Please contact support.", "rose");
-        } finally {
-          setVerifying(false);
-        }
-      },
-      modal: {
-        ondismiss: () => toast("Checkout closed. Your pending order is available to resume.", "gold"),
-      },
-      theme: { color: "#C8A46B" },
-    });
-    checkout.on("payment.failed", (response) => {
-      toast(response.error?.description || "Payment failed. You can try again.", "rose");
-    });
-    checkout.open();
-  };
-
-  const confirmPurchase = async () => {
-    if (!termsPlan || !agreed) return;
-    try {
-      const payment = await db.purchaseMembership(me.id, termsPlan.id, termsPlan.price);
-      setPending(payment);
-      setTermsFor(null);
-      setAgreed(false);
-      refreshData();
-      if (db.mode === "supabase") {
-        toast("Secure Razorpay checkout is ready.", "gold");
-        await openRazorpayCheckout(payment);
-      } else {
-        toast("Demo order created. Complete the test payment to activate.", "gold");
-      }
-    } catch (e) {
-      toast(
-        e instanceof Error ? e.message : "Payments aren't available right now.",
-        "rose",
-      );
-    }
-  };
-
-  const completeTestPayment = async () => {
-    if (!pending || db.mode !== "demo") return;
-    setVerifying(true);
-    try {
-      const result = await db.verifyPayment(pending.id, me.id);
-      await handleVerifiedPayment(result);
-    } catch (e) {
-      toast(
-        e instanceof Error ? e.message : "Payment could not be verified.",
-        "rose",
-      );
-    } finally {
-      setVerifying(false);
-    }
-  };
 
   const restorePassCursor = (cursor: number) => {
     requestAnimationFrame(() => {
@@ -657,47 +501,25 @@ export default function Membership() {
             </div>
           </Reveal>
 
-          {/* Pending payment */}
-          {pending && (
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="glass-strong rounded-[2rem] p-5 sm:p-6 mb-10 border border-champagne/40 shadow-[0_0_60px_rgba(197,164,255,0.12)]"
-            >
-              <div className="flex flex-wrap items-center gap-4">
-                <div className="flex-1 min-w-0 sm:min-w-[220px]">
-                  <p className="font-display text-xl text-ivory">Payment pending</p>
-                  <p className="text-sm text-mist mt-1">
-                    {inr(pending.amount)} · Order <span className="text-champagne break-all">{pending.razorpayOrderId}</span> ·
-                    {db.mode === "supabase" ? "Razorpay secure checkout" : "Demo payment"}
+          {/* Payment Gateway Transition Notice */}
+          <Reveal delay={0.08}>
+            <div className="glass rounded-[2rem] p-5 sm:p-6 mb-8 border border-champagne/25 relative overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1 min-w-0 flex-1">
+                  <p className="text-[0.68rem] uppercase tracking-[0.24em] text-champagne font-medium">
+                    Online Checkout Paused
                   </p>
-                  <p className="text-xs text-mist/80 mt-1">
-                    Your plan activates only after the payment is verified. Nothing is marked successful before then.
+                  <p className="text-sm text-ivory font-medium">
+                    Membership payments are temporarily unavailable. Please check back soon.
+                  </p>
+                  <p className="text-xs text-mist leading-relaxed">
+                    Existing active memberships and Privilege Pass (MEM-XXXX-XXXX-XXXX) redemptions continue to work normally.
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-3">
-                  <button onClick={() => setPending(null)} className="btn-ghost rounded-full px-5 py-2.5 min-h-[44px] text-sm">
-                    Dismiss
-                  </button>
-                  <button
-                    onClick={() => {
-                      if (db.mode === "supabase" && pending) {
-                        void openRazorpayCheckout(pending).catch((e) =>
-                          toast(e instanceof Error ? e.message : "Could not reopen checkout.", "rose"),
-                        );
-                      } else {
-                        void completeTestPayment();
-                      }
-                    }}
-                    disabled={verifying}
-                    className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm font-medium disabled:opacity-60"
-                  >
-                    {verifying ? "Verifying…" : db.mode === "supabase" ? "Continue to secure checkout" : "Complete test payment"}
-                  </button>
-                </div>
+                <Badge tone="gold">Checkout Paused</Badge>
               </div>
-            </motion.div>
-          )}
+            </div>
+          </Reveal>
 
           {/* Plans */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-y-7 md:gap-5 mb-12 items-stretch">
@@ -757,17 +579,16 @@ export default function Membership() {
                         })}
                       </ul>
                       <button
-                        onClick={() => startCheckout(p.id)}
-                        disabled={isCurrent}
+                        type="button"
+                        disabled
+                        title="Membership payments are temporarily unavailable. Please check back soon."
                         className={`w-full mt-7 rounded-full py-3 min-h-[44px] text-sm font-medium transition-all ${
                           isCurrent
                             ? "btn-ghost opacity-60 cursor-default"
-                            : featured
-                              ? "btn-gold"
-                              : "btn-ghost hover:text-ivory"
+                            : "btn-ghost opacity-55 cursor-not-allowed"
                         }`}
                       >
-                        {action}
+                        {isCurrent ? action : "Payments Unavailable"}
                       </button>
                     </div>
                   </motion.div>
@@ -843,56 +664,10 @@ export default function Membership() {
           </div>
 
           <p className="text-xs text-mist/80 mt-10 max-w-3xl leading-relaxed">
-            {MEMBERSHIP_DISCLAIMER} Payments are processed in Razorpay test mode until live credentials are configured.
+            {MEMBERSHIP_DISCLAIMER} Membership payments are temporarily unavailable. Please check back soon.
           </p>
         </>
       )}
-
-      {/* Terms popup — consent gate before any payment action */}
-      <Modal open={!!termsFor} onClose={() => setTermsFor(null)} title={termsPlan ? `${termsPlan.name} · ${inr(termsPlan.price)}/month` : ""}>
-        <div className="space-y-4">
-          <div className="glass rounded-2xl p-4 border border-champagne/20">
-            <p className="text-[0.72rem] uppercase tracking-[0.2em] text-rosegold mb-2">Please read</p>
-            <p className="text-sm text-ivory-dim leading-relaxed">{MEMBERSHIP_DISCLAIMER}</p>
-            <p className="text-sm text-ivory-dim leading-relaxed mt-2">
-              Payment does not guarantee romantic commitment, matches, curated date selection, or any
-              particular outcome. Billing is monthly and renews automatically until cancelled.
-            </p>
-          </div>
-          <ul className="space-y-2">
-            {(termsPlan?.features ?? []).map((f) => (
-              <li key={f} className="text-sm text-ivory-dim flex gap-2">
-                <span className="text-rosegold">✦</span>
-                <span>{f}</span>
-              </li>
-            ))}
-          </ul>
-          <label className="flex items-start gap-3 cursor-pointer glass rounded-2xl p-4">
-            <input
-              type="checkbox"
-              checked={agreed}
-              onChange={(e) => setAgreed(e.target.checked)}
-              className="mt-0.5 h-5 w-5 shrink-0 accent-[#FF3D9A]"
-            />
-            <span className="text-sm text-ivory-dim">
-              I understand that membership enhances visibility and priority only, and does not
-              guarantee matches, dates, or any romantic outcome.
-            </span>
-          </label>
-          <div className="flex flex-wrap justify-end gap-3">
-            <button onClick={() => setTermsFor(null)} className="btn-ghost rounded-full px-5 py-2.5 min-h-[44px] text-sm">
-              Cancel
-            </button>
-            <button
-              onClick={confirmPurchase}
-              disabled={!agreed}
-              className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm font-medium disabled:opacity-40"
-            >
-              Agree & continue to payment
-            </button>
-          </div>
-        </div>
-      </Modal>
 
       {celebration && (
         <Suspense fallback={null}>

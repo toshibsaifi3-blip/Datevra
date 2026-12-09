@@ -106,16 +106,6 @@ export default function Settings() {
 
             <div className="flex items-start sm:items-center justify-between gap-4">
               <div>
-                <p className="text-ivory font-medium">Razorpay test mode</p>
-                <p className="text-xs text-mist mt-1">
-                  Keep ON until live credentials are configured. Test mode never charges real money.
-                </p>
-              </div>
-              <Toggle on={form.razorpayTestMode} onClick={() => set("razorpayTestMode", !form.razorpayTestMode)} />
-            </div>
-
-            <div className="flex items-start sm:items-center justify-between gap-4">
-              <div>
                 <p className="text-ivory font-medium">Premium Date Experiences</p>
                 <p className="text-xs text-mist mt-1">
                   Keep OFF to offer ₹499/- café table reservations only on Experiences. Existing Premium Date data remains safely preserved.

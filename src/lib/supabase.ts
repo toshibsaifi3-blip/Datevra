@@ -33,8 +33,3 @@ export function getSupabase(): SupabaseClient | null {
   }
   return client;
 }
-
-export const RAZORPAY_TEST_MODE =
-  (import.meta.env?.VITE_RAZORPAY_TEST_MODE as string | undefined) !== "false";
-export const RAZORPAY_KEY_ID =
-  (import.meta.env?.VITE_RAZORPAY_KEY_ID as string | undefined) ?? "";

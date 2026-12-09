@@ -1230,61 +1230,26 @@ async function extendSubscription(
   return mapSubscription(res.data as Record<string, unknown>);
 }
 
+const PAYMENT_GATEWAY_DISABLED_ERROR =
+  "PAYMENT_GATEWAY_DISABLED: Online payments are temporarily unavailable. Please check back soon.";
+
 /**
- * Create the Razorpay order server-side. The Edge Function derives the amount
- * from membership_plans and creates the pending payment row atomically.
+ * Online payment gateway has been removed/disabled.
+ * Never activates a membership or creates a checkout order without verified payment.
  */
-async function purchaseMembership(userId: string, planId: PlanId, _amount: number): Promise<Payment> {
-  const orderRes = await sb().functions.invoke("create-order", { body: { planId } });
-  if (orderRes.error) {
-    throw new Error(orderRes.error.message || "Could not create a secure Razorpay order.");
-  }
-  const order = orderRes.data as {
-    paymentId?: string;
-    orderId?: string;
-    amount?: number;
-    currency?: string;
-    keyId?: string;
-  } | null;
-  if (!order?.paymentId || !order.orderId || !order.keyId) {
-    throw new Error("Razorpay did not return a complete checkout order.");
-  }
-  const paymentRes = await sb()
-    .from("payments")
-    .select("*")
-    .eq("id", order.paymentId)
-    .eq("user_id", userId)
-    .single();
-  if (paymentRes.error || !paymentRes.data) {
-    throw new Error(paymentRes.error?.message || "Could not load the pending payment record.");
-  }
-  return {
-    ...mapPayment(paymentRes.data as Record<string, unknown>),
-    razorpayKeyId: order.keyId,
-  };
+async function purchaseMembership(
+  _userId: string,
+  _planId: PlanId,
+  _amount: number,
+): Promise<Payment> {
+  throw new Error(PAYMENT_GATEWAY_DISABLED_ERROR);
 }
 
-/** Admin/server-side verification. Members use the signed Edge Function path. */
+/** Admin manual verification protected server-side by is_admin() inside admin_verify_payment. */
 async function verifyPayment(
   paymentId: string,
   _actorId: string,
-  razorpayDetails?: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string },
 ): Promise<Payment | undefined> {
-  if (razorpayDetails) {
-    const edgeRes = await sb().functions.invoke("verify-payment", {
-      body: { paymentId, ...razorpayDetails },
-    });
-    if (edgeRes.error) {
-      throw new Error(edgeRes.error.message || "Razorpay payment verification failed.");
-    }
-    const paymentRes = await sb().from("payments").select("*").eq("id", paymentId).single();
-    if (paymentRes.error || !paymentRes.data) {
-      throw new Error(paymentRes.error?.message || "Could not reload the verified payment.");
-    }
-    return mapPayment(paymentRes.data as Record<string, unknown>);
-  }
-
-  // Admin-only manual verification fallback; it remains protected by is_admin().
   const rpcRes = await sb().rpc("admin_verify_payment", { p_payment_id: paymentId });
   if (rpcRes.error) {
     if (rpcRes.error.code === "PGRST202" || rpcRes.error.code === "42883") {
@@ -1297,363 +1262,74 @@ async function verifyPayment(
 }
 
 /**
- * Create a server-priced Razorpay order for a partner-free Experience reservation.
- * The Edge Function reads `experiences.price_from` directly from Postgres and
- * creates a `pending` payment record with reservation metadata.
+ * Online payment gateway disabled; experience checkout cannot create orders.
  */
 async function createExperienceOrder(
-  userId: string,
-  input: CreateExperienceOrderInput,
+  _userId: string,
+  _input: CreateExperienceOrderInput,
 ): Promise<Payment> {
-  const orderRes = await sb().functions.invoke("create-order", {
-    body: {
-      kind: "experience",
-      experienceId: input.experienceId,
-      slotDate: input.slotDate,
-      slotTime: input.slotTime,
-      cafeId: input.cafeId ?? null,
-      venue: input.venue ?? null,
-      guestCount: input.guestCount ?? 1,
-      contactName: input.contactName ?? "",
-      contactEmail: input.contactEmail ?? "",
-      note: input.note ?? "",
-    },
-  });
-  if (orderRes.error) {
-    throw new Error(orderRes.error.message || "Could not create a secure Razorpay order.");
-  }
-  const order = orderRes.data as {
-    paymentId?: string;
-    orderId?: string;
-    amount?: number;
-    currency?: string;
-    keyId?: string;
-    error?: string;
-  } | null;
-  if (order?.error) {
-    throw new Error(order.error);
-  }
-  if (!order?.paymentId || !order.orderId || !order.keyId) {
-    throw new Error("Razorpay did not return a complete checkout order.");
-  }
-  const paymentRes = await sb()
-    .from("payments")
-    .select("*")
-    .eq("id", order.paymentId)
-    .eq("user_id", userId)
-    .single();
-  if (paymentRes.error || !paymentRes.data) {
-    throw new Error(paymentRes.error?.message || "Could not load the pending experience payment.");
-  }
-  return {
-    ...mapPayment(paymentRes.data as Record<string, unknown>),
-    razorpayKeyId: order.keyId,
-  };
+  throw new Error(PAYMENT_GATEWAY_DISABLED_ERROR);
 }
 
 /**
- * Verify a Razorpay experience checkout payment server-side, atomically confirm
- * the partner-free `date_bookings` row, and trigger the confirmation email.
+ * Online payment gateway disabled; experience verification cannot run.
  */
 async function verifyExperiencePayment(
-  paymentId: string,
+  _paymentId: string,
   _userId: string,
-  razorpayDetails?: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string },
 ): Promise<VerifyExperiencePaymentResult> {
-  if (!razorpayDetails) {
-    throw new Error("Missing Razorpay payment signature details for verification.");
-  }
-  const edgeRes = await sb().functions.invoke("verify-payment", {
-    body: { paymentId, ...razorpayDetails },
-  });
-  if (edgeRes.error) {
-    throw new Error(edgeRes.error.message || "Razorpay payment verification failed.");
-  }
-  const data = edgeRes.data as {
-    ok?: boolean;
-    error?: string;
-    bookingId?: string | null;
-    paymentReference?: string | null;
-    confirmedAt?: string | null;
-    confirmationMessage?: string;
-    emailSent?: boolean;
-    emailReason?: string;
-  } | null;
-  if (data?.error) {
-    throw new Error(data.error);
-  }
-  const paymentRes = await sb().from("payments").select("*").eq("id", paymentId).single();
-  if (paymentRes.error || !paymentRes.data) {
-    throw new Error(paymentRes.error?.message || "Could not reload the verified payment.");
-  }
-  const payment = mapPayment(paymentRes.data as Record<string, unknown>);
-  return {
-    payment,
-    bookingId: data?.bookingId ?? payment.bookingId ?? null,
-    paymentReference: data?.paymentReference ?? payment.razorpayPaymentId ?? null,
-    confirmedAt: data?.confirmedAt ?? payment.verifiedAt ?? new Date().toISOString(),
-    reservationStatus: "CONFIRMED",
-    confirmationMessage: data?.confirmationMessage || "Your reservation is confirmed.",
-    emailSent: Boolean(data?.emailSent),
-    emailReason: data?.emailReason,
-  };
+  throw new Error(PAYMENT_GATEWAY_DISABLED_ERROR);
 }
 
 /**
- * Create a server-priced Razorpay order for a standalone Café Table Reservation.
- * The Edge Function reads `cafes.reservation_fee` (default ₹499) directly from Postgres,
- * isolates it from Premium Date experiences/partner bookings, and blocks duplicate slots.
+ * Online payment gateway disabled; table reservation checkout cannot create orders.
  */
 async function createTableReservationOrder(
-  userId: string,
-  input: CreateTableReservationOrderInput,
+  _userId: string,
+  _input: CreateTableReservationOrderInput,
 ): Promise<Payment> {
-  const orderRes = await sb().functions.invoke("create-order", {
-    body: {
-      kind: "table_reservation",
-      cafeId: input.cafeId,
-      reservationDate: input.reservationDate,
-      preferredTime: input.preferredTime,
-      guestCount: input.guestCount ?? 2,
-      contactName: input.contactName ?? "",
-      contactEmail: input.contactEmail ?? "",
-      note: input.note ?? "",
-    },
-  });
-  if (orderRes.error) {
-    throw new Error(orderRes.error.message || "Could not create a secure Razorpay order.");
-  }
-  const order = orderRes.data as {
-    paymentId?: string;
-    orderId?: string;
-    amount?: number;
-    currency?: string;
-    keyId?: string;
-    error?: string;
-  } | null;
-  if (order?.error) {
-    throw new Error(order.error);
-  }
-  if (!order?.paymentId || !order.orderId || !order.keyId) {
-    throw new Error("Razorpay did not return a complete table reservation checkout order.");
-  }
-  const paymentRes = await sb()
-    .from("payments")
-    .select("*")
-    .eq("id", order.paymentId)
-    .eq("user_id", userId)
-    .single();
-  if (paymentRes.error || !paymentRes.data) {
-    throw new Error(
-      paymentRes.error?.message || "Could not load the pending table reservation payment.",
-    );
-  }
-  return {
-    ...mapPayment(paymentRes.data as Record<string, unknown>),
-    razorpayKeyId: order.keyId,
-  };
+  throw new Error(PAYMENT_GATEWAY_DISABLED_ERROR);
 }
 
 /**
- * Verify a Razorpay table reservation payment server-side, atomically confirm
- * the isolated `date_bookings` record (`booking_type = 'table_reservation'`),
- * and dispatch the confirmation email.
+ * Online payment gateway disabled; table reservation payment verification cannot run.
  */
 async function verifyTableReservationPayment(
-  paymentId: string,
+  _paymentId: string,
   _userId: string,
-  razorpayDetails?: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string },
 ): Promise<VerifyTableReservationPaymentResult> {
-  if (!razorpayDetails) {
-    throw new Error("Missing Razorpay payment signature details for verification.");
-  }
-  const edgeRes = await sb().functions.invoke("verify-payment", {
-    body: { paymentId, ...razorpayDetails },
-  });
-  if (edgeRes.error) {
-    throw new Error(edgeRes.error.message || "Razorpay payment verification failed.");
-  }
-  const data = edgeRes.data as {
-    ok?: boolean;
-    error?: string;
-    bookingId?: string | null;
-    cafeId?: string | null;
-    cafeName?: string | null;
-    venue?: string | null;
-    date?: string | null;
-    time?: string | null;
-    guestCount?: number;
-    paymentReference?: string | null;
-    confirmedAt?: string | null;
-    confirmationMessage?: string;
-    emailSent?: boolean;
-    emailReason?: string;
-  } | null;
-  if (data?.error) {
-    throw new Error(data.error);
-  }
-  const paymentRes = await sb().from("payments").select("*").eq("id", paymentId).single();
-  if (paymentRes.error || !paymentRes.data) {
-    throw new Error(paymentRes.error?.message || "Could not reload the verified payment.");
-  }
-  const payment = mapPayment(paymentRes.data as Record<string, unknown>);
-  return {
-    payment,
-    bookingId: data?.bookingId ?? payment.bookingId ?? null,
-    cafeId: data?.cafeId ?? null,
-    cafeName: data?.cafeName ?? null,
-    venue: data?.venue ?? null,
-    date: data?.date ?? null,
-    time: data?.time ?? null,
-    guestCount: data?.guestCount,
-    paymentReference: data?.paymentReference ?? payment.razorpayPaymentId ?? null,
-    confirmedAt: data?.confirmedAt ?? payment.verifiedAt ?? new Date().toISOString(),
-    reservationStatus: "CONFIRMED",
-    confirmationMessage: data?.confirmationMessage || "Your reservation is confirmed.",
-    emailSent: Boolean(data?.emailSent),
-    emailReason: data?.emailReason,
-  };
+  throw new Error(PAYMENT_GATEWAY_DISABLED_ERROR);
 }
 
 /**
- * Create a server-priced Razorpay order for an accepted Date Invitation café reservation.
- * The Edge Function validates invitation ownership, reads `cafes.reservation_fee`
- * authoritatively from Postgres, creates/reuses a pending reservation, and returns
- * the Razorpay order details.
+ * Online payment gateway disabled; date invitation reservation checkout cannot create orders.
  */
 async function createDateInvitationReservationOrder(
-  userId: string,
-  input: CreateDateInvitationReservationOrderInput,
+  _userId: string,
+  _input: CreateDateInvitationReservationOrderInput,
 ): Promise<CreateDateInvitationReservationOrderResult> {
-  const orderRes = await sb().functions.invoke("create-order", {
-    body: {
-      kind: "date_invitation_reservation",
-      invitationId: input.invitationId,
-      cafeId: input.cafeId,
-      reservationDate: input.reservationDate,
-      preferredTime: input.preferredTime,
-      guestCount: input.guestCount,
-      specialRequests: input.specialRequests ?? "",
-      contactName: input.contactName ?? "",
-      contactEmail: input.contactEmail ?? "",
-    },
-  });
-  if (orderRes.error) {
-    throw new Error(orderRes.error.message || "Could not create a secure Razorpay order.");
-  }
-  const order = orderRes.data as {
-    paymentId?: string;
-    reservationId?: string;
-    invitationId?: string;
-    orderId?: string;
-    amount?: number;
-    amountInr?: number;
-    currency?: string;
-    keyId?: string;
-    cafeName?: string;
-    cafeCity?: string | null;
-    error?: string;
-  } | null;
-  if (order?.error) {
-    throw new Error(order.error);
-  }
-  if (!order?.paymentId || !order.reservationId || !order.orderId || !order.keyId) {
-    throw new Error("Razorpay did not return a complete reservation checkout order.");
-  }
-  const paymentRes = await sb()
-    .from("payments")
-    .select("*")
-    .eq("id", order.paymentId)
-    .eq("user_id", userId)
-    .single();
-  if (paymentRes.error || !paymentRes.data) {
-    throw new Error(
-      paymentRes.error?.message || "Could not load the pending reservation payment.",
-    );
-  }
-  const payment: Payment = {
-    ...mapPayment(paymentRes.data as Record<string, unknown>),
-    razorpayKeyId: order.keyId,
-  };
-  return {
-    payment,
-    reservationId: order.reservationId,
-    invitationId: order.invitationId ?? input.invitationId,
-    cafeName: order.cafeName ?? "Partner Café",
-    cafeCity: order.cafeCity ?? null,
-    amountInr: order.amountInr ?? payment.amount,
-  };
+  throw new Error(PAYMENT_GATEWAY_DISABLED_ERROR);
 }
 
 /**
- * Verify a Razorpay Date Invitation reservation payment server-side,
- * automatically confirm the reservation, and dispatch the Resend confirmation email.
+ * Online payment gateway disabled; date invitation reservation verification cannot run.
  */
 async function verifyDateInvitationReservationPayment(
-  paymentId: string,
+  _paymentId: string,
   _userId: string,
-  razorpayDetails?: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string },
 ): Promise<VerifyDateInvitationReservationPaymentResult> {
-  if (!razorpayDetails) {
-    throw new Error("Missing Razorpay payment signature details for verification.");
-  }
-  const edgeRes = await sb().functions.invoke("verify-payment", {
-    body: { paymentId, ...razorpayDetails },
-  });
-  if (edgeRes.error) {
-    throw new Error(edgeRes.error.message || "Razorpay payment verification failed.");
-  }
-  const data = edgeRes.data as {
-    ok?: boolean;
-    error?: string;
-    reservationId?: string | null;
-    invitationId?: string | null;
-    cafeName?: string | null;
-    date?: string | null;
-    time?: string | null;
-    guestCount?: number;
-    paymentReference?: string | null;
-    confirmedAt?: string | null;
-    confirmationMessage?: string;
-    emailSent?: boolean;
-    emailReason?: string;
-  } | null;
-  if (data?.error) {
-    throw new Error(data.error);
-  }
-  const paymentRes = await sb().from("payments").select("*").eq("id", paymentId).single();
-  if (paymentRes.error || !paymentRes.data) {
-    throw new Error(paymentRes.error?.message || "Could not reload the verified payment.");
-  }
-  const payment = mapPayment(paymentRes.data as Record<string, unknown>);
-  return {
-    payment,
-    reservationId: data?.reservationId ?? payment.invitationReservationId ?? "",
-    invitationId: data?.invitationId ?? null,
-    cafeName: data?.cafeName ?? null,
-    date: data?.date ?? null,
-    time: data?.time ?? null,
-    guestCount: data?.guestCount,
-    paymentReference: data?.paymentReference ?? payment.razorpayPaymentId ?? null,
-    confirmedAt: data?.confirmedAt ?? payment.verifiedAt ?? new Date().toISOString(),
-    reservationStatus: "CONFIRMED",
-    confirmationMessage: data?.confirmationMessage || "Your reservation is confirmed.",
-    emailSent: Boolean(data?.emailSent),
-    emailReason: data?.emailReason,
-  };
+  throw new Error(PAYMENT_GATEWAY_DISABLED_ERROR);
 }
 
 /**
- * Payment failure state is reconciled authoritatively via Razorpay webhook
- * (`payment.failed` -> `service_mark_reservation_payment_failed`). Client
- * cancellations do not directly mutate `public.payments` (write-revoked).
+ * Payment gateway disabled; client cancellations do not directly mutate `public.payments`.
  */
 async function failReservationPayment(
   _paymentId: string,
   _userId: string,
   _reason?: string,
 ): Promise<void> {
-  // No-op on client in Supabase mode: server-side webhook handles authoritative failed status.
+  // No-op on client in Supabase mode.
 }
 
 async function recordCashPayment(

@@ -491,7 +491,7 @@ export default function MembershipPasses() {
         <div className="space-y-6">
           <p className="text-sm text-ivory-dim leading-relaxed">
             Create an authenticated pass code redeemable for complimentary membership days.
-            Passes bypass Razorpay checkout and grant ₹0 verified tier subscriptions.
+            Passes bypass payment checkout and grant ₹0 verified tier subscriptions.
           </p>
 
           {/* 1. Plan Tier Selection */}

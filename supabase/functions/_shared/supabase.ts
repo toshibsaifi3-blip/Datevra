@@ -1,5 +1,5 @@
 /**
- * Shared Supabase helpers for the Datevra Razorpay Edge Functions.
+ * Shared Supabase helpers for the Datevra Edge Functions.
  *
  * Two clients are used on purpose:
  *  - `callerUserId(req)` — anon client carrying the member's JWT, only to
@@ -253,7 +253,7 @@ export async function markReservationPaymentFailed(
 export async function reconcileRefundedPayment(
   db: SupabaseClient,
   razorpayPaymentId: string,
-  reason = "Razorpay refund processed",
+  reason = "Refund processed",
 ): Promise<Record<string, unknown>> {
   const { data, error } = await db.rpc("service_reconcile_refunded_payment", {
     p_razorpay_payment_id: razorpayPaymentId,
@@ -309,7 +309,7 @@ export async function activateMembership(
     actor_id: userId,
     actor_role: "system",
     action: "payment.verify",
-    detail: `Membership '${planId}' activated after verified Razorpay payment.`,
+    detail: `Membership '${planId}' activated after verified payment.`,
   });
 }
 

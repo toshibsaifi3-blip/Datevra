@@ -1,9 +1,8 @@
 /**
- * Shared crypto helpers for the Datevra Razorpay Edge Functions.
+ * Shared crypto helpers for Datevra Edge Functions.
  *
  * Uses only `crypto.subtle` (WebCrypto) — available in Deno Deploy and in
- * Supabase Edge Functions, and also in Node 18+. No npm dependencies, so
- * this module can be unit-tested outside Deno.
+ * Supabase Edge Functions, as well as Node 18+. No npm dependencies.
  */
 
 /** HMAC-SHA256 of `data` with `secret`, returned as lowercase hex. */
@@ -29,32 +28,4 @@ export function timingSafeEqual(a: string, b: string): boolean {
     diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   }
   return diff === 0;
-}
-
-/**
- * Verifies a Razorpay checkout payment signature.
- * Razorpay computes: HMAC_SHA256(order_id + "|" + payment_id, key_secret).
- */
-export async function verifyRazorpayPaymentSignature(
-  keySecret: string,
-  orderId: string,
-  paymentId: string,
-  signature: string,
-): Promise<boolean> {
-  const expected = await hmacSha256Hex(keySecret, `${orderId}|${paymentId}`);
-  return timingSafeEqual(expected, signature);
-}
-
-/**
- * Verifies a Razorpay webhook signature.
- * Razorpay computes: HMAC_SHA256(raw_request_body, webhook_secret),
- * sent in the `x-razorpay-signature` header.
- */
-export async function verifyRazorpayWebhookSignature(
-  webhookSecret: string,
-  rawBody: string,
-  signature: string,
-): Promise<boolean> {
-  const expected = await hmacSha256Hex(webhookSecret, rawBody);
-  return timingSafeEqual(expected, signature);
 }

@@ -143,29 +143,26 @@ describe("DATEVRA MASTER PRODUCTION REPAIRS (ALL 10 TASKS)", () => {
     const replay = mockDb.verifyExperiencePayment(order.id, "u-meera");
     assert.equal(replay.bookingId, verified.bookingId);
 
-    // Server-side Edge Functions + Resend email security contracts
+    // Server-side Edge Functions fail closed while Resend email helpers & RPCs remain intact
     const createOrderSrc = read("supabase/functions/create-order/index.ts");
     const verifyPaymentSrc = read("supabase/functions/verify-payment/index.ts");
     const webhookSrc = read("supabase/functions/razorpay-webhook/index.ts");
     const emailSrc = read("supabase/functions/_shared/email.ts");
     const sharedSupa = read("supabase/functions/_shared/supabase.ts");
 
-    assert.match(createOrderSrc, /kind === "experience"/);
-    assert.match(createOrderSrc, /from\("experiences"\)/, "Experience price must be fetched authoritatively from DB");
-    assert.match(verifyPaymentSrc, /activateVerifiedExperiencePayment/);
-    assert.match(verifyPaymentSrc, /sendExperienceConfirmationEmail/);
-    assert.match(webhookSrc, /activateVerifiedExperiencePayment/);
-    assert.match(webhookSrc, /sendExperienceConfirmationEmail/);
+    assert.match(createOrderSrc, /PAYMENT_GATEWAY_DISABLED/);
+    assert.match(verifyPaymentSrc, /PAYMENT_GATEWAY_DISABLED/);
+    assert.match(webhookSrc, /PAYMENT_GATEWAY_DISABLED/);
     assert.match(sharedSupa, /service_activate_verified_experience_payment/);
     assert.match(sharedSupa, /service_mark_booking_email_sent/);
     assert.match(emailSrc, /RESEND_API_KEY/);
     assert.match(emailSrc, /RESERVATION_EMAIL_FROM/);
     assert.match(emailSrc, /escapeHtml/, "Email HTML template must escape user-controlled fields");
 
-    // UI uses automated partner-free Reserve & Pay redirecting directly to /reservation-payment (no manual approval)
+    // UI shows temporary unavailability without redirecting to removed /reservation-payment route
     const expPublic = read("src/pages/public/ExperiencesPublic.tsx");
-    assert.match(expPublic, /Reserve & Pay/);
-    assert.match(expPublic, /\/reservation-payment/);
+    assert.doesNotMatch(expPublic, /\/reservation-payment/);
+    assert.match(expPublic, /Table reservation payments are temporarily unavailable/);
     const bookingsPage = read("src/pages/user/Bookings.tsx");
     assert.match(bookingsPage, /Confirmation email sent/);
   });

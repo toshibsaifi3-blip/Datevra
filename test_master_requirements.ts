@@ -39,8 +39,8 @@ const memoryStore = new Map<string, string>();
 import * as mockDb from "./src/lib/mockDb";
 import { MIN_COMPATIBILITY_SCORE } from "./src/lib/compat";
 import {
-  verifyRazorpayPaymentSignature,
-  verifyRazorpayWebhookSignature,
+  hmacSha256Hex,
+  timingSafeEqual,
 } from "./supabase/functions/_shared/crypto";
 
 const ROOT = process.cwd();
@@ -688,33 +688,33 @@ test("T28: Auto-zoom root causes fixed without disabling pinch-to-zoom", () => {
   assert.doesNotMatch(layoutTsx, /\bautoFocus\b/, "Unconditional autoFocus must be removed");
 });
 
-/* ==================== PHASE 10: RAZORPAY REPAIR & REGRESSIONS ==================== */
+/* ==================== PHASE 10: RAZORPAY REMOVAL & PAYMENT SECURITY ==================== */
 
-test("T29: Razorpay HMAC-SHA256 verification, webhook idempotency, verified_at, and refund reconciliation", async () => {
-  const secret = "rzp_test_unit_secret_only";
-  const orderId = "order_Test123456";
-  const paymentId = "pay_Test987654";
-  const validSig = crypto
+test("T29: Razorpay integration removed cleanly; WebCrypto helpers, 503 disabled endpoints, and Pass redemption remain intact", async () => {
+  const secret = "test_hmac_unit_secret_only";
+  const payload = "order_ref_123|pay_ref_456";
+  const expectedHex = crypto
     .createHmac("sha256", secret)
-    .update(`${orderId}|${paymentId}`)
+    .update(payload)
     .digest("hex");
 
-  assert.equal(await verifyRazorpayPaymentSignature(secret, orderId, paymentId, validSig), true);
-  assert.equal(await verifyRazorpayPaymentSignature(secret, orderId, paymentId, "0".repeat(64)), false);
+  const actualHex = await hmacSha256Hex(secret, payload);
+  assert.equal(timingSafeEqual(actualHex, expectedHex), true);
+  assert.equal(timingSafeEqual(actualHex, "0".repeat(64)), false);
 
-  const webhookSecret = "whsec_test_unit_only";
-  const rawPayload = JSON.stringify({ event: "payment.captured", payload: { payment: { entity: { order_id: orderId, id: paymentId, amount: 129900, currency: "INR" } } } });
-  const validWebhookSig = crypto.createHmac("sha256", webhookSecret).update(rawPayload).digest("hex");
-  assert.equal(await verifyRazorpayWebhookSignature(webhookSecret, rawPayload, validWebhookSig), true);
-  assert.equal(await verifyRazorpayWebhookSignature(webhookSecret, `${rawPayload} `, validWebhookSig), false);
-
+  const createFn = read("supabase/functions/create-order/index.ts");
   const verifyFn = read("supabase/functions/verify-payment/index.ts");
   const webhookFn = read("supabase/functions/razorpay-webhook/index.ts");
   const sharedFn = read("supabase/functions/_shared/supabase.ts");
-  assert.match(verifyFn, /activateVerifiedPayment/);
-  assert.match(webhookFn, /payment_webhook_events/);
-  assert.match(webhookFn, /reconcileRefundedPayment/);
-  assert.match(webhookFn, /refund\.processed/);
+  const membershipTsx = read("src/pages/user/Membership.tsx");
+
+  for (const fnSrc of [createFn, verifyFn, webhookFn]) {
+    assert.match(fnSrc, /PAYMENT_GATEWAY_DISABLED/);
+    assert.match(fnSrc, /503/);
+    assert.doesNotMatch(fnSrc, /RAZORPAY_|api\.razorpay\.com/);
+  }
+  assert.match(membershipTsx, /Membership payments are temporarily unavailable\. Please check back soon\./);
+  assert.match(membershipTsx, /redeemMembershipPass/);
   assert.match(sharedFn, /service_activate_verified_payment/);
   assert.doesNotMatch(sharedFn, /\/app\/membership/, "Legacy broken /app/membership link must be replaced with /membership");
 });

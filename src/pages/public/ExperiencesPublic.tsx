@@ -1,28 +1,20 @@
-import { useState, useMemo, useRef, useEffect } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useState, useMemo } from "react";
+import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
   Badge,
-  Field,
-  Modal,
   PageHero,
   Reveal,
   Skeleton,
-  inputCls,
   useToast,
 } from "../../components/ui";
 import { useBackend, useAsync } from "../../lib/data";
-import { useAuth } from "../../context/AuthContext";
 import {
   DEFAULT_CAFE_RESERVATION_FEE_INR,
   resolveCafeReservationFee,
-  savePendingReservationCheckout,
-  type ReservationCheckoutPayload,
 } from "../../lib/reservationCheckout";
 import type { Cafe, DateExperience, PlatformSettings } from "../../lib/types";
 import { CafePhotoSlider } from "../../components/CafePhotoSlider";
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 interface PublicReservationCafeSpec {
   cafeId: string;
@@ -61,17 +53,6 @@ const PUBLIC_RESERVATION_CAFES: PublicReservationCafeSpec[] = [
   },
 ];
 
-const PREFERRED_TIME_SLOTS = [
-  "12:00 PM",
-  "1:30 PM",
-  "3:00 PM",
-  "4:30 PM",
-  "6:00 PM",
-  "7:30 PM",
-  "8:30 PM",
-  "9:30 PM",
-];
-
 function buildFallbackCafe(spec: PublicReservationCafeSpec): Cafe {
   return {
     id: spec.cafeId,
@@ -97,8 +78,6 @@ function buildFallbackCafe(spec: PublicReservationCafeSpec): Cafe {
 }
 
 export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boolean }) {
-  const { session, user } = useAuth();
-  const navigate = useNavigate();
   const { toast } = useToast();
   const db = useBackend();
 
@@ -122,38 +101,7 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
     [] as DateExperience[],
   );
 
-  // Reservation modal state
-  const [selectedSpec, setSelectedSpec] = useState<PublicReservationCafeSpec | null>(null);
-  const [selectedCafe, setSelectedCafe] = useState<Cafe | null>(null);
-  const [reservationKind, setReservationKind] = useState<"table_reservation" | "experience">(
-    "table_reservation",
-  );
-  const [selectedExperienceId, setSelectedExperienceId] = useState<string>("");
-  const [selectedDate, setSelectedDate] = useState<string>("");
-  const [preferredTime, setPreferredTime] = useState<string>("7:30 PM");
-  const [guestCount, setGuestCount] = useState<number>(2);
-  const [contactName, setContactName] = useState<string>("");
-  const [contactEmail, setContactEmail] = useState<string>("");
-  const [note, setNote] = useState<string>("");
-  const [busy, setBusy] = useState<boolean>(false);
-  const busyRef = useRef<boolean>(false);
-
-  // Ensure modal defaults stay clean if feature flag switches off
-  useEffect(() => {
-    if (!premiumEnabled && reservationKind !== "table_reservation") {
-      setReservationKind("table_reservation");
-      setSelectedExperienceId("");
-    }
-  }, [premiumEnabled, reservationKind]);
-
-  // Today's date string YYYY-MM-DD for date-picker min
-  const todayStr = useMemo(() => {
-    const d = new Date();
-    const yyyy = d.getFullYear();
-    const mm = String(d.getMonth() + 1).padStart(2, "0");
-    const dd = String(d.getDate()).padStart(2, "0");
-    return `${yyyy}-${mm}-${dd}`;
-  }, []);
+  const [unavailableNoticeOpen, setUnavailableNoticeOpen] = useState(false);
 
   // Display ONLY the two curated venues: Café Hot Stag & Karma La Cafe
   const displayedCafes = useMemo(() => {
@@ -171,180 +119,9 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
     });
   }, [allCafes, allExperiences, premiumEnabled]);
 
-  const activeDynamicExperiences = useMemo(() => {
-    if (!premiumEnabled || !selectedCafe || !selectedSpec) return [] as DateExperience[];
-    return allExperiences.filter((exp) =>
-      selectedCafe.experiences.some(
-        (title) => title.trim().toLowerCase() === exp.title.trim().toLowerCase(),
-      ),
-    );
-  }, [allExperiences, premiumEnabled, selectedCafe, selectedSpec]);
-
-  const activeExperience = useMemo(
-    () => activeDynamicExperiences.find((e) => e.id === selectedExperienceId) ?? null,
-    [activeDynamicExperiences, selectedExperienceId],
-  );
-
-  const modalPayableAmount = useMemo(() => {
-    if (premiumEnabled && reservationKind === "experience" && activeExperience) {
-      return activeExperience.priceFrom;
-    }
-    return resolveCafeReservationFee(selectedCafe);
-  }, [premiumEnabled, reservationKind, activeExperience, selectedCafe]);
-
-  const openReservationModal = (
-    spec: PublicReservationCafeSpec,
-    cafe: Cafe,
-    dynamicExps: DateExperience[],
-  ) => {
-    if (!session || !user) {
-      navigate("/login");
-      return;
-    }
-    setSelectedSpec(spec);
-    setSelectedCafe(cafe);
-    if (premiumEnabled && dynamicExps.length > 0) {
-      setReservationKind("table_reservation");
-      setSelectedExperienceId(dynamicExps[0].id);
-    } else {
-      setReservationKind("table_reservation");
-      setSelectedExperienceId("");
-    }
-    setSelectedDate(todayStr);
-    setPreferredTime("7:30 PM");
-    setGuestCount(2);
-    setContactName([user.firstName, user.lastName].filter(Boolean).join(" ").trim());
-    setContactEmail(user.email || "");
-    setNote("");
-  };
-
-  const closeModal = () => {
-    if (busyRef.current || busy) return;
-    setSelectedSpec(null);
-    setSelectedCafe(null);
-  };
-
-  const handleProceedToPayment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!user || !selectedSpec || !selectedCafe || busyRef.current || busy) return;
-
-    if (!selectedDate) {
-      toast("Please choose a reservation date", "rose");
-      return;
-    }
-    if (selectedDate < todayStr) {
-      toast("Past dates cannot be selected", "rose");
-      return;
-    }
-    const cleanEmail = contactEmail.trim();
-    if (!cleanEmail || !EMAIL_RE.test(cleanEmail)) {
-      toast("Please enter a valid email address for your booking confirmation.", "rose");
-      return;
-    }
-
-    const cleanName = contactName.trim() || user.firstName;
-    const cleanNote = note.trim();
-    const useExperienceOrder =
-      premiumEnabled && reservationKind === "experience" && Boolean(activeExperience);
-
-    busyRef.current = true;
-    setBusy(true);
-    try {
-      if (useExperienceOrder && activeExperience) {
-        const venueLabel = `${selectedSpec.displayName}, ${selectedCafe.city || selectedSpec.city}`;
-        const structuredNote = [
-          `[Venue: ${selectedSpec.displayName}]`,
-          `[Experience: ${activeExperience.title}]`,
-          `[Guests: ${guestCount}]`,
-          `[Budget: ₹${activeExperience.priceFrom.toLocaleString("en-IN")}]`,
-          cleanNote ? `Note: ${cleanNote}` : null,
-        ]
-          .filter(Boolean)
-          .join("\n");
-
-        const order = await db.createExperienceOrder(user.id, {
-          experienceId: activeExperience.id,
-          slotDate: selectedDate,
-          slotTime: preferredTime,
-          cafeId: selectedCafe.id,
-          venue: venueLabel,
-          guestCount,
-          contactName: cleanName,
-          contactEmail: cleanEmail,
-          note: structuredNote,
-        });
-
-        const checkoutPayload: ReservationCheckoutPayload = {
-          kind: "experience",
-          paymentId: order.id,
-          orderId: order.razorpayOrderId,
-          razorpayKeyId: order.razorpayKeyId,
-          amountInr: order.amount,
-          currency: "INR",
-          title: activeExperience.title,
-          venue: selectedSpec.displayName,
-          city: selectedCafe.city || selectedSpec.city,
-          date: selectedDate,
-          time: preferredTime,
-          participants: guestCount,
-          contactName: cleanName,
-          contactEmail: cleanEmail,
-          note: cleanNote || null,
-          returnTo: "/experiences",
-        };
-
-        savePendingReservationCheckout(checkoutPayload);
-        setSelectedSpec(null);
-        setSelectedCafe(null);
-        navigate("/reservation-payment", { state: checkoutPayload });
-        return;
-      }
-
-      // Dormant default & explicit Table Reservation flow — server reads ₹499 strictly from DB
-      const order = await db.createTableReservationOrder(user.id, {
-        cafeId: selectedCafe.id,
-        reservationDate: selectedDate,
-        preferredTime,
-        guestCount,
-        contactName: cleanName,
-        contactEmail: cleanEmail,
-        note: cleanNote,
-      });
-
-      const checkoutPayload: ReservationCheckoutPayload = {
-        kind: "table_reservation",
-        paymentId: order.id,
-        orderId: order.razorpayOrderId,
-        razorpayKeyId: order.razorpayKeyId,
-        amountInr: order.amount,
-        currency: "INR",
-        title: "Reserve a Table by Datevra",
-        venue: selectedSpec.displayName,
-        city: selectedCafe.city || selectedSpec.city,
-        date: selectedDate,
-        time: preferredTime,
-        participants: guestCount,
-        contactName: cleanName,
-        contactEmail: cleanEmail,
-        note: cleanNote || null,
-        returnTo: "/experiences",
-      };
-
-      savePendingReservationCheckout(checkoutPayload);
-      setSelectedSpec(null);
-      setSelectedCafe(null);
-      navigate("/reservation-payment", { state: checkoutPayload });
-    } catch (err) {
-      toast(
-        err instanceof Error
-          ? err.message
-          : "Could not initialize reservation payment. Please try again.",
-        "rose",
-      );
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
+  const handleReservationUnavailable = () => {
+    setUnavailableNoticeOpen(true);
+    toast("Table reservation payments are temporarily unavailable. Please check back soon.", "gold");
   };
 
   return (
@@ -380,6 +157,11 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
       )}
 
       <section className="relative max-w-6xl mx-auto px-4 sm:px-5 py-8 sm:py-10 md:py-14">
+        {unavailableNoticeOpen && (
+          <div className="mb-6 glass rounded-2xl border border-champagne/30 px-4 py-3 text-xs sm:text-sm text-champagne text-center">
+            Table reservation payments are temporarily unavailable. Please check back soon.
+          </div>
+        )}
         {/* ============================================================== */}
         {/* CAFÉ CARDS (Café Hot Stag & Karma La Cafe only)               */}
         {/* ============================================================== */}
@@ -492,10 +274,10 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
                       <div className="mt-7 pt-5 border-t border-white/10 flex flex-col sm:flex-row items-center gap-2.5">
                         <button
                           type="button"
-                          onClick={() => openReservationModal(spec, cafe, dynamicExperiences)}
-                          className="btn-gold rounded-full px-6 py-3 min-h-[44px] inline-flex items-center justify-center text-sm font-semibold w-full sm:flex-1 touch-manipulation"
+                          onClick={handleReservationUnavailable}
+                          className="btn-ghost opacity-70 rounded-full px-6 py-3 min-h-[44px] inline-flex items-center justify-center text-sm font-semibold w-full sm:flex-1 touch-manipulation"
                         >
-                          Reserve & Pay
+                          Online Payments Unavailable
                         </button>
                         <Link
                           to={`/cafes/${spec.cafeId}`}
@@ -505,7 +287,7 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
                         </Link>
                       </div>
                       <p className="text-[0.7rem] text-mist/75 text-center mt-2.5">
-                        Instant automated confirmation &amp; email receipt after verified Razorpay payment
+                        Online reservation payments are temporarily unavailable while we upgrade our payment provider.
                       </p>
                     </div>
                   </motion.article>
@@ -526,228 +308,11 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
               How Datevra reservations work
             </h3>
             <p className="mt-3 text-sm text-ivory-dim/85 leading-relaxed relative">
-              Choose your preferred venue, date, timing, and guests, then complete your secure ₹499/- table booking payment. As soon as your payment is verified, your reservation is confirmed automatically and your confirmation email is dispatched immediately.
+              Table booking payments (₹499/-) are temporarily unavailable while Datevra transitions to a new payment provider. Existing confirmed bookings remain visible in your Bookings history.
             </p>
           </div>
         </Reveal>
       </section>
-
-      {/* ============================================================== */}
-      {/* TABLE RESERVATION MODAL → REDIRECTS TO PAYMENT PAGE            */}
-      {/* ============================================================== */}
-      <Modal
-        open={Boolean(selectedSpec && selectedCafe)}
-        onClose={closeModal}
-        title={`Reserve a Table · ${selectedSpec?.displayName || ""}`}
-        wide
-      >
-        <form onSubmit={handleProceedToPayment} className="space-y-5">
-          {/* Selected Venue Banner */}
-          <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/10 flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <span className="text-[0.68rem] uppercase tracking-wider text-mist block">
-                Selected Venue
-              </span>
-              <span className="font-display text-xl text-ivory font-semibold">
-                {selectedSpec?.displayName}
-              </span>
-              <span className="text-xs text-mist block line-clamp-1 mt-0.5">
-                {selectedCafe?.address}
-              </span>
-            </div>
-            <Badge tone="gold">
-              {reservationKind === "experience" && activeExperience
-                ? `₹${activeExperience.priceFrom.toLocaleString("en-IN")}`
-                : `Table Booking: ₹${resolveCafeReservationFee(selectedCafe).toLocaleString("en-IN")}/-`}
-            </Badge>
-          </div>
-
-          {/* Reservation Type Selector (only shown if admin activates Premium Experiences) */}
-          {premiumEnabled && activeDynamicExperiences.length > 0 ? (
-            <Field label="Select Reservation Option">
-              <div className="space-y-2 mt-1">
-                <label
-                  className={`flex items-center gap-3 p-3.5 rounded-xl border transition-all cursor-pointer touch-manipulation ${
-                    reservationKind === "table_reservation"
-                      ? "border-rosegold bg-rosegold/10 text-ivory shadow-[0_0_15px_rgba(232,74,168,0.18)]"
-                      : "border-white/10 bg-white/[0.02] text-ivory-dim hover:border-white/20"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="reservationOption"
-                    checked={reservationKind === "table_reservation"}
-                    onChange={() => setReservationKind("table_reservation")}
-                    className="accent-rosegold h-4 w-4"
-                  />
-                  <div className="flex-1">
-                    <span className="text-sm font-medium block">Reserve a Table by Datevra</span>
-                    <span className="text-xs text-mist italic">and have a nice experience.</span>
-                  </div>
-                  <span className="text-sm font-semibold text-champagne whitespace-nowrap">
-                    ₹{resolveCafeReservationFee(selectedCafe).toLocaleString("en-IN")}/-
-                  </span>
-                </label>
-
-                {activeDynamicExperiences.map((exp) => (
-                  <label
-                    key={exp.id}
-                    className={`flex items-center gap-3 p-3.5 rounded-xl border transition-all cursor-pointer touch-manipulation ${
-                      reservationKind === "experience" && selectedExperienceId === exp.id
-                        ? "border-rosegold bg-rosegold/10 text-ivory shadow-[0_0_15px_rgba(232,74,168,0.18)]"
-                        : "border-white/10 bg-white/[0.02] text-ivory-dim hover:border-white/20"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="reservationOption"
-                      checked={reservationKind === "experience" && selectedExperienceId === exp.id}
-                      onChange={() => {
-                        setReservationKind("experience");
-                        setSelectedExperienceId(exp.id);
-                      }}
-                      className="accent-rosegold h-4 w-4"
-                    />
-                    <span className="text-sm font-medium flex-1">{exp.title}</span>
-                    <span className="text-sm font-semibold text-champagne whitespace-nowrap">
-                      ₹{exp.priceFrom.toLocaleString("en-IN")}
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </Field>
-          ) : (
-            <div className="rounded-2xl bg-gradient-to-br from-white/[0.04] to-rosegold/[0.06] border border-rosegold/25 p-4">
-              <p className="font-display text-lg text-ivory">Reserve a Table by Datevra</p>
-              <p className="text-xs text-ivory-dim/85 italic mt-0.5">
-                and have a nice experience.
-              </p>
-            </div>
-          )}
-
-          {/* Date & Time */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field label="Reservation Date" hint="Past dates are disabled.">
-              <input
-                type="date"
-                min={todayStr}
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className={`${inputCls} appearance-none min-w-0 accent-rosegold cursor-pointer`}
-                required
-              />
-            </Field>
-
-            <Field label="Reservation Time">
-              <select
-                value={preferredTime}
-                onChange={(e) => setPreferredTime(e.target.value)}
-                className={inputCls}
-              >
-                {PREFERRED_TIME_SLOTS.map((t) => (
-                  <option key={t} value={t} className="bg-onyx text-ivory">
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          </div>
-
-          {/* Participants */}
-          <Field
-            label="Participants / Guest Count"
-            hint="Book solo, as a couple, or with guests — table reservation only."
-          >
-            <select
-              value={guestCount}
-              onChange={(e) => setGuestCount(Number(e.target.value))}
-              className={inputCls}
-            >
-              <option value={1} className="bg-onyx text-ivory">1 Participant (Solo Table)</option>
-              <option value={2} className="bg-onyx text-ivory">2 Participants</option>
-              <option value={3} className="bg-onyx text-ivory">3 Participants</option>
-              <option value={4} className="bg-onyx text-ivory">4 Participants</option>
-              <option value={5} className="bg-onyx text-ivory">5 Participants</option>
-              <option value={6} className="bg-onyx text-ivory">6 Participants</option>
-            </select>
-          </Field>
-
-          {/* Contact Name & Confirmation Email */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field label="Reservation Name" hint="Name on the venue booking">
-              <input
-                type="text"
-                value={contactName}
-                onChange={(e) => setContactName(e.target.value)}
-                placeholder="Your name"
-                maxLength={120}
-                className={inputCls}
-                required
-              />
-            </Field>
-            <Field label="Confirmation Email" hint="Your confirmation email is sent here immediately after payment">
-              <input
-                type="email"
-                value={contactEmail}
-                onChange={(e) => setContactEmail(e.target.value)}
-                placeholder="you@example.com"
-                maxLength={180}
-                className={inputCls}
-                required
-              />
-            </Field>
-          </div>
-
-          {/* Additional Note */}
-          <Field
-            label="Special Requests (Optional)"
-            hint="Dietary preferences, seating requests, or celebrations."
-          >
-            <textarea
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="e.g. Prefer a quiet corner table…"
-              className={`${inputCls} min-h-[80px] resize-y`}
-              maxLength={400}
-            />
-          </Field>
-
-          {/* Summary & Proceed to Payment */}
-          <div className="rounded-2xl bg-white/[0.03] border border-champagne/25 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-[0.65rem] uppercase tracking-[0.2em] text-mist">
-                Total Payable on Next Step
-              </p>
-              <p className="text-xs text-ivory-dim mt-0.5">
-                Confirmed automatically as soon as payment succeeds
-              </p>
-            </div>
-            <p className="font-display text-2xl text-champagne font-semibold tabular-nums">
-              ₹{modalPayableAmount.toLocaleString("en-IN")}/-
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-3 pt-1">
-            <button
-              type="button"
-              onClick={closeModal}
-              disabled={busy}
-              className="btn-ghost rounded-full px-6 py-3 min-h-[44px] text-sm flex-1 min-w-[120px] touch-manipulation"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={busy}
-              className="btn-gold rounded-full px-6 py-3 min-h-[44px] text-sm font-semibold flex-1 min-w-[180px] disabled:opacity-60 touch-manipulation"
-            >
-              {busy
-                ? "Preparing Payment…"
-                : `Proceed to Payment · ₹${modalPayableAmount.toLocaleString("en-IN")}/- →`}
-            </button>
-          </div>
-        </form>
-      </Modal>
     </div>
   );
 }

@@ -34,7 +34,7 @@ const CONTENT: Record<
       {
         h: "3. Membership & payments",
         body: [
-          "Datevra offers paid monthly memberships — Connect (₹499), Plus (₹799) and Elite (₹1,199) — which enhance profile visibility, matchmaking priority and access to selected experiences. Payments are processed securely via Razorpay, currently operating in test mode.",
+          "Datevra offers paid monthly memberships — Select (₹499), Signature (₹799) and Privé (₹1,199) — which enhance profile visibility, matchmaking priority and access to selected experiences. Online payment checkout is temporarily paused while Datevra transitions to a new payment provider.",
           "Before every purchase you will see a clear confirmation explaining what membership does and does not include. Membership never guarantees a match, a relationship, commitment, a date, curated-date selection, or any particular romantic outcome. Fees are non-transferable.",
         ],
       },
@@ -91,7 +91,7 @@ const CONTENT: Record<
         h: "3. What we share — and don't",
         body: [
           "Your profile is visible only to other Datevra members, and only the details you choose to publish. We never publicly expose sensitive data such as exact location, payment details or report history.",
-          "Date-booking details are shared only with the participants and authorised personnel who need them. We share data with service providers (hosting, payments via Razorpay, communications) strictly as needed to operate the service, and with authorities only when legally compelled.",
+          "Date-booking details are shared only with the participants and authorised personnel who need them. We share data with service providers (hosting, payment processors, communications) strictly as needed to operate the service, and with authorities only when legally compelled.",
         ],
       },
       {
@@ -140,7 +140,7 @@ const CONTENT: Record<
         h: "3. How to request a refund",
         body: [
           "Write to our support email with your registered email address, the payment reference and the reason for your request. We acknowledge every request within 2 business days.",
-          "Approved refunds are processed to the original payment method within 7–10 business days. Razorpay is currently in test mode, so no real charges occur during this phase.",
+          "Approved refunds are processed to the original payment method within 7–10 business days where applicable.",
         ],
       },
       {

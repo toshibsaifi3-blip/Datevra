@@ -452,18 +452,14 @@ describe("Automated Reservation & Payment Confirmation System (All 12 Scenarios)
     assert.equal(pendingRec.confirmedAt, null);
   });
 
-  it("6. Duplicate webhook delivery idempotency is enforced in Edge Functions and SQL RPCs", () => {
+  it("6. Payment gateway Edge Functions fail closed 503 while Migration 047 SQL RPC idempotency remains intact", () => {
     const webhookSrc = read("supabase/functions/razorpay-webhook/index.ts");
     const migration047 = read("db/migrations/047_automated_reservation_payment_confirmation.sql");
 
-    // Webhook verifies Razorpay signature & deduplicates via payment_webhook_events PK
-    assert.match(webhookSrc, /verifyRazorpayWebhookSignature/);
-    assert.match(webhookSrc, /from\("payment_webhook_events"\)\.insert/);
-    assert.match(webhookSrc, /duplicate:\s*true/);
-    assert.match(webhookSrc, /activateVerifiedInvitationReservationPayment/);
-    assert.match(webhookSrc, /activateVerifiedExperiencePayment/);
-    assert.match(webhookSrc, /markReservationPaymentFailed/);
-    assert.match(webhookSrc, /!activated\.confirmation_email_sent_at/);
+    // Disabled webhook rejects requests with 503 PAYMENT_GATEWAY_DISABLED and reads zero Razorpay secrets
+    assert.match(webhookSrc, /PAYMENT_GATEWAY_DISABLED/);
+    assert.match(webhookSrc, /503/);
+    assert.doesNotMatch(webhookSrc, /RAZORPAY_|api\.razorpay\.com/);
 
     // SQL RPCs lock payment row FOR UPDATE and return already_verified=true without duplicate bookings/emails
     assert.match(migration047, /service_activate_verified_experience_payment/);
@@ -507,20 +503,16 @@ describe("Automated Reservation & Payment Confirmation System (All 12 Scenarios)
     assert.equal(second.confirmationMessage, RESERVATION_CONFIRMED_MESSAGE);
   });
 
-  it("8. Email delivery failure never rolls back CONFIRMED status and records error audit metadata", () => {
+  it("8. Email delivery failure audit RPC and disabled payment verification endpoint stay intact", () => {
     const verifySrc = read("supabase/functions/verify-payment/index.ts");
     const webhookSrc = read("supabase/functions/razorpay-webhook/index.ts");
     const migration047 = read("db/migrations/047_automated_reservation_payment_confirmation.sql");
 
-    assert.match(verifySrc, /recordReservationEmailError/);
-    assert.match(webhookSrc, /recordReservationEmailError/);
+    assert.match(verifySrc, /PAYMENT_GATEWAY_DISABLED/);
+    assert.match(webhookSrc, /PAYMENT_GATEWAY_DISABLED/);
     assert.match(migration047, /service_record_reservation_email_error/);
     assert.match(migration047, /confirmation_email_error/);
     assert.match(migration047, /confirmation_email_sent_at IS NULL/);
-
-    // Verify response still returns ok: true & exact message even if emailSent is false
-    assert.match(verifySrc, /CONFIRMATION_MESSAGE\s*=\s*"Your reservation is confirmed\."/);
-    assert.match(verifySrc, /confirmationMessage:\s*CONFIRMATION_MESSAGE/);
   });
 
   it("9. Admin unified reservation history includes all 14 fields, supports search/filter/sort, and has ZERO manual approval", () => {
@@ -669,10 +661,7 @@ describe("Automated Reservation & Payment Confirmation System (All 12 Scenarios)
     assert.match(userBookingsSrc, /booking\.paymentReference/);
     assert.match(userBookingsSrc, /booking\.confirmedAt/);
     assert.match(userBookingsSrc, /Confirmation email sent/);
-
-    const paymentPageSrc = read("src/pages/user/ReservationPayment.tsx");
-    assert.match(paymentPageSrc, /RESERVATION_CONFIRMED_MESSAGE/);
-    assert.match(paymentPageSrc, /Retry Payment/);
+    assert.equal(fs.existsSync(path.resolve(process.cwd(), "src/pages/user/ReservationPayment.tsx")), false);
   });
 
   it("11. Authorization & ownership checks block cross-user payment verification and non-admin history access", () => {
@@ -729,7 +718,6 @@ describe("Automated Reservation & Payment Confirmation System (All 12 Scenarios)
 
   it("12. Security & schema invariants: zero direct date_bookings writes, phone privacy, and Migration 047 completeness", () => {
     const filesToCheck = [
-      "src/pages/user/ReservationPayment.tsx",
       "src/pages/public/ExperiencesPublic.tsx",
       "src/components/MemberDateInvitationsSection.tsx",
       "src/pages/user/Bookings.tsx",
@@ -748,7 +736,6 @@ describe("Automated Reservation & Payment Confirmation System (All 12 Scenarios)
 
     // Phone privacy: zero phone leaks in member reservation UI
     for (const rel of [
-      "src/pages/user/ReservationPayment.tsx",
       "src/pages/public/ExperiencesPublic.tsx",
       "src/components/MemberDateInvitationsSection.tsx",
       "src/pages/user/Bookings.tsx",
@@ -768,8 +755,11 @@ describe("Automated Reservation & Payment Confirmation System (All 12 Scenarios)
     assert.match(mig047, /REVOKE ALL ON TABLE public\.date_invitation_reservations FROM PUBLIC, anon, authenticated/);
     assert.match(mig047, /GRANT SELECT ON TABLE public\.date_invitation_reservations TO authenticated/);
 
-    // App route registered
+    // Razorpay checkout page, route, and env config removed
     const appSrc = read("src/App.tsx");
-    assert.match(appSrc, /path="reservation-payment"/);
+    assert.doesNotMatch(appSrc, /path="reservation-payment"/);
+    assert.equal(fs.existsSync(path.resolve(process.cwd(), "src/pages/user/ReservationPayment.tsx")), false);
+    const envExample = read(".env.example");
+    assert.doesNotMatch(envExample, /RAZORPAY/i);
   });
 });

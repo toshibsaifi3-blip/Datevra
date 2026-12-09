@@ -2414,9 +2414,8 @@ export function extendSubscription(
 }
 
 /**
- * Records a membership purchase. In demo/test mode the payment is created
- * as "pending" and must be verified — never reported as successful without
- * verification (mirrors the Razorpay verify step in production).
+ * Records a membership ledger entry in demo/test fixtures. The payment is
+ * created as "pending" and must be explicitly verified before activation.
  */
 export function purchaseMembership(
   userId: string,
@@ -2433,7 +2432,7 @@ export function purchaseMembership(
     status: "pending",
     razorpayOrderId: `order_demo_${Date.now().toString(36)}`,
     razorpayPaymentId: null,
-    method: "razorpay_test",
+    method: "manual_ledger",
     createdAt: new Date().toISOString(),
   };
   db.payments.push(payment);
@@ -2441,7 +2440,7 @@ export function purchaseMembership(
   return payment;
 }
 
-/** Simulates verified payment capture (stands in for Razorpay webhook verify). */
+/** Simulates verified payment capture for admin/demo ledger fixtures. */
 export function verifyPayment(paymentId: string, actorId: string): Payment | undefined {
   const cleanActor = actorId ? actorId.trim() : "";
   if (!cleanActor) {
@@ -2544,7 +2543,7 @@ export function createExperienceOrder(
     status: "pending",
     razorpayOrderId: `order_exp_demo_${Date.now().toString(36)}`,
     razorpayPaymentId: null,
-    method: "razorpay_test",
+    method: "manual_ledger",
     createdAt: new Date().toISOString(),
   };
   db.payments.push(payment);
@@ -2584,7 +2583,7 @@ export function verifyExperiencePayment(
   const exp = SEED_EXPERIENCES.find((e) => e.id === p.experienceId);
   const meta = (p.metadata ?? {}) as Record<string, unknown>;
   const nowIso = new Date().toISOString();
-  const rzpPaymentId = p.razorpayPaymentId || `pay_exp_demo_${Date.now().toString(36)}`;
+  const paymentRef = p.razorpayPaymentId || `pay_exp_demo_${Date.now().toString(36)}`;
 
   const booking: DateBooking = {
     id: uid("bk"),
@@ -2603,7 +2602,7 @@ export function verifyExperiencePayment(
     contactEmail: typeof meta.contactEmail === "string" ? meta.contactEmail : null,
     note: typeof meta.note === "string" && meta.note ? meta.note : null,
     paymentId: p.id,
-    paymentReference: rzpPaymentId,
+    paymentReference: paymentRef,
     paidAt: nowIso,
     confirmedAt: nowIso,
     confirmationEmailSentAt: null,
@@ -2613,7 +2612,7 @@ export function verifyExperiencePayment(
 
   p.status = "verified";
   p.verifiedAt = nowIso;
-  p.razorpayPaymentId = rzpPaymentId;
+  p.razorpayPaymentId = paymentRef;
   p.bookingId = booking.id;
 
   db.bookings.push(booking);
@@ -2627,7 +2626,7 @@ export function verifyExperiencePayment(
     read: false,
     createdAt: nowIso,
   });
-  logActivity(userId, "experience.booking_confirmed", `Automatically confirmed experience booking ${booking.id} (₹${p.amount}, Ref: ${rzpPaymentId})`);
+  logActivity(userId, "experience.booking_confirmed", `Automatically confirmed experience booking ${booking.id} (₹${p.amount}, Ref: ${paymentRef})`);
   save(db);
   emit("payments", p);
   emit("bookings", booking);
@@ -2636,7 +2635,7 @@ export function verifyExperiencePayment(
   return {
     payment: p,
     bookingId: booking.id,
-    paymentReference: rzpPaymentId,
+    paymentReference: paymentRef,
     confirmedAt: nowIso,
     reservationStatus: "CONFIRMED",
     confirmationMessage: "Your reservation is confirmed.",
@@ -2752,7 +2751,7 @@ export function createTableReservationOrder(
     status: "pending",
     razorpayOrderId: `order_tbl_demo_${Date.now().toString(36)}`,
     razorpayPaymentId: null,
-    method: "razorpay_test",
+    method: "manual_ledger",
     createdAt: new Date().toISOString(),
   };
   db.payments.push(payment);
@@ -2828,7 +2827,7 @@ export function verifyTableReservationPayment(
   }
 
   const nowIso = new Date().toISOString();
-  const rzpPaymentId = p.razorpayPaymentId || `pay_tbl_demo_${Date.now().toString(36)}`;
+  const paymentRef = p.razorpayPaymentId || `pay_tbl_demo_${Date.now().toString(36)}`;
 
   const booking: DateBooking = {
     id: uid("bk"),
@@ -2848,7 +2847,7 @@ export function verifyTableReservationPayment(
     contactEmail: typeof meta.contactEmail === "string" ? meta.contactEmail : null,
     note: typeof meta.note === "string" && meta.note ? meta.note : null,
     paymentId: p.id,
-    paymentReference: rzpPaymentId,
+    paymentReference: paymentRef,
     paidAt: nowIso,
     confirmedAt: nowIso,
     confirmationEmailSentAt: null,
@@ -2858,7 +2857,7 @@ export function verifyTableReservationPayment(
 
   p.status = "verified";
   p.verifiedAt = nowIso;
-  p.razorpayPaymentId = rzpPaymentId;
+  p.razorpayPaymentId = paymentRef;
   p.bookingId = booking.id;
 
   db.bookings.push(booking);
@@ -2875,7 +2874,7 @@ export function verifyTableReservationPayment(
   logActivity(
     userId,
     "table_reservation.booking_confirmed",
-    `Automatically confirmed table reservation ${booking.id} at ${cafe.name} (₹${p.amount}, Ref: ${rzpPaymentId})`,
+    `Automatically confirmed table reservation ${booking.id} at ${cafe.name} (₹${p.amount}, Ref: ${paymentRef})`,
   );
   save(db);
   emit("payments", p);
@@ -2891,7 +2890,7 @@ export function verifyTableReservationPayment(
     date: booking.date,
     time: booking.time,
     guestCount: booking.guestCount,
-    paymentReference: rzpPaymentId,
+    paymentReference: paymentRef,
     confirmedAt: nowIso,
     reservationStatus: "CONFIRMED",
     confirmationMessage: "Your reservation is confirmed.",
@@ -3034,7 +3033,7 @@ export function createDateInvitationReservationOrder(
     status: "pending",
     razorpayOrderId: `order_inv_demo_${Date.now().toString(36)}`,
     razorpayPaymentId: null,
-    method: "razorpay_test",
+    method: "manual_ledger",
     createdAt: nowIso,
   };
 
@@ -3095,17 +3094,17 @@ export function verifyDateInvitationReservationPayment(
   }
 
   const nowIso = new Date().toISOString();
-  const rzpPaymentId = p.razorpayPaymentId || `pay_inv_demo_${Date.now().toString(36)}`;
+  const paymentRef = p.razorpayPaymentId || `pay_inv_demo_${Date.now().toString(36)}`;
 
   p.status = "verified";
   p.verifiedAt = nowIso;
-  p.razorpayPaymentId = rzpPaymentId;
+  p.razorpayPaymentId = paymentRef;
 
   res.status = "confirmed";
   res.paymentId = p.id;
   res.paymentStatus = "paid";
   res.paymentAmount = p.amount;
-  res.paymentReference = rzpPaymentId;
+  res.paymentReference = paymentRef;
   res.paidAt = nowIso;
   res.confirmedAt = nowIso;
   res.updatedAt = nowIso;
@@ -3124,7 +3123,7 @@ export function verifyDateInvitationReservationPayment(
       userId: participantId,
       kind: "booking",
       title: "Your reservation is confirmed.",
-      body: `Your Datevra reservation at ${res.cafeName} on ${res.reservationDate} at ${res.preferredTime} is confirmed (Ref: ${rzpPaymentId}).`,
+      body: `Your Datevra reservation at ${res.cafeName} on ${res.reservationDate} at ${res.preferredTime} is confirmed (Ref: ${paymentRef}).`,
       link: `/bookings?memberInvite=${res.invitationId}`,
       read: false,
       createdAt: nowIso,
@@ -3134,7 +3133,7 @@ export function verifyDateInvitationReservationPayment(
   logActivity(
     userId,
     "invitation_reservation.payment_confirmed",
-    `Automatically confirmed date invitation reservation ${res.id} at ${res.cafeName} (₹${p.amount}, Ref: ${rzpPaymentId})`,
+    `Automatically confirmed date invitation reservation ${res.id} at ${res.cafeName} (₹${p.amount}, Ref: ${paymentRef})`,
   );
   save(db);
   emit("payments", p);
@@ -3150,7 +3149,7 @@ export function verifyDateInvitationReservationPayment(
     date: res.reservationDate,
     time: res.preferredTime,
     guestCount: res.guestCount,
-    paymentReference: rzpPaymentId,
+    paymentReference: paymentRef,
     confirmedAt: nowIso,
     reservationStatus: "CONFIRMED",
     confirmationMessage: "Your reservation is confirmed.",

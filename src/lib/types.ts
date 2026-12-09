@@ -369,10 +369,10 @@ export interface Payment {
   invitationReservationId?: string | null;
   metadata?: Record<string, unknown> | null;
   status: PaymentStatus;
+  /** Legacy gateway / pass order reference (including pass_ord_* pass redemptions). */
   razorpayOrderId: string | null;
+  /** Legacy gateway / pass payment reference (including pass_pay_* pass redemptions). */
   razorpayPaymentId: string | null;
-  /** Transient public Razorpay key returned by create-order; never persisted. */
-  razorpayKeyId?: string;
   method: string;
   verifiedAt?: string | null;
   celebrationShownAt?: string | null;
@@ -397,32 +397,6 @@ export interface Subscription {
   durationDays?: number | null;
   /** Timestamp when a scheduled subscription became active. */
   activatedAt?: string | null;
-}
-
-export interface RazorpayOrderIntent {
-  orderId: string;
-  paymentId: string;
-  amountPaise: number;
-  currency: string;
-  keyId: string;
-  planId: PlanId;
-  planName: string;
-}
-
-export interface VerifyRazorpayPaymentInput {
-  paymentId: string;
-  razorpayOrderId: string;
-  razorpayPaymentId: string;
-  razorpaySignature: string;
-}
-
-export interface VerifyRazorpayPaymentResult {
-  verified: boolean;
-  paymentId: string;
-  planId: PlanId | null;
-  subscriptionId?: string | null;
-  expiresAt?: string | null;
-  idempotent?: boolean;
 }
 
 export interface Report {

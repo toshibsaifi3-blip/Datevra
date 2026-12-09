@@ -173,12 +173,11 @@ export interface Backend {
   cancelSubscription(subscriptionId: string, actorId: string, reason?: string): Promise<void>;
   extendSubscription(subscriptionId: string, extensionDays: number, actorId: string, reason?: string): Promise<Subscription>;
   purchaseMembership(userId: string, planId: PlanId, amount: number): Promise<Payment>;
-  verifyPayment(paymentId: string, actorId: string, razorpayDetails?: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string }): Promise<Payment | undefined>;
+  verifyPayment(paymentId: string, actorId: string): Promise<Payment | undefined>;
   createExperienceOrder(userId: string, input: CreateExperienceOrderInput): Promise<Payment>;
   verifyExperiencePayment(
     paymentId: string,
     userId: string,
-    razorpayDetails?: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string },
   ): Promise<VerifyExperiencePaymentResult>;
   createTableReservationOrder(
     userId: string,
@@ -187,7 +186,6 @@ export interface Backend {
   verifyTableReservationPayment(
     paymentId: string,
     userId: string,
-    razorpayDetails?: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string },
   ): Promise<VerifyTableReservationPaymentResult>;
   createDateInvitationReservationOrder(
     userId: string,
@@ -196,7 +194,6 @@ export interface Backend {
   verifyDateInvitationReservationPayment(
     paymentId: string,
     userId: string,
-    razorpayDetails?: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string },
   ): Promise<VerifyDateInvitationReservationPaymentResult>;
   failReservationPayment(paymentId: string, userId: string, reason?: string): Promise<void>;
   recordCashPayment(userId: string, amount: number, note: string, actorId: string): Promise<Payment>;

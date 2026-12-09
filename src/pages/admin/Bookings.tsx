@@ -148,7 +148,7 @@ export default function Bookings() {
         <div className="mt-5 rounded-2xl bg-emerald-500/10 border border-emerald-400/25 px-4 py-3 flex flex-wrap items-center gap-3 text-xs text-emerald-100">
           <ShieldCheck size={16} className="text-emerald-300 shrink-0" />
           <span>
-            <strong>Automated Confirmation Active:</strong> All paid reservations are verified server-side via Razorpay signature &amp; webhook, confirmed automatically, and emailed immediately via Resend.
+            <strong>Reservation History Active:</strong> Unified live history of confirmed and historical Table Reservations, Experience Reservations, and Date Invitation Reservations. Online checkout is currently paused.
           </span>
         </div>
 

@@ -875,8 +875,7 @@ export default function Payments() {
                 <div className="p-3 rounded-xl bg-white/[0.02] border border-white/5 text-[0.72rem] text-mist leading-relaxed">
                   <strong>Ledger Notice:</strong> This operation records an administrative refund in
                   Datevra&apos;s internal financial database and notifies the member. External
-                  gateway and card refunds must be processed through your Razorpay Merchant
-                  Dashboard.
+                  gateway and card refunds must be processed through your payment provider dashboard separately.
                 </div>
 
                 {/* Optional Refund Note */}
@@ -982,7 +981,7 @@ export default function Payments() {
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-black/40 border border-white/5">
-                      <span className="text-mist">Razorpay Order ID:</span>
+                      <span className="text-mist">Legacy Order ID:</span>
                       <div className="flex items-center gap-2 font-mono text-ivory min-w-0">
                         <span className="break-all">{inspectPayment.razorpayOrderId ?? "None / Offline"}</span>
                         {inspectPayment.razorpayOrderId && (
@@ -1000,7 +999,7 @@ export default function Payments() {
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-black/40 border border-white/5">
-                      <span className="text-mist">Razorpay Payment ID:</span>
+                      <span className="text-mist">Legacy Payment Reference:</span>
                       <div className="flex items-center gap-2 font-mono text-ivory min-w-0">
                         <span className="break-all">{inspectPayment.razorpayPaymentId ?? "None / Pending"}</span>
                         {inspectPayment.razorpayPaymentId && (

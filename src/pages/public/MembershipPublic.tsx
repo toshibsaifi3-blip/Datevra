@@ -106,7 +106,7 @@ export default function MembershipPublic() {
 
         <Reveal className="mt-10 text-center">
           <p className="text-sm text-ivory-dim/80">
-            Billed monthly · cancel anytime · secure checkout via Razorpay (test mode)
+            Billed monthly · cancel anytime · membership payments are temporarily unavailable
           </p>
           <p className="mt-4 max-w-3xl mx-auto text-xs text-mist/80 leading-relaxed border border-champagne/20 rounded-2xl px-6 py-4 bg-white/[0.02]">
             {MEMBERSHIP_DISCLAIMER}
@@ -130,7 +130,7 @@ export default function MembershipPublic() {
             Join Datevra today
           </Link>
           <p className="mt-4 text-xs text-mist/70">
-            Payments are processed securely. Razorpay is in test mode — no real charges occur.
+            Online membership payments are temporarily unavailable while we transition to a new payment provider.
           </p>
         </Reveal>
       </section>

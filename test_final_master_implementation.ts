@@ -31,7 +31,6 @@ if (typeof (globalThis as { localStorage?: Storage }).localStorage === "undefine
 import * as mockDb from "./src/lib/mockDb";
 import { DEMO_CAFE_IDS, GENUINE_DELHI_CAFE_IDS, isDemoCafe, sanitizeCafeList } from "./src/lib/cafeFilter";
 import { PASS_CELEBRATION_VIDEO_SRC } from "./src/lib/passCelebration";
-import { RAZORPAY_CHECKOUT_SCRIPT_URL, RazorpayCheckoutError } from "./src/lib/razorpay";
 import type { Cafe } from "./src/lib/types";
 
 function readRepoFile(relPath: string): string {
@@ -346,29 +345,30 @@ test("Category 3.1: Admin manual date offers, admin invitations, and Migration 0
 });
 
 // ============================================================================
-// CATEGORY 4 — RAZORPAY INTEGRATION, VIDEO CELEBRATION, AUTO-ZOOM & DOMAIN
+// CATEGORY 4 — PAYMENT REMOVAL, VIDEO CELEBRATION, AUTO-ZOOM & DOMAIN
 // ============================================================================
 
-test("Category 4.1: Razorpay Edge Functions support CORS preflight, HMAC verification, and client helper never exposes secrets", () => {
+test("Category 4.1: Razorpay integration is removed, Edge Functions fail closed 503 with CORS preflight, and client checkout is unavailable", () => {
   const sharedSrc = readRepoFile("supabase/functions/_shared/supabase.ts");
   const createOrderSrc = readRepoFile("supabase/functions/create-order/index.ts");
   const verifyPaymentSrc = readRepoFile("supabase/functions/verify-payment/index.ts");
-  const razorpayClientSrc = readRepoFile("src/lib/razorpay.ts");
+  const webhookSrc = readRepoFile("supabase/functions/razorpay-webhook/index.ts");
   const membershipSrc = readRepoFile("src/pages/user/Membership.tsx");
+  const appSrc = readRepoFile("src/App.tsx");
 
+  assert.equal(fs.existsSync(path.resolve(process.cwd(), "src/lib/razorpay.ts")), false);
+  assert.equal(fs.existsSync(path.resolve(process.cwd(), "src/pages/user/ReservationPayment.tsx")), false);
   assert.ok(sharedSrc.includes("Access-Control-Allow-Origin"));
   assert.ok(sharedSrc.includes("corsPreflight"));
-  assert.ok(createOrderSrc.includes('if (req.method === "OPTIONS") return corsPreflight()'));
-  assert.ok(verifyPaymentSrc.includes('if (req.method === "OPTIONS") return corsPreflight()'));
-  assert.ok(verifyPaymentSrc.includes("verifyRazorpayPaymentSignature"));
-  assert.equal(RAZORPAY_CHECKOUT_SCRIPT_URL, "https://checkout.razorpay.com/v1/checkout.js");
-  assert.equal(razorpayClientSrc.includes("RAZORPAY_KEY_SECRET"), true, "Only referenced in security doc comment");
-  assert.equal(/process\.env|import\.meta\.env\.VITE_RAZORPAY_KEY_SECRET/.test(razorpayClientSrc), false);
-  assert.ok(membershipSrc.includes("createRazorpayOrder"));
-  assert.ok(membershipSrc.includes("openRazorpayCheckout"));
-  assert.ok(membershipSrc.includes("verifyRazorpayPayment"));
-  const err = new RazorpayCheckoutError("DISMISSED", "cancelled");
-  assert.equal(err.code, "DISMISSED");
+  for (const fnSrc of [createOrderSrc, verifyPaymentSrc, webhookSrc]) {
+    assert.ok(fnSrc.includes('if (req.method === "OPTIONS") return corsPreflight()'));
+    assert.ok(fnSrc.includes("PAYMENT_GATEWAY_DISABLED"));
+    assert.ok(fnSrc.includes("503"));
+    assert.equal(/RAZORPAY_|api\.razorpay\.com/.test(fnSrc), false);
+  }
+  assert.ok(membershipSrc.includes("Membership payments are temporarily unavailable. Please check back soon."));
+  assert.equal(/loadRazorpayCheckout|openRazorpayCheckout|checkout\.razorpay\.com/.test(membershipSrc), false);
+  assert.equal(appSrc.includes('path="reservation-payment"'), false);
 });
 
 test("Category 4.2: Pass celebration video asset exists, auto-zoom protections are active, and datevra.com is removed from index.html", () => {

@@ -17,27 +17,26 @@ describe("DATEVRA Master Reconciliation & Targeted Repair Regression Suite", () 
   const m026 = fs.readFileSync("db/migrations/026_seed_delhi_cafes.sql", "utf-8");
   const m027 = fs.readFileSync("db/migrations/027_seed_curated_experiences.sql", "utf-8");
 
-  it("ensures reservation flow uses user-safe error messages and preserves form inputs on failure", () => {
+  it("ensures reservation flow uses user-safe messaging without Razorpay checkout or internal SQL leaks", () => {
     assert.equal(
       expPublicSrc.includes("currently being synchronized with the venue"),
       false,
       "Misleading venue schedule synchronization copy must not appear",
     );
-
-    const catchStart = expPublicSrc.indexOf("} catch (err) {");
-    const catchEnd = expPublicSrc.indexOf("} finally {", catchStart);
-    assert.ok(catchStart !== -1 && catchEnd !== -1, "handleProceedToPayment catch/finally block exists");
-    const catchBody = expPublicSrc.slice(catchStart, catchEnd);
-
     assert.equal(
-      /toast\([^)]*(?:027|public\.|date_applications|SQL)/i.test(catchBody),
+      expPublicSrc.includes("Table reservation payments are temporarily unavailable. Please check back soon."),
+      true,
+      "Unavailable payment message must be clear and user-safe",
+    );
+    assert.equal(
+      /toast\([^)]*(?:027|public\.|date_applications|SQL)/i.test(expPublicSrc),
       false,
       "User-facing toast must not leak SQL table names or migration numbers",
     );
     assert.equal(
-      /setSelectedDate\(|setNote\(|setSelectedExperienceId\(/.test(catchBody),
+      /createTableReservationOrder|\/reservation-payment|Razorpay/i.test(expPublicSrc),
       false,
-      "Error path must preserve user form inputs for retry",
+      "Removed Razorpay checkout references must not appear in ExperiencesPublic.tsx",
     );
   });
 

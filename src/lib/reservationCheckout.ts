@@ -154,7 +154,6 @@ export interface ReservationCheckoutPayload {
   reservationId?: string | null;
   invitationId?: string | null;
   orderId: string | null;
-  razorpayKeyId?: string;
   amountInr: number;
   currency: "INR";
   title: string;
