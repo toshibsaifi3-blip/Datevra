@@ -1,13 +1,17 @@
 import { useState, useMemo } from "react";
-import { Link } from "react-router-dom";
-import { motion } from "framer-motion";
+import { Link, useNavigate } from "react-router-dom";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Badge,
+  Field,
+  Modal,
   PageHero,
   Reveal,
   Skeleton,
+  inputCls,
   useToast,
 } from "../../components/ui";
+import { useAuth } from "../../context/AuthContext";
 import { useBackend, useAsync } from "../../lib/data";
 import {
   DEFAULT_CAFE_RESERVATION_FEE_INR,
@@ -77,8 +81,21 @@ function buildFallbackCafe(spec: PublicReservationCafeSpec): Cafe {
   };
 }
 
+function buildBudgetOptions(priceFrom: number): string[] {
+  const base = Math.max(500, Math.round(Number(priceFrom) || 1000));
+  const mid = base + 2000;
+  const high = base + 5000;
+  return [
+    `${base.toLocaleString("en-IN")} – ${mid.toLocaleString("en-IN")}`,
+    `${mid.toLocaleString("en-IN")} – ${high.toLocaleString("en-IN")}`,
+    `${high.toLocaleString("en-IN")}+`,
+  ];
+}
+
 export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boolean }) {
   const { toast } = useToast();
+  const { user } = useAuth();
+  const navigate = useNavigate();
   const db = useBackend();
 
   const { data: allCafes, loading: loadingCafes, error: cafesError } = useAsync(
@@ -103,6 +120,17 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
 
   const [unavailableNoticeOpen, setUnavailableNoticeOpen] = useState(false);
 
+  // Experience Application modal state (active only when premiumEnabled is true)
+  const [applyingTarget, setApplyingTarget] = useState<{ cafe: Cafe; exp: DateExperience } | null>(null);
+  const [appDate, setAppDate] = useState(() => new Date(Date.now() + 86_400_000).toISOString().slice(0, 10));
+  const [appTime, setAppTime] = useState("7:30 PM");
+  const [guestCount, setGuestCount] = useState<number>(2);
+  const [budgetRange, setBudgetRange] = useState<string>("");
+  const [appNote, setAppNote] = useState("");
+  const [appSubmitting, setAppSubmitting] = useState(false);
+
+  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
+
   // Display ONLY the two curated venues: Café Hot Stag & Karma La Cafe
   const displayedCafes = useMemo(() => {
     return PUBLIC_RESERVATION_CAFES.map((spec) => {
@@ -122,6 +150,59 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
   const handleReservationUnavailable = () => {
     setUnavailableNoticeOpen(true);
     toast("Table reservation payments are temporarily unavailable. Please check back soon.", "gold");
+  };
+
+  const openApplyModal = (cafe: Cafe, exp: DateExperience) => {
+    if (!user) {
+      navigate("/login");
+      return;
+    }
+    const opts = buildBudgetOptions(exp.priceFrom);
+    setApplyingTarget({ cafe, exp });
+    setGuestCount(2);
+    setBudgetRange(opts[0]);
+    setAppNote("");
+  };
+
+  const handleSubmitApplication = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !applyingTarget || appSubmitting) return;
+    if (!appDate || !appTime.trim()) {
+      toast("Please choose a preferred date and time.", "rose");
+      return;
+    }
+    const { cafe, exp } = applyingTarget;
+    const selectedBudget = (budgetRange || buildBudgetOptions(exp.priceFrom)[0]).replace(/^₹\s*/, "");
+    const structuredNote = [
+      `[Venue: ${cafe.name}]`,
+      `[Experience: ${exp.title}]`,
+      `[Guests: ${guestCount}]`,
+      `[Budget: ₹${selectedBudget}]`,
+      appNote.trim() ? `Note: ${appNote.trim()}` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+    setAppSubmitting(true);
+    try {
+      await db.applyForExperience({
+        userId: user.id,
+        experienceId: exp.id,
+        slotDate: appDate,
+        slotTime: appTime.trim(),
+        note: structuredNote,
+      });
+      toast("Experience application submitted for concierge review.", "gold");
+      setApplyingTarget(null);
+      setAppNote("");
+    } catch (err) {
+      toast(
+        err instanceof Error ? err.message : "Could not submit your application. Please retry.",
+        "rose",
+      );
+    } finally {
+      setAppSubmitting(false);
+    }
   };
 
   return (
@@ -261,9 +342,18 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
                                     {exp.title}
                                   </span>
                                 </div>
-                                <span className="text-xs font-semibold text-champagne whitespace-nowrap shrink-0">
-                                  ₹{exp.priceFrom.toLocaleString("en-IN")}
-                                </span>
+                                <div className="flex items-center gap-2.5 shrink-0">
+                                  <span className="text-xs font-semibold text-champagne whitespace-nowrap">
+                                    ₹{exp.priceFrom.toLocaleString("en-IN")}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => openApplyModal(cafe, exp)}
+                                    className="btn-gold rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap touch-manipulation"
+                                  >
+                                    Apply
+                                  </button>
+                                </div>
                               </div>
                             ))}
                           </div>
@@ -313,6 +403,111 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
           </div>
         </Reveal>
       </section>
+
+      {/* Experience Application Modal (active when premiumEnabled is enabled) */}
+      <AnimatePresence>
+        {applyingTarget && (
+          <Modal
+            open
+            onClose={() => !appSubmitting && setApplyingTarget(null)}
+            title={`Apply for ${applyingTarget.exp.title}`}
+            wide
+          >
+            <form onSubmit={handleSubmitApplication} className="space-y-4">
+              <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-4 text-xs sm:text-sm space-y-1">
+                <p className="text-ivory font-medium">{applyingTarget.cafe.name}</p>
+                <p className="text-mist">
+                  {applyingTarget.exp.title} · Starting from ₹{applyingTarget.exp.priceFrom.toLocaleString("en-IN")}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Field label="Preferred Date *">
+                  <input
+                    type="date"
+                    min={todayStr}
+                    value={appDate}
+                    onChange={(e) => setAppDate(e.target.value)}
+                    className={inputCls}
+                    required
+                  />
+                </Field>
+                <Field label="Preferred Time *">
+                  <select
+                    value={appTime}
+                    onChange={(e) => setAppTime(e.target.value)}
+                    className={inputCls}
+                    required
+                  >
+                    {["6:30 PM", "7:30 PM", "8:30 PM", "9:30 PM"].map((slot) => (
+                      <option key={slot} value={slot} className="bg-onyx text-ivory">
+                        {slot}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Field label="Guests">
+                  <select
+                    value={guestCount}
+                    onChange={(e) => setGuestCount(Number(e.target.value) || 2)}
+                    className={inputCls}
+                  >
+                    {[1, 2, 3, 4].map((count) => (
+                      <option key={count} value={count} className="bg-onyx text-ivory">
+                        {count} {count === 1 ? "Guest" : "Guests"}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Preferred Budget Range">
+                  <select
+                    value={budgetRange}
+                    onChange={(e) => setBudgetRange(e.target.value)}
+                    className={inputCls}
+                  >
+                    {buildBudgetOptions(applyingTarget.exp.priceFrom).map((opt) => (
+                      <option key={opt} value={opt} className="bg-onyx text-ivory">
+                        ₹{opt}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+
+              <Field label="Personal Note (Optional)">
+                <textarea
+                  value={appNote}
+                  onChange={(e) => setAppNote(e.target.value)}
+                  placeholder="Share ambience preferences or special requests…"
+                  className={`${inputCls} min-h-[84px] resize-y`}
+                  maxLength={240}
+                />
+              </Field>
+
+              <div className="flex flex-wrap justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setApplyingTarget(null)}
+                  disabled={appSubmitting}
+                  className="btn-ghost rounded-full px-5 py-2.5 text-xs min-h-[44px]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={appSubmitting}
+                  className="btn-gold rounded-full px-6 py-2.5 text-xs font-semibold min-h-[44px] disabled:opacity-60"
+                >
+                  {appSubmitting ? "Submitting…" : "Submit Application"}
+                </button>
+              </div>
+            </form>
+          </Modal>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
