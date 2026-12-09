@@ -14,7 +14,7 @@ export default function CafeDetail() {
   const { toast } = useToast();
   const db = useBackend();
 
-  const { data: cafe, loading } = useAsync(
+  const { data: cafe, loading, error, refresh } = useAsync(
     (b) => (id ? b.getCafe(id) : Promise.resolve(undefined)),
     [db, id],
     undefined as Cafe | undefined,
@@ -33,6 +33,32 @@ export default function CafeDetail() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <Skeleton className="h-72 md:col-span-2" />
           <Skeleton className="h-72" />
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="max-w-2xl mx-auto px-5 py-32">
+        <div
+          role="alert"
+          className="glass glow-border rounded-3xl px-5 sm:px-8 py-10 sm:py-14 text-center max-w-md mx-auto"
+        >
+          <h3 className="font-display text-2xl text-ivory">Unable to load café</h3>
+          <p className="mt-2 text-sm text-rosegold leading-relaxed">{error}</p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={refresh}
+              className="btn-gold rounded-full px-7 py-2.5 min-h-[44px] text-sm font-semibold"
+            >
+              Try again
+            </button>
+            <Link to="/cafes" className="btn-ghost rounded-full px-7 py-2.5 min-h-[44px] inline-flex items-center text-sm">
+              Back to cafés
+            </Link>
+          </div>
         </div>
       </div>
     );

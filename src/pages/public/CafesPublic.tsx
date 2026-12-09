@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { PageHero, Reveal, Badge, Skeleton, useToast } from "../../components/ui";
+import { PageHero, EmptyState, Badge, Skeleton, useToast } from "../../components/ui";
 import { useBackend, useAsync } from "../../lib/data";
 import { useAuth } from "../../context/AuthContext";
 import { useDbRefresh } from "../user/shared";
@@ -16,16 +16,16 @@ export default function CafesPublic({ hideHero = false }: { hideHero?: boolean }
   const { session, user } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
-  const tick = useDbRefresh("profiles");
+  const tick = useDbRefresh("cafes", "profiles");
 
-  const { data: cafesRaw, loading, error } = useAsync(
+  const { data: cafesRaw, loading, error, refresh } = useAsync(
     (b) => b.listCafes(),
-    [db],
+    [db, tick],
     [] as Cafe[],
   );
 
   const cafes = useMemo(() => {
-    return sanitizeCafeList(cafesRaw);
+    return sanitizeCafeList(cafesRaw).filter((c) => !isDemoCafe(c));
   }, [cafesRaw]);
   const { data: savedIds, refresh: refreshSaved } = useAsync(
     (b) => (user ? b.savedCafeIds(user.id) : Promise.resolve([] as string[])),
@@ -82,7 +82,7 @@ export default function CafesPublic({ hideHero = false }: { hideHero?: boolean }
         <PageHero
           kicker="Explore cafés"
           title="Rooms made for conversation"
-          sub="Hand-picked partner cafés across India — held tables, priority seating and concierge booking for Datevra members."
+          sub="Curated venues in Delhi — verified addresses and hours, with approved Datevra partners badged per listing."
         />
       )}
 
@@ -94,20 +94,37 @@ export default function CafesPublic({ hideHero = false }: { hideHero?: boolean }
             ))}
           </div>
         ) : error ? (
-          <p className="text-center text-rosegold">{error}</p>
-        ) : cafes.length === 0 ? (
-          <div className="glass rounded-[2rem] p-8 sm:p-12 text-center max-w-xl mx-auto">
-            <p className="font-display text-2xl text-ivory">No cafés yet</p>
-            <p className="text-sm text-mist mt-2">
-              Our curators are still hand-picking the first rooms. Check back soon.
-            </p>
+          <div
+            role="alert"
+            className="glass glow-border rounded-3xl px-5 sm:px-8 py-10 sm:py-14 text-center max-w-md mx-auto"
+          >
+            <h3 className="font-display text-2xl text-ivory">Unable to load cafés</h3>
+            <p className="mt-2 text-sm text-rosegold leading-relaxed">{error}</p>
+            <button
+              type="button"
+              onClick={refresh}
+              className="btn-gold rounded-full px-7 py-2.5 min-h-[44px] text-sm font-semibold mt-6"
+            >
+              Try again
+            </button>
           </div>
+        ) : cafes.length === 0 ? (
+          <EmptyState
+            title="No cafés yet"
+            body="Our curators are still reviewing venues. Check back soon."
+          />
         ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {cafes.filter((c) => !isDemoCafe(c)).map((c, i) => {
+          {cafes.map((c, i) => {
             const saved = savedIds.includes(c.id);
             return (
-              <Reveal key={c.id} delay={(i % 3) * 0.08} className="h-full">
+              <motion.div
+                key={c.id}
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.55, delay: Math.min(i, 5) * 0.06, ease: [0.22, 1, 0.36, 1] }}
+                className="h-full min-w-0"
+              >
                 <motion.div
                   whileHover={{ y: -8 }}
                   transition={{ type: "spring", stiffness: 240, damping: 22 }}
@@ -198,7 +215,7 @@ export default function CafesPublic({ hideHero = false }: { hideHero?: boolean }
                     </Link>
                   </div>
                 </motion.div>
-              </Reveal>
+              </motion.div>
             );
           })}
         </div>

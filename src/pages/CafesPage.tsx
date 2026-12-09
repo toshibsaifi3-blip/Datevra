@@ -15,7 +15,7 @@ const TABS: { id: Tab; label: string }[] = [
 
 /**
  * /cafes — dual-mode page.
- * Logged-out visitors see partner listings; members and non-designated Admins in Member View also get Saved tab.
+ * Logged-out visitors see venue listings; members and non-designated Admins in Member View also get Saved tab.
  */
 export default function CafesPage() {
   const { user, isDesignatedAdminOnly, ready } = useAuth();
@@ -32,7 +32,7 @@ function MemberCafes() {
       <PageHero
         kicker="Explore cafés"
         title="Rooms made for conversation"
-        sub="Hand-picked partner cafés across India — held tables, priority seating and concierge booking for Datevra members."
+        sub="Curated venues in Delhi — verified addresses and hours, with approved Datevra partners badged per listing."
       />
       <div className="max-w-6xl mx-auto px-4 sm:px-5">
         <div

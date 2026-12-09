@@ -125,7 +125,7 @@ const CONTENT: Record<
       {
         h: "1. Membership refunds",
         body: [
-          "If you purchase a membership (Connect ₹499, Plus ₹799, Elite ₹1,199) and have not used any paid benefits, you may request a full refund within 7 days of purchase. 'Unused' means no priority matching boosts applied, no exclusive experience applications submitted under the plan, and no premium support tickets raised.",
+          "If you purchase a membership (Select ₹499, Signature ₹799, Privé ₹1,199) and have not used any paid benefits, you may request a full refund within 7 days of purchase. 'Unused' means no priority matching boosts applied, no exclusive experience applications submitted under the plan, and no premium support tickets raised.",
           "After 7 days, or once paid benefits have been used, membership fees are non-refundable. Cancelling stops future billing; your membership remains active until the end of the paid period.",
         ],
       },

@@ -1,5 +1,4 @@
 import type { Cafe } from "./types";
-import { SEED_CAFES } from "../data/seed";
 import { getVerifiedCafeResearch } from "../data/cafesVerified";
 
 /**
@@ -42,7 +41,7 @@ export const DEMO_LOCATION_KEYWORDS = [
 ];
 
 /**
- * Unconditional whitelist identifiers for the three verified Delhi partner/listed cafés.
+ * Unconditional whitelist identifiers for the three verified Delhi cafés.
  */
 export const GENUINE_DELHI_CAFE_IDS = new Set<string>([
   "c-hot-stag-del",
@@ -52,7 +51,7 @@ export const GENUINE_DELHI_CAFE_IDS = new Set<string>([
 
 /**
  * Returns true if a café is confirmed to be demo/sample data.
- * Always returns false for the 3 genuine Delhi partner cafés.
+ * Always returns false for the 3 genuine Delhi cafés.
  */
 export function isDemoCafe(
   cafe: { id?: string; name?: string; address?: string; city?: string } | null | undefined,
@@ -63,7 +62,7 @@ export function isDemoCafe(
   const name = (cafe.name || "").toLowerCase().trim();
   const address = (cafe.address || "").toLowerCase().trim();
 
-  // 1. Whitelist exemption: NEVER flag the 3 genuine Delhi partner cafés as demo
+  // 1. Whitelist exemption: NEVER flag the 3 genuine Delhi cafés as demo
   if (
     GENUINE_DELHI_CAFE_IDS.has(id) ||
     name.includes("hot stag") ||
@@ -168,35 +167,42 @@ export function enrichCafeWithVerifiedResearch(cafe: Cafe): Cafe {
 }
 
 /**
- * Sanitizes an array of cafés:
+ * Returns true if a café record is marked inactive, unapproved, or archived
+ * via optional database visibility columns.
+ */
+export function isEligibleCafeRow(raw: Record<string, unknown> | null | undefined): boolean {
+  if (!raw) return false;
+  if (raw.is_demo === true) return false;
+  if (raw.active === false || raw.is_active === false) return false;
+  if (raw.approved === false || raw.is_approved === false) return false;
+  if (typeof raw.status === "string" && raw.status.trim().length > 0) {
+    const normalizedStatus = raw.status.trim().toLowerCase();
+    if (!["active", "approved", "published"].includes(normalizedStatus)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Sanitizes an array of cafés from a real data source:
  * 1. Strictly filters out all demo/sample cafés using exhaustive ID, name, and location matching.
- * 2. Ensures the 3 genuine Delhi cafés (Café Hot Stag, KARMALA CAFE & RESTAURANT,
- *    The Yumm Club) are preserved with verified addresses, hours, and photographs without duplicates.
- * 3. Incorporates any genuine cafés created by administrators in Supabase or local storage.
- * 4. Ensures the final returned array contains 0 demo cafés under all circumstances.
+ * 2. Preserves actual records and IDs returned by the source (without fabricating missing seed rows
+ *    when the source returns an empty array).
+ * 3. Enriches matching genuine Delhi cafés with verified gallery photos, addresses, hours,
+ *    and Google ratings without overwriting non-empty admin-managed values.
+ * 4. Deduplicates cleanly and guarantees 0 demo cafés under all circumstances.
  */
 export function sanitizeCafeList(cafes: Cafe[]): Cafe[] {
   const genuineFromSource = (cafes || []).filter((c) => !isDemoCafe(c));
   const cafeMap = new Map<string, Cafe>();
 
-  // Baseline: ensure the 3 genuine Delhi seed cafes exist with verified assets
-  for (const sc of SEED_CAFES) {
-    if (!isDemoCafe(sc)) {
-      cafeMap.set(sc.id, enrichCafeWithVerifiedResearch(sc));
-    }
-  }
-
-  // Merge genuine cafes from source (Supabase / local DB)
   for (const c of genuineFromSource) {
     if (isDemoCafe(c)) continue;
     const matchedResearch = getVerifiedCafeResearch(c);
-    const canonicalKey =
-      cafeMap.has(c.id)
-        ? c.id
-        : matchedResearch && cafeMap.has(matchedResearch.id)
-          ? matchedResearch.id
-          : c.id;
+    const canonicalKey = c.id || matchedResearch?.id || c.name;
     const existing = cafeMap.get(canonicalKey);
+
     if (existing) {
       const hasSourceGoogleRating = typeof c.googleRating === "number" && c.googleRating > 0;
       cafeMap.set(

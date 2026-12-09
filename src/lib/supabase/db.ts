@@ -107,9 +107,7 @@ import {
   unmapSettings,
 } from "./mappers";
 import type { Backend, BackendEvent } from "../data";
-import { enrichCafeWithVerifiedResearch, isDemoCafe, sanitizeCafeList } from "../cafeFilter";
-import { getVerifiedCafeResearch } from "../../data/cafesVerified";
-import { SEED_CAFES } from "../../data/seed";
+import { enrichCafeWithVerifiedResearch, isDemoCafe, isEligibleCafeRow, sanitizeCafeList } from "../cafeFilter";
 
 /* =====================================================================
  * SupabaseBackend — the real backend. Async, RLS-enforced, realtime.
@@ -1082,54 +1080,30 @@ async function setBookingStatus(
 /* ---------------- cafes ---------------- */
 
 async function listCafes(): Promise<Cafe[]> {
-  try {
-    const res = await sb().from("cafes").select("*").order("name");
-    if (res.error) {
-      console.warn("Could not load cafés from Supabase:", res.error.message);
-      return sanitizeCafeList([]);
-    }
-    const rows = (res.data || []).map((r) => mapCafe(r as Record<string, unknown>));
-    return sanitizeCafeList(rows);
-  } catch (e) {
-    console.warn("Could not query cafés:", e);
-    return sanitizeCafeList([]);
+  const res = await sb().from("cafes").select("*").order("name");
+  if (res.error) {
+    throw new Error(`Could not load cafés: ${res.error.message}`);
   }
+  const eligibleRows = (res.data || [])
+    .filter((r) => isEligibleCafeRow(r as Record<string, unknown>))
+    .map((r) => mapCafe(r as Record<string, unknown>));
+  return sanitizeCafeList(eligibleRows);
 }
 
 async function getCafe(id: string): Promise<Cafe | undefined> {
   if (isDemoCafe({ id })) return undefined;
-  const seedCafe = SEED_CAFES.find((c) => c.id === id);
 
-  try {
-    const res = await sb().from("cafes").select("*").eq("id", id).maybeSingle();
-    if (res.error || !res.data) {
-      return seedCafe && !isDemoCafe(seedCafe) ? enrichCafeWithVerifiedResearch(seedCafe) : undefined;
-    }
-    const cafe = mapCafe(res.data as Record<string, unknown>);
-    if (isDemoCafe(cafe)) return undefined;
-
-    const matchedResearch = getVerifiedCafeResearch(cafe);
-    const matchedSeed =
-      seedCafe ??
-      (matchedResearch ? SEED_CAFES.find((sc) => sc.id === matchedResearch.id) : undefined);
-
-    if (matchedSeed) {
-      return enrichCafeWithVerifiedResearch({
-        ...matchedSeed,
-        ...cafe,
-        image: cafe.image || matchedSeed.image,
-        images: cafe.images && cafe.images.length > 0 ? cafe.images : matchedSeed.images,
-        address: cafe.address || matchedSeed.address,
-        openingHours: cafe.openingHours?.trim() ? cafe.openingHours : matchedSeed.openingHours,
-        rating: cafe.rating > 0 ? cafe.rating : matchedSeed.rating,
-        experiences: cafe.experiences && cafe.experiences.length > 0 ? cafe.experiences : matchedSeed.experiences,
-      });
-    }
-
-    return enrichCafeWithVerifiedResearch(cafe);
-  } catch {
-    return seedCafe && !isDemoCafe(seedCafe) ? enrichCafeWithVerifiedResearch(seedCafe) : undefined;
+  const res = await sb().from("cafes").select("*").eq("id", id).maybeSingle();
+  if (res.error) {
+    throw new Error(`Could not load café: ${res.error.message}`);
   }
+  if (!res.data || !isEligibleCafeRow(res.data as Record<string, unknown>)) {
+    return undefined;
+  }
+  const cafe = mapCafe(res.data as Record<string, unknown>);
+  if (isDemoCafe(cafe)) return undefined;
+
+  return enrichCafeWithVerifiedResearch(cafe);
 }
 
 async function upsertCafe(cafe: Cafe, actorId: string): Promise<void> {
