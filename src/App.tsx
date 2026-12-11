@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { motion } from "framer-motion";
 import { AuthProvider } from "./context/AuthContext";
 import { ToastProvider, Logo, BrandWordmark } from "./components/ui";
+import PresenceController from "./components/PresenceController";
 import {
   PublicLayout,
   ProtectedRoute,
@@ -113,6 +114,7 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
         <ToastProvider>
+          <PresenceController />
           <ScrollToTop />
           <Suspense fallback={<BrandedLoader />}>
             <Routes>

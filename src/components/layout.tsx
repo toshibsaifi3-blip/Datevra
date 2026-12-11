@@ -556,7 +556,6 @@ function Bell() {
 
 export function UserShell() {
   const { user, isAdmin, isDesignatedAdminOnly, logout } = useAuth();
-  const db = useBackend();
   const reducedMotion = useReducedMotion();
   const [mobileOpen, setMobileOpen] = useState(false);
   const loc = useLocation();
@@ -568,26 +567,6 @@ export function UserShell() {
   const mobileVp = useMobileViewportState(isChatPath);
   const isMobileActiveChat = hasActiveChatParam && mobileVp.isMobile;
   const hideBottomNavForKeyboard = isChatPath && mobileVp.isMobile && (mobileVp.keyboardOpen || isMobileActiveChat);
-
-  // Verifiable presence heartbeat (throttled every 5 minutes across route mounts)
-  useEffect(() => {
-    if (!user?.id) return;
-    const uid = user.id;
-    const hbKey = `dv-hb:${uid}`;
-    const sendHeartbeat = () => {
-      try {
-        const last = Number(sessionStorage.getItem(hbKey) ?? 0);
-        if (Date.now() - last < 4 * 60 * 1000) return;
-        sessionStorage.setItem(hbKey, String(Date.now()));
-      } catch {
-        /* ignore storage restrictions */
-      }
-      db.updateUser(uid, { lastActive: new Date().toISOString() }).catch(() => {});
-    };
-    sendHeartbeat();
-    const interval = setInterval(sendHeartbeat, 5 * 60 * 1000);
-    return () => clearInterval(interval);
-  }, [user?.id, db]);
 
   const sidebar = (
     <div className="flex flex-col h-full">

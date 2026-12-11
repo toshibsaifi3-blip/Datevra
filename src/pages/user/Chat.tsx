@@ -22,6 +22,7 @@ import {
   BOTTOM_NAV_HEIGHT_PX,
   useMobileViewportState,
 } from "../../lib/mobileViewport";
+import { isUserOnline, usePresenceClock } from "../../lib/presence";
 import { timeAgo } from "./shared";
 import type { Conversation, Message, UserProfile } from "../../lib/types";
 
@@ -142,6 +143,9 @@ export default function Chat() {
   activeIdRef.current = activeId;
   const [emojiMaxHeight, setEmojiMaxHeight] = useState<number | undefined>(undefined);
   const mobileVp = useMobileViewportState(true);
+  const nowMs = usePresenceClock();
+  const convsRef = useRef<Conversation[]>([]);
+  convsRef.current = convs;
 
   const me = user;
   const meId = me?.id;
@@ -237,27 +241,97 @@ export default function Chat() {
     void refreshConvs(false);
   }, [meId, refreshConvs]);
 
-  // Silent background realtime sync for conversation list changes, matches, and blocks.
+  const refreshPartnerProfiles = useCallback(
+    async (targetIds?: string[]) => {
+      if (!meId) return;
+      const partnerIds = Array.from(
+        new Set(
+          convsRef.current
+            .flatMap((c) => c.participantIds)
+            .filter((pid) => pid !== meId),
+        ),
+      );
+      const idsToFetch =
+        targetIds && targetIds.length > 0
+          ? partnerIds.filter((pid) => targetIds.includes(pid))
+          : partnerIds;
+      if (idsToFetch.length === 0) return;
+
+      const entries = await Promise.all(
+        idsToFetch.map(async (id) => [id, await db.getUser(id).catch(() => undefined)] as const),
+      );
+      const nextMap = new Map(profileMapRef.current);
+      let changed = false;
+      for (const [id, p] of entries) {
+        if (!p) continue;
+        const prev = nextMap.get(id);
+        if (
+          !prev ||
+          prev.online !== p.online ||
+          prev.lastActive !== p.lastActive ||
+          prev.firstName !== p.firstName ||
+          prev.photos[0] !== p.photos[0]
+        ) {
+          nextMap.set(id, p);
+          changed = true;
+        }
+      }
+      if (changed) {
+        profileMapRef.current = nextMap;
+        setProfileMap(nextMap);
+      }
+    },
+    [db, meId],
+  );
+
+  // Silent background realtime sync for conversation list changes, matches, blocks, and presence.
   // NEVER triggers full-page skeleton or unmounts the active chat thread!
   useEffect(() => {
     if (!meId) return;
-    let timer: number | null = null;
+    let convTimer: number | null = null;
+    let presenceTimer: number | null = null;
+    const pendingPresenceIds = new Set<string>();
+
     const scheduleSilentSync = () => {
-      if (timer) window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
+      if (convTimer) window.clearTimeout(convTimer);
+      convTimer = window.setTimeout(() => {
         void refreshConvs(true);
       }, 220);
     };
+
+    const schedulePresenceSync = (ids?: string[]) => {
+      if (ids) {
+        for (const id of ids) pendingPresenceIds.add(id);
+      }
+      if (presenceTimer) window.clearTimeout(presenceTimer);
+      presenceTimer = window.setTimeout(() => {
+        const list = pendingPresenceIds.size > 0 ? Array.from(pendingPresenceIds) : undefined;
+        pendingPresenceIds.clear();
+        void refreshPartnerProfiles(list);
+      }, 220);
+    };
+
     const offs = [
       db.subscribe("conversations", scheduleSilentSync),
       db.subscribe("matches", scheduleSilentSync),
       db.subscribe("blocks", scheduleSilentSync),
+      db.subscribe("profiles", () => schedulePresenceSync()),
+      db.subscribePresence((changedIds) => schedulePresenceSync(changedIds)),
     ];
+
+    const pollId = window.setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        void refreshPartnerProfiles();
+      }
+    }, 20_000);
+
     return () => {
-      if (timer) window.clearTimeout(timer);
+      if (convTimer) window.clearTimeout(convTimer);
+      if (presenceTimer) window.clearTimeout(presenceTimer);
+      window.clearInterval(pollId);
       offs.forEach((off) => off());
     };
-  }, [db, meId, refreshConvs]);
+  }, [db, meId, refreshConvs, refreshPartnerProfiles]);
 
   useEffect(() => {
     if (!chatHeaderMenuOpen) return;
@@ -980,7 +1054,7 @@ export default function Chat() {
                         <span
                           aria-hidden
                           className={`absolute bottom-0.5 right-0.5 h-3.5 w-3.5 rounded-full border-2 border-midnight ${
-                            p?.online ? "bg-emerald-400" : "bg-white/25"
+                            isUserOnline(p, nowMs) ? "bg-emerald-400" : "bg-white/25"
                           }`}
                         />
                       </div>
@@ -1098,7 +1172,7 @@ export default function Chat() {
                         <span
                           aria-hidden
                           className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-midnight ${
-                            partner.online ? "bg-emerald-400" : "bg-white/25"
+                            isUserOnline(partner, nowMs) ? "bg-emerald-400" : "bg-white/25"
                           }`}
                         />
                       </div>
@@ -1117,11 +1191,11 @@ export default function Chat() {
                               <span
                                 aria-hidden
                                 className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-                                  partner.online ? "bg-emerald-400" : "bg-white/20"
+                                  isUserOnline(partner, nowMs) ? "bg-emerald-400" : "bg-white/20"
                                 }`}
                               />
                               <span className="truncate">
-                                {partner.online
+                                {isUserOnline(partner, nowMs)
                                   ? "Online now"
                                   : `Last active ${timeAgo(partner.lastActive)}`}
                               </span>
@@ -1544,6 +1618,7 @@ export default function Chat() {
                 <div className="mt-1.5 flex flex-wrap items-center gap-2">
                   <MembershipTierBadge profile={partner} size="sm" />
                   {partner.verified && <Badge tone="green">✓ Verified</Badge>}
+                  {isUserOnline(partner, nowMs) && <Badge tone="green">● Online now</Badge>}
                 </div>
               </div>
             </div>

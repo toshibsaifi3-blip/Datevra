@@ -115,6 +115,12 @@ import { enrichCafeWithVerifiedResearch, isDemoCafe, isEligibleCafeRow, sanitize
  * layer never branches on mode.
  * ===================================================================== */
 
+import { PRESENCE_OFFLINE_BACKDATE_MS } from "../presence";
+
+let cachedPresenceToken: string | null = null;
+let cachedPresenceUserId: string | null = null;
+let presenceRpcAvailable: boolean | null = null;
+
 function sb(): SupabaseClient {
   const c = getSupabase();
   if (!c)
@@ -127,6 +133,8 @@ function sb(): SupabaseClient {
 async function me(): Promise<string> {
   const { data } = await sb().auth.getSession();
   const id = data.session?.user.id;
+  cachedPresenceToken = data.session?.access_token ?? null;
+  cachedPresenceUserId = id ?? null;
   if (!id) throw new Error("Not signed in.");
   return id;
 }
@@ -216,7 +224,7 @@ async function updateUser(id: string, patch: Partial<UserProfile>): Promise<User
     }
   }
   const dbPatch = unmapProfilePatch(patchWithCompleteness);
-  const payload = { ...dbPatch, last_active: new Date().toISOString() };
+  const payload = { ...dbPatch, last_active: dbPatch.last_active ?? new Date().toISOString() };
   let res = await sb()
     .from("profiles")
     .update(payload)
@@ -2412,6 +2420,210 @@ function subscribe(evt: BackendEvent, cb: () => void): () => void {
   return () => eventSubs.get(evt)?.delete(cb);
 }
 
+/* ---------------- real-time presence channel & RPCs ---------------- */
+
+const presenceListeners = new Set<(changedUserIds: string[]) => void>();
+let presenceChannel: RealtimeChannel | null = null;
+let presenceChannelKey: string | null = null;
+let trackedPresenceMeta: { userId: string; sessionId: string } | null = null;
+
+function extractPresenceUserIds(key: string, presences: unknown[]): string[] {
+  const ids = new Set<string>();
+  if (key) ids.add(key);
+  for (const item of presences) {
+    if (item && typeof item === "object" && "user_id" in item && typeof (item as { user_id?: unknown }).user_id === "string") {
+      ids.add((item as { user_id: string }).user_id);
+    }
+  }
+  return Array.from(ids);
+}
+
+function notifyPresenceListeners(changedUserIds: string[]): void {
+  if (changedUserIds.length === 0) return;
+  presenceListeners.forEach((cb) => cb(changedUserIds));
+}
+
+function ensurePresenceChannel(key: string): RealtimeChannel {
+  if (presenceChannel && presenceChannelKey === key) return presenceChannel;
+  if (presenceChannel) {
+    void sb().removeChannel(presenceChannel);
+    presenceChannel = null;
+    presenceChannelKey = null;
+  }
+  const ch = sb().channel("datevra-online-presence", {
+    config: { presence: { key } },
+  });
+  ch.on("presence", { event: "join" }, ({ key: k, newPresences }) => {
+    notifyPresenceListeners(extractPresenceUserIds(String(k ?? ""), newPresences ?? []));
+  });
+  ch.on("presence", { event: "leave" }, ({ key: k, leftPresences }) => {
+    notifyPresenceListeners(extractPresenceUserIds(String(k ?? ""), leftPresences ?? []));
+  });
+  ch.subscribe((status) => {
+    if (status === "SUBSCRIBED" && trackedPresenceMeta && trackedPresenceMeta.userId === key) {
+      void ch
+        .track({
+          user_id: trackedPresenceMeta.userId,
+          sessionId: trackedPresenceMeta.sessionId,
+          online_at: new Date().toISOString(),
+        })
+        .catch(() => undefined);
+    }
+  });
+  presenceChannel = ch;
+  presenceChannelKey = key;
+  return ch;
+}
+
+function hasOtherRealtimeSessions(userId: string, currentSessionId: string): boolean {
+  if (!presenceChannel) return false;
+  const state = presenceChannel.presenceState() as Record<string, Array<{ sessionId?: string }>>;
+  const entries = state[userId] ?? [];
+  return entries.some((entry) => entry?.sessionId && entry.sessionId !== currentSessionId);
+}
+
+function isMissingPresenceRpcError(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  return (
+    err.code === "PGRST202" ||
+    err.code === "42883" ||
+    Boolean(err.message && /presence_(heartbeat|leave)|schema cache|could not find the function/i.test(err.message))
+  );
+}
+
+async function heartbeatPresence(
+  userId: string,
+  sessionId: string,
+  options?: { trackOnline?: boolean },
+): Promise<void> {
+  if (!userId || !sessionId) return;
+  const uid = await me().catch(() => null);
+  if (!uid || uid !== userId) return;
+
+  const ch = ensurePresenceChannel(userId);
+  if (options?.trackOnline !== false) {
+    trackedPresenceMeta = { userId, sessionId };
+    void ch
+      .track({
+        user_id: userId,
+        sessionId,
+        online_at: new Date().toISOString(),
+      })
+      .catch(() => undefined);
+  } else {
+    trackedPresenceMeta = null;
+    void ch.untrack().catch(() => undefined);
+  }
+
+  if (presenceRpcAvailable !== false) {
+    const rpcRes = await sb().rpc("presence_heartbeat", { p_session_id: sessionId });
+    if (!rpcRes.error) {
+      presenceRpcAvailable = true;
+      return;
+    }
+    if (!isMissingPresenceRpcError(rpcRes.error)) {
+      return;
+    }
+    presenceRpcAvailable = false;
+  }
+
+  await sb()
+    .from("profiles")
+    .update({ last_active: new Date().toISOString() })
+    .eq("id", userId);
+}
+
+async function leavePresence(
+  userId: string,
+  sessionId: string,
+  options?: { keepalive?: boolean; hasOtherActiveSessions?: boolean },
+): Promise<void> {
+  if (!userId || !sessionId) return;
+  const otherRealtime = hasOtherRealtimeSessions(userId, sessionId);
+  const otherActive = Boolean(options?.hasOtherActiveSessions) || otherRealtime;
+
+  if (trackedPresenceMeta?.sessionId === sessionId) {
+    trackedPresenceMeta = null;
+  }
+  if (presenceChannel) {
+    void presenceChannel.untrack().catch(() => undefined);
+  }
+
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return;
+  }
+
+  if (options?.keepalive) {
+    const token = cachedPresenceToken;
+    if (!token || (cachedPresenceUserId && cachedPresenceUserId !== userId)) return;
+    if (presenceRpcAvailable !== false) {
+      void fetch(`${SUPABASE_URL}/rest/v1/rpc/presence_leave`, {
+        method: "POST",
+        keepalive: true,
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ p_session_id: sessionId }),
+      }).catch(() => undefined);
+      return;
+    }
+    if (otherActive) return;
+    const backdated = new Date(Date.now() - PRESENCE_OFFLINE_BACKDATE_MS).toISOString();
+    void fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, {
+      method: "PATCH",
+      keepalive: true,
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        Prefer: "return=minimal",
+      },
+      body: JSON.stringify({ last_active: backdated }),
+    }).catch(() => undefined);
+    return;
+  }
+
+  const uid = await me().catch(() => null);
+  if (!uid || uid !== userId) return;
+
+  if (presenceRpcAvailable !== false) {
+    const rpcRes = await sb().rpc("presence_leave", { p_session_id: sessionId });
+    if (!rpcRes.error) {
+      presenceRpcAvailable = true;
+      return;
+    }
+    if (!isMissingPresenceRpcError(rpcRes.error)) {
+      return;
+    }
+    presenceRpcAvailable = false;
+  }
+
+  if (otherActive) return;
+  const backdated = new Date(Date.now() - PRESENCE_OFFLINE_BACKDATE_MS).toISOString();
+  await sb()
+    .from("profiles")
+    .update({ last_active: backdated })
+    .eq("id", userId);
+}
+
+function subscribePresence(cb: (changedUserIds: string[]) => void): () => void {
+  presenceListeners.add(cb);
+  if (!presenceChannel) {
+    void me()
+      .then((uid) => {
+        if (presenceListeners.size > 0 && !presenceChannel) {
+          ensurePresenceChannel(uid);
+        }
+      })
+      .catch(() => undefined);
+  }
+  return () => {
+    presenceListeners.delete(cb);
+  };
+}
+
 /* ---------------- backend object ---------------- */
 
 export const supabaseBackend = {
@@ -2551,6 +2763,9 @@ export const supabaseBackend = {
   adminListInvitationReservations,
   adminUpdateInvitationReservationStatus,
   subscribe,
+  heartbeatPresence,
+  leavePresence,
+  subscribePresence,
 } satisfies Backend;
 
 export type { UserProfile };

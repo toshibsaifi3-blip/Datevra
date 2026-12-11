@@ -59,6 +59,8 @@ import {
 } from "./compat";
 import { enrichCafeWithVerifiedResearch, isDemoCafe, DEMO_CAFE_IDS, sanitizeCafeList } from "./cafeFilter";
 import { resolveCafeReservationFee } from "./reservationCheckout";
+import { PRESENCE_OFFLINE_BACKDATE_MS } from "./presence";
+import { registerActiveTab, unregisterActiveTab } from "./presenceSession";
 
 /* =====================================================================
  * Demo data adapter.
@@ -907,6 +909,39 @@ export function updateUser(id: string, patch: Partial<UserProfile>): UserProfile
   save(db);
   emit("profile", u);
   return withEffectiveTier(u, db);
+}
+
+export function heartbeatPresence(
+  userId: string,
+  sessionId: string,
+  _options?: { trackOnline?: boolean },
+): void {
+  if (!userId || !sessionId) return;
+  const db = load();
+  const u = db.users.find((x) => x.id === userId);
+  if (!u) return;
+  registerActiveTab(userId, sessionId);
+  u.lastActive = new Date().toISOString();
+  save(db);
+  emit("profile", u);
+}
+
+export function leavePresence(
+  userId: string,
+  sessionId: string,
+  options?: { keepalive?: boolean; hasOtherActiveSessions?: boolean },
+): void {
+  if (!userId || !sessionId) return;
+  const remainingTabs = unregisterActiveTab(userId, sessionId);
+  const otherActive = Boolean(options?.hasOtherActiveSessions) || remainingTabs > 0;
+  if (otherActive) return;
+
+  const db = load();
+  const u = db.users.find((x) => x.id === userId);
+  if (!u) return;
+  u.lastActive = new Date(Date.now() - PRESENCE_OFFLINE_BACKDATE_MS).toISOString();
+  save(db);
+  emit("profile", u);
 }
 
 /**

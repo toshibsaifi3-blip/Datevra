@@ -36,6 +36,7 @@ import { LimitReachedModal, DailyLimitCounters } from "../../components/LimitMod
 import { CompatibilityBlockedModal } from "../../components/CompatibilityBlockedModal";
 import { MembershipTierBadge, TierAccentBar } from "../../components/MembershipTierBadge";
 import { resolveMembershipTier } from "../../lib/membershipTier";
+import { isUserOnline, usePresenceClock } from "../../lib/presence";
 import { excludedIdsFor, useDbRefresh } from "./shared";
 import type { DailyUsage, MatchPreferences, UserProfile } from "../../lib/types";
 
@@ -332,6 +333,7 @@ export default function Discover() {
   const db = useBackend();
   const reducedMotion = useReducedMotion();
   const tick = useDbRefresh("likes", "matches", "blocks", "profiles");
+  const nowMs = usePresenceClock();
 
   // Always start Discover at the top when navigating via BottomNav (even on repeat taps)
   useEffect(() => {
@@ -988,6 +990,7 @@ export default function Discover() {
             <div className="flex flex-wrap items-center gap-2">
               <MembershipTierBadge profile={viewing} size="sm" />
               {viewing.verified && <Badge tone="green">✓ Verified</Badge>}
+              {isUserOnline(viewing, nowMs) && <Badge tone="green">● Online now</Badge>}
               {viewing.relationshipIntent && (() => {
                 const intentionMeta = getRelationshipIntentionOption(viewing.relationshipIntent);
                 return (

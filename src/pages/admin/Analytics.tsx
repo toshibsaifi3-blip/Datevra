@@ -13,7 +13,7 @@ import { useAsync, useBackend } from "../../lib/data";
 import type { Payment, UserProfile, DateApplication, DateBooking } from "../../lib/types";
 import { Skeleton } from "../../components/ui";
 import { inr } from "./_util";
-import { countActiveOnlineUsers } from "../../lib/presence";
+import { countActiveOnlineUsers, usePresenceClock } from "../../lib/presence";
 
 const EMPTY_SUMMARY = {
   membership: 0,
@@ -31,6 +31,7 @@ const EMPTY_SUMMARY = {
 
 export default function Analytics() {
   const db = useBackend();
+  const presenceTick = usePresenceClock();
   const [dateFilter, setDateFilter] = useState<"all" | "30d" | "7d">("all");
 
   // Summary figures
@@ -70,24 +71,34 @@ export default function Analytics() {
   } = useAsync((b) => b.allBookings(), [db], [] as DateBooking[]);
 
   useEffect(() => {
+    let profileTimer: number | null = null;
+    const scheduleProfileRefresh = () => {
+      if (profileTimer) window.clearTimeout(profileTimer);
+      profileTimer = window.setTimeout(() => {
+        refreshUsers();
+      }, 1500);
+    };
     const off1 = db.subscribe("payments", () => {
       refreshSummary();
       refreshPayments();
     });
-    const off2 = db.subscribe("profiles", refreshUsers);
+    const off2 = db.subscribe("profiles", scheduleProfileRefresh);
     const off3 = db.subscribe("applications", refreshApps);
     const off4 = db.subscribe("bookings", refreshBookings);
+    const off5 = db.subscribePresence(scheduleProfileRefresh);
     return () => {
+      if (profileTimer) window.clearTimeout(profileTimer);
       off1();
       off2();
       off3();
       off4();
+      off5();
     };
   }, [db, refreshSummary, refreshPayments, refreshUsers, refreshApps, refreshBookings]);
 
   // Analytics Computations
   const analytics = useMemo(() => {
-    const now = Date.now();
+    const now = presenceTick;
     const cutoff =
       dateFilter === "7d"
         ? now - 7 * 24 * 60 * 60 * 1000
@@ -197,7 +208,7 @@ export default function Analytics() {
       bookingStats,
       verifiedRevenue,
     };
-  }, [dateFilter, users, payments, applications, bookings, s]);
+  }, [dateFilter, users, payments, applications, bookings, s, presenceTick]);
 
   const isLoading = sLoading && uLoading && pLoading && appLoading && bLoading;
 
@@ -378,7 +389,7 @@ export default function Analytics() {
             <div className="flex flex-wrap items-center gap-2">
               <span
                 className="text-xs font-medium text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 flex items-center gap-1.5"
-                title="Members with verifiable activity in the last 15 minutes"
+                title="Members actively using Datevra within the last 55 seconds"
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                 {countActiveOnlineUsers(users)} Active Recently

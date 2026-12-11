@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { useAsync, useBackend } from "../../lib/data";
 import type { ActivityLog, Payment, UserProfile, DateApplication, DateBooking } from "../../lib/types";
-import { countActiveOnlineUsers } from "../../lib/presence";
+import { countActiveOnlineUsers, usePresenceClock } from "../../lib/presence";
 import { EmptyState, Skeleton } from "../../components/ui";
 import { fmtDate, inr, rowCls, tdCls, thCls, timeAgo } from "./_util";
 
@@ -37,6 +37,7 @@ const EMPTY_SUMMARY = {
 
 export default function Overview() {
   const db = useBackend();
+  const presenceTick = usePresenceClock();
   const [activeTab, setActiveTab] = useState<"activity" | "payments">("activity");
 
   // Revenue summary (aggregated)
@@ -84,27 +85,37 @@ export default function Overview() {
 
   // Real-time synchronization
   useEffect(() => {
+    let profileTimer: number | null = null;
+    const scheduleProfileRefresh = () => {
+      if (profileTimer) window.clearTimeout(profileTimer);
+      profileTimer = window.setTimeout(() => {
+        refreshUsers();
+      }, 1500);
+    };
     const off1 = db.subscribe("payments", () => {
       refreshSummary();
       refreshPayments();
       refreshActivity();
     });
     const off2 = db.subscribe("activity", refreshActivity);
-    const off3 = db.subscribe("profiles", refreshUsers);
+    const off3 = db.subscribe("profiles", scheduleProfileRefresh);
     const off4 = db.subscribe("applications", refreshApps);
     const off5 = db.subscribe("bookings", refreshBookings);
+    const off6 = db.subscribePresence(scheduleProfileRefresh);
     return () => {
+      if (profileTimer) window.clearTimeout(profileTimer);
       off1();
       off2();
       off3();
       off4();
       off5();
+      off6();
     };
   }, [db, refreshSummary, refreshPayments, refreshActivity, refreshUsers, refreshApps, refreshBookings]);
 
   // Derived real figures
   const metrics = useMemo(() => {
-    const now = Date.now();
+    const now = presenceTick;
     const sevenDaysAgo = now - 7 * 24 * 60 * 60 * 1000;
     const thirtyDaysAgo = now - 30 * 24 * 60 * 60 * 1000;
 
@@ -141,7 +152,7 @@ export default function Overview() {
       onlineCount: countActiveOnlineUsers(users),
       recentPayments: sortedPayments.slice(0, 7),
     };
-  }, [users, applications, bookings, payments]);
+  }, [users, applications, bookings, payments, presenceTick]);
 
   const recentActivity = activityRaw.slice(0, 8);
 
@@ -257,7 +268,7 @@ export default function Overview() {
           <div className="mt-3">
             <p className="font-display text-3xl text-ivory font-semibold">{s.totalUsers}</p>
             <div className="flex items-center gap-2 mt-1.5 text-xs text-mist flex-wrap">
-              <span className="text-emerald-400 font-medium flex items-center gap-1.5" title="Members with verifiable activity in the last 15 minutes">
+              <span className="text-emerald-400 font-medium flex items-center gap-1.5" title="Members actively using Datevra within the last 55 seconds">
                 <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)] animate-pulse" />
                 {metrics.onlineCount} active recently
               </span>

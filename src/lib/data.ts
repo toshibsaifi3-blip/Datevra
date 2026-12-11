@@ -277,6 +277,20 @@ export interface Backend {
   ): Promise<DateInvitationReservation>;
   /** Coarse invalidation subscription (realtime in Supabase mode). */
   subscribe(evt: BackendEvent, cb: () => void): () => void;
+  /** Record an active presence heartbeat for the authenticated user's current tab/device session. */
+  heartbeatPresence(
+    userId: string,
+    sessionId: string,
+    options?: { trackOnline?: boolean },
+  ): Promise<void>;
+  /** Release the current tab/device presence session and mark offline if no active sessions remain. */
+  leavePresence(
+    userId: string,
+    sessionId: string,
+    options?: { keepalive?: boolean; hasOtherActiveSessions?: boolean },
+  ): Promise<void>;
+  /** Subscribe to near-instant realtime presence join/leave signals (optional changed userIds). */
+  subscribePresence(cb: (changedUserIds: string[]) => void): () => void;
   /** Demo-mode only: wipes local data. No-op in Supabase mode. */
   resetDemo?(): void;
 }
@@ -453,6 +467,18 @@ export const demoBackend: Backend = {
     const name = DEMO_EVENT_MAP[evt];
     return name ? mock.onEvent(name, () => cb()) : () => undefined;
   },
+  heartbeatPresence: (userId, sessionId, options) =>
+    Promise.resolve(mock.heartbeatPresence(userId, sessionId, options)),
+  leavePresence: (userId, sessionId, options) =>
+    Promise.resolve(mock.leavePresence(userId, sessionId, options)),
+  subscribePresence: (cb) =>
+    mock.onEvent("profile", (payload) => {
+      const uid =
+        payload && typeof payload === "object" && "id" in payload && typeof (payload as { id?: unknown }).id === "string"
+          ? [(payload as { id: string }).id]
+          : [];
+      cb(uid);
+    }),
   resetDemo: () => mock.resetDemo(),
 };
 

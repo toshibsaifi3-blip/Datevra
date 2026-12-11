@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Link, useNavigate } from "react-router-dom";
 import { DreamField } from "../../components/dream";
@@ -7,6 +7,7 @@ import { LimitReachedModal } from "../../components/LimitModal";
 import { CompatibilityBlockedModal } from "../../components/CompatibilityBlockedModal";
 import { useAuth } from "../../context/AuthContext";
 import { useBackend, useAsync } from "../../lib/data";
+import { isUserOnline, usePresenceClock } from "../../lib/presence";
 import type { UserProfile } from "../../lib/types";
 
 interface FloatingHeartSpec {
@@ -471,8 +472,9 @@ function Shortcut({ label, icon, to }: { label: string; icon: string; to: string
   );
 }
 
-function SuggestedCard({ profile }: { profile: UserProfile }) {
+function SuggestedCard({ profile, nowMs }: { profile: UserProfile; nowMs: number }) {
   const { user } = useAuth();
+  const onlineNow = isUserOnline(profile, nowMs);
   const { toast } = useToast();
   const db = useBackend();
   const navigate = useNavigate();
@@ -554,7 +556,12 @@ function SuggestedCard({ profile }: { profile: UserProfile }) {
         </p>
         <p className="text-xs text-mist mt-1 flex items-center gap-1">
           <span className="text-rosegold/70">✦</span> {profile.city}
-          {profile.online && <span className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]" />}
+          {onlineNow && (
+            <span
+              aria-label="Online now"
+              className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]"
+            />
+          )}
         </p>
       </div>
       {limitHit && (
@@ -574,7 +581,8 @@ function SuggestedCard({ profile }: { profile: UserProfile }) {
 export default function Home() {
   const db = useBackend();
   const { user } = useAuth();
-  const { data: profiles, loading } = useAsync(
+  const nowMs = usePresenceClock();
+  const { data: profiles, loading, refresh } = useAsync(
     (b) => (user ? b.listProfiles() : Promise.resolve([] as UserProfile[])),
     [db, user?.id],
     [] as UserProfile[],
@@ -582,6 +590,23 @@ export default function Home() {
       cacheKey: user ? `profiles:${user.id}` : undefined,
     },
   );
+  useEffect(() => {
+    if (!user?.id) return;
+    let timer: number | null = null;
+    const schedule = () => {
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        refresh();
+      }, 600);
+    };
+    const off1 = db.subscribe("profiles", schedule);
+    const off2 = db.subscribePresence(schedule);
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      off1();
+      off2();
+    };
+  }, [db, user?.id, refresh]);
   const suggested = profiles.filter((p) => p.id !== user?.id).slice(0, 3);
 
   return (
@@ -679,7 +704,7 @@ export default function Home() {
           <div className="grid grid-cols-1 min-[480px]:grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
             {suggested.map((p, i) => (
               <Reveal key={p.id} delay={i * 0.1}>
-                <SuggestedCard profile={p} />
+                <SuggestedCard profile={p} nowMs={nowMs} />
               </Reveal>
             ))}
           </div>

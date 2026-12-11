@@ -34,6 +34,7 @@ import {
 } from "../lib/supabase/auth";
 import { getSupabase, isSupabaseConfigured } from "../lib/supabase";
 import { backendMode, type Session } from "../lib/data";
+import { runLogoutPresenceCleanup } from "../lib/presenceSession";
 import type { UserProfile } from "../lib/types";
 
 export const DESIGNATED_ADMIN_ONLY_USER_ID = "e0934a1e-cbf4-434d-93f1-56ead67e8df7";
@@ -303,6 +304,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    try {
+      await runLogoutPresenceCleanup();
+    } catch {
+      /* never block sign-out if presence cleanup fails */
+    }
     setSession(null);
     setUser(null);
     if (!isSupabaseConfigured) {

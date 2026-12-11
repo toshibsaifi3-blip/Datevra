@@ -28,6 +28,7 @@ import {
   useToast,
 } from "../../components/ui";
 import { fmtDate, inr, rowCls, tdCls, thCls } from "./_util";
+import { isUserOnline, usePresenceClock } from "../../lib/presence";
 
 type VerificationFilter = "all" | "verified" | "unverified";
 type PlanFilter = "all" | "connect" | "plus" | "elite" | "free";
@@ -51,6 +52,7 @@ export default function Users() {
 
   // Detail Modal / Drawer state
   const [detailUser, setDetailUser] = useState<UserProfile | null>(null);
+  const nowMs = usePresenceClock();
 
   // Load all user profiles
   const {
@@ -61,9 +63,25 @@ export default function Users() {
   } = useAsync((b) => b.allUsers(), [db], [] as UserProfile[]);
 
   useEffect(() => {
-    const unsub = db.subscribe("profiles", refreshUsers);
-    return () => unsub();
+    let timer: number | null = null;
+    const schedule = () => {
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        refreshUsers();
+      }, 1500);
+    };
+    const unsub1 = db.subscribe("profiles", schedule);
+    const unsub2 = db.subscribePresence(schedule);
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      unsub1();
+      unsub2();
+    };
   }, [db, refreshUsers]);
+
+  const liveDetailUser = detailUser
+    ? (allUsersRaw.find((u) => u.id === detailUser.id) ?? detailUser)
+    : null;
 
   // Load detail-specific data when detailUser is open
   const [detailPayments, setDetailPayments] = useState<Payment[]>([]);
@@ -646,7 +664,9 @@ export default function Users() {
                   <div>
                     <span className="text-mist">Last Active Signal:</span>
                     <p className="text-ivory font-medium mt-0.5">
-                      {detailUser.online ? "Online Now" : fmtDate(detailUser.lastActive)}
+                      {isUserOnline(liveDetailUser ?? detailUser, nowMs)
+                        ? "Online Now"
+                        : fmtDate((liveDetailUser ?? detailUser).lastActive)}
                     </p>
                   </div>
                 </div>

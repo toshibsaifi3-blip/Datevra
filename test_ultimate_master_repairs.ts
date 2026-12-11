@@ -118,7 +118,7 @@ describe("DATEVRA ULTIMATE MASTER REPAIR VERIFICATION SUITE", () => {
   /* -------------------------------------------------------------
    * 6. Accurate Online Presence & Expiration
    * ----------------------------------------------------------- */
-  it("accurately calculates online presence using 15-minute verifiable activity window and privacy flag", () => {
+  it("accurately calculates online presence using 55-second verifiable activity window and privacy flag", () => {
     const now = Date.now();
     const activeProfile: UserProfile = {
       id: "u-active",
@@ -136,7 +136,7 @@ describe("DATEVRA ULTIMATE MASTER REPAIR VERIFICATION SUITE", () => {
       photos: [],
       verified: true,
       online: true,
-      lastActive: new Date(now - 5 * 60 * 1000).toISOString(), // 5 mins ago
+      lastActive: new Date(now - 20 * 1000).toISOString(), // 20 secs ago (within 55s window)
       profileComplete: 80,
       plan: "connect",
       planExpiresAt: null,
@@ -147,22 +147,22 @@ describe("DATEVRA ULTIMATE MASTER REPAIR VERIFICATION SUITE", () => {
       ...activeProfile,
       id: "u-stale",
       online: true,
-      lastActive: new Date(now - 20 * 60 * 1000).toISOString(), // 20 mins ago (stale)
+      lastActive: new Date(now - 75 * 1000).toISOString(), // 75 secs ago (expired >55s)
     };
 
     const privateProfile: UserProfile = {
       ...activeProfile,
       id: "u-private",
       online: false, // turned off presence in settings
-      lastActive: new Date(now - 1 * 60 * 1000).toISOString(),
+      lastActive: new Date(now - 5 * 1000).toISOString(),
     };
 
-    assert.equal(isUserOnline(activeProfile, now), true, "Recently active profile with online=true is online");
-    assert.equal(isUserOnline(staleProfile, now), false, "Profile inactive for >15 mins expires presence");
+    assert.equal(isUserOnline(activeProfile, now), true, "Recently active profile within 55s and online=true is online");
+    assert.equal(isUserOnline(staleProfile, now), false, "Profile inactive for >55s expires presence");
     assert.equal(isUserOnline(privateProfile, now), false, "Profile with online=false privacy setting is offline");
 
     const count = countActiveOnlineUsers([activeProfile, staleProfile, privateProfile], now);
-    assert.equal(count, 1, "Only verifiable active user within 15 minutes is counted");
+    assert.equal(count, 1, "Only verifiable active user within 55 seconds is counted");
   });
 
   it("ensures Admin Overview and Admin Analytics share the exact same countActiveOnlineUsers logic", () => {
