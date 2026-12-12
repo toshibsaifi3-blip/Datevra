@@ -109,26 +109,17 @@ export function PublicNav() {
             className="font-display text-[1.32rem] min-[360px]:text-[1.52rem] min-[400px]:text-[1.72rem] leading-none tracking-[0.08em] min-[360px]:tracking-[0.12em] sm:tracking-[0.14em] text-gradient-dream whitespace-nowrap"
           />
         </Link>
-        {/* Mobile: search + notifications right (min 44x44 touch target) */}
+        {/* Mobile: notifications right (min 44x44 touch target) */}
         <div className="lg:hidden flex items-center gap-0.5 sm:gap-1 -mr-1.5 sm:-mr-2 shrink-0">
           {!isDesignatedAdminOnly && (
-            <>
-              <Link
-                to="/discover"
-                aria-label="Search"
-                className="text-ivory-dim/90 hover:text-ivory min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl active:bg-white/10 transition-colors touch-manipulation"
-              >
-                <Search size={19} />
-              </Link>
-              <Link
-                to={user ? "/notifications" : "/login"}
-                aria-label="Notifications"
-                className="relative text-ivory-dim/90 hover:text-ivory min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl active:bg-white/10 transition-colors touch-manipulation"
-              >
-                <LucideBell size={19} />
-                {user && <NotifDot />}
-              </Link>
-            </>
+            <Link
+              to={user ? "/notifications" : "/login"}
+              aria-label="Notifications"
+              className="relative text-ivory-dim/90 hover:text-ivory min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl active:bg-white/10 transition-colors touch-manipulation"
+            >
+              <LucideBell size={19} />
+              {user && <NotifDot />}
+            </Link>
           )}
         </div>
         {/* Desktop: logo left */}

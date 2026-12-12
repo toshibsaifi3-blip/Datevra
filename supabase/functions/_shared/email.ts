@@ -197,3 +197,132 @@ export async function sendExperienceConfirmationEmail(
     note: input.note,
   });
 }
+
+export const DATE_CONFIRMATION_EMAIL_SUBJECT = "Your Datevra Date Is Confirmed!";
+
+export interface DateOfferConfirmationEmailInput {
+  to: string;
+  recipientName: string;
+  partnerName: string;
+  bookingId: string;
+  date: string;
+  time: string;
+  venue: string;
+  experienceTitle?: string | null;
+  bookingsUrl?: string;
+}
+
+export async function sendDateOfferConfirmationEmail(
+  input: DateOfferConfirmationEmailInput,
+): Promise<EmailSendResult> {
+  const apiKey = Deno.env.get("RESEND_API_KEY")?.trim();
+  const from =
+    Deno.env.get("RESERVATION_EMAIL_FROM")?.trim() ||
+    Deno.env.get("OTP_EMAIL_FROM")?.trim();
+
+  if (!apiKey || !from) {
+    console.warn(
+      "[email] Resend secrets (RESEND_API_KEY / RESERVATION_EMAIL_FROM) not configured; skipping date confirmation email.",
+    );
+    return { sent: false, reason: "EMAIL_NOT_CONFIGURED" };
+  }
+
+  const recipient = input.to.trim();
+  if (!isValidEmail(recipient)) {
+    return { sent: false, reason: "INVALID_RECIPIENT_EMAIL" };
+  }
+
+  const rawBookingsUrl = (input.bookingsUrl || "https://www.datevra.com/bookings").trim();
+  const safeBookingsUrl = escapeHtml(
+    rawBookingsUrl.startsWith("https://") || rawBookingsUrl.startsWith("http://")
+      ? rawBookingsUrl
+      : "https://www.datevra.com/bookings",
+  );
+  const safeRecipientName = escapeHtml(input.recipientName.trim() || "Datevra Member");
+  const safePartnerName = escapeHtml(input.partnerName.trim() || "Your Match");
+  const safeDate = escapeHtml(input.date.trim());
+  const safeTime = escapeHtml(input.time.trim());
+  const safeVenue = escapeHtml(input.venue.trim() || "Curated Partner Venue");
+  const cleanExperience = input.experienceTitle?.trim() || "";
+  const safeExperience = cleanExperience ? escapeHtml(cleanExperience) : "";
+
+  const html = `
+  <div style="background:#0B0612;color:#F8F2FA;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:32px 16px;">
+    <div style="max-width:560px;margin:0 auto;background:#160B20;border:1px solid rgba(240,220,174,0.34);border-radius:20px;padding:28px;">
+      <p style="margin:0 0 8px;font-size:11px;letter-spacing:0.24em;text-transform:uppercase;color:#F0DCAE;">DATEVRA · CONFIRMED DATE</p>
+      <h1 style="margin:0 0 14px;font-size:24px;font-weight:600;color:#FFFFFF;">${DATE_CONFIRMATION_EMAIL_SUBJECT}</h1>
+      <p style="margin:0 0 12px;font-size:14px;line-height:1.6;color:#E6DCEB;">Hi ${safeRecipientName},</p>
+      <p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:#F8F2FA;">
+        Wonderful news — both you and <strong style="color:#F0DCAE;">${safePartnerName}</strong> have accepted! Your curated Datevra date is officially confirmed.
+      </p>
+      <div style="background:rgba(11,6,18,0.84);border:1px solid rgba(226,161,131,0.3);border-radius:14px;padding:18px;margin-bottom:22px;">
+        <p style="margin:0 0 12px;font-size:12px;letter-spacing:0.18em;text-transform:uppercase;color:#E2A183;font-weight:600;">Confirmed Date Details</p>
+        <table style="width:100%;border-collapse:collapse;font-size:13px;color:#E6DCEB;">
+          <tr><td style="padding:6px 0;color:#B9A8C6;">Participants</td><td style="padding:6px 0;text-align:right;color:#F8F2FA;font-weight:600;">${safeRecipientName} &amp; ${safePartnerName}</td></tr>
+          ${safeExperience ? `<tr><td style="padding:6px 0;color:#B9A8C6;">Experience</td><td style="padding:6px 0;text-align:right;color:#F0DCAE;font-weight:600;">${safeExperience}</td></tr>` : ""}
+          <tr><td style="padding:6px 0;color:#B9A8C6;">Café / Venue</td><td style="padding:6px 0;text-align:right;color:#F8F2FA;">${safeVenue}</td></tr>
+          <tr><td style="padding:6px 0;color:#B9A8C6;">Confirmed Date</td><td style="padding:6px 0;text-align:right;color:#F8F2FA;">${safeDate}</td></tr>
+          <tr><td style="padding:6px 0;color:#B9A8C6;">Confirmed Time</td><td style="padding:6px 0;text-align:right;color:#F8F2FA;">${safeTime}</td></tr>
+          <tr><td style="padding:6px 0;color:#B9A8C6;">Status</td><td style="padding:6px 0;text-align:right;color:#6EE7B7;font-weight:700;">CONFIRMED</td></tr>
+        </table>
+      </div>
+      <div style="text-align:center;margin:22px 0;">
+        <a href="${safeBookingsUrl}" style="display:inline-block;padding:12px 24px;border-radius:999px;background:linear-gradient(135deg,#F0DCAE,#E2A183);color:#14091B;font-size:13px;font-weight:700;text-decoration:none;">
+          View Booking on Datevra
+        </a>
+      </div>
+      <p style="margin:0 0 12px;font-size:12px;line-height:1.6;color:#B9A8C6;">
+        If the button does not open, visit <a href="${safeBookingsUrl}" style="color:#F0DCAE;">${safeBookingsUrl}</a>.
+      </p>
+      <p style="margin:0;font-size:13px;line-height:1.6;color:#C68ADB;">Warm regards,<br/><strong style="color:#F8F2FA;">Team Datevra</strong></p>
+    </div>
+  </div>`;
+
+  const text = [
+    `Hi ${input.recipientName.trim() || "Datevra Member"},`,
+    ``,
+    `Both you and ${input.partnerName.trim() || "your match"} have accepted! Your curated Datevra date is officially confirmed.`,
+    ``,
+    `Confirmed Date Details:`,
+    `- Participants: ${input.recipientName.trim() || "Datevra Member"} & ${input.partnerName.trim() || "Your Match"}`,
+    ...(cleanExperience ? [`- Experience: ${cleanExperience}`] : []),
+    `- Café / Venue: ${input.venue.trim() || "Curated Partner Venue"}`,
+    `- Confirmed Date: ${input.date.trim()}`,
+    `- Confirmed Time: ${input.time.trim()}`,
+    `- Status: CONFIRMED`,
+    ``,
+    `View your booking: ${rawBookingsUrl}`,
+    ``,
+    `Warm regards,`,
+    `Team Datevra`,
+  ].join("\n");
+
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from,
+        to: [recipient],
+        subject: DATE_CONFIRMATION_EMAIL_SUBJECT,
+        html,
+        text,
+      }),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      console.error("[email] Resend API error (date confirmation):", res.status, errText);
+      return { sent: false, reason: `RESEND_HTTP_${res.status}` };
+    }
+
+    const payload = (await res.json().catch(() => ({}))) as { id?: string };
+    return { sent: true, providerId: payload.id };
+  } catch (err) {
+    console.error("[email] Failed to dispatch date confirmation email:", err);
+    return { sent: false, reason: "EMAIL_DISPATCH_ERROR" };
+  }
+}

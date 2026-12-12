@@ -22,6 +22,13 @@ import {
   useToast,
 } from "../../components/ui";
 import { MigrationAlertBanner } from "../../components/MigrationAlertBanner";
+import AdminMemberSearchSelect from "../../components/AdminMemberSearchSelect";
+import {
+  isDemoCafe,
+  isDemoExperience,
+  sanitizeCafeList,
+  sanitizeExperienceList,
+} from "../../lib/cafeFilter";
 import { fmtDate, fmtDay, rowCls, tdCls, thCls } from "./_util";
 
 type TabKey = "automatic" | "manual";
@@ -131,6 +138,16 @@ export default function AdminDateOffers() {
     [users],
   );
 
+  const eligibleExperiences = useMemo(
+    () => sanitizeExperienceList(experiences),
+    [experiences],
+  );
+
+  const eligibleCafes = useMemo(
+    () => sanitizeCafeList(cafes),
+    [cafes],
+  );
+
   const expMap = useMemo(() => new Map(experiences.map((e) => [e.id, e])), [experiences]);
   const userMap = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
 
@@ -176,16 +193,23 @@ export default function AdminDateOffers() {
       toast("Select two distinct members.", "rose");
       return;
     }
-    const chosenExp = experienceId || experiences[0]?.id || "";
-    if (!chosenExp) {
-      toast("Select a curated experience.", "rose");
+    const chosenExp =
+      (experienceId && eligibleExperiences.some((e) => e.id === experienceId)
+        ? experienceId
+        : eligibleExperiences[0]?.id) || "";
+    if (!chosenExp || isDemoExperience({ id: chosenExp })) {
+      toast("Select a valid non-demo curated experience.", "rose");
+      return;
+    }
+    if (cafeId && (isDemoCafe({ id: cafeId }) || !eligibleCafes.some((c) => c.id === cafeId))) {
+      toast("Selected café is retired or unavailable.", "rose");
       return;
     }
     if (!date || !time) {
       toast("Date and time are required.", "rose");
       return;
     }
-    const selectedCafe = cafes.find((c) => c.id === cafeId);
+    const selectedCafe = eligibleCafes.find((c) => c.id === cafeId);
     const resolvedVenue =
       venue.trim() || (selectedCafe ? `${selectedCafe.name}, ${selectedCafe.city}` : "Curated Partner Venue");
 
@@ -209,6 +233,7 @@ export default function AdminDateOffers() {
       setShowCreate(false);
       setUserAId("");
       setUserBId("");
+      setCafeId("");
       setVenue("");
       setMessage("");
       setExpiresAt("");
@@ -449,7 +474,12 @@ export default function AdminDateOffers() {
             <button
               type="button"
               onClick={() => {
-                if (!experienceId && experiences[0]) setExperienceId(experiences[0].id);
+                if (
+                  (!experienceId || !eligibleExperiences.some((e) => e.id === experienceId)) &&
+                  eligibleExperiences[0]
+                ) {
+                  setExperienceId(eligibleExperiences[0].id);
+                }
                 setShowCreate(true);
               }}
               className="btn-gold rounded-full px-5 py-2.5 min-h-[44px] text-sm font-semibold inline-flex items-center gap-2"
@@ -555,44 +585,63 @@ export default function AdminDateOffers() {
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="Member A">
-              <select value={userAId} onChange={(e) => setUserAId(e.target.value)} className={inputCls}>
-                <option value="">Select member A…</option>
-                {members.map((m) => (
-                  <option key={m.id} value={m.id}>{m.firstName} ({m.city})</option>
-                ))}
-              </select>
+              <AdminMemberSearchSelect
+                id="manual-offer-member-a"
+                label="Member A"
+                members={members}
+                excludeId={userBId}
+                selectedId={userAId}
+                onSelect={setUserAId}
+                onRemoteSearch={db.searchAdminUsers ? (q) => db.searchAdminUsers!(q) : undefined}
+              />
             </Field>
             <Field label="Member B">
-              <select value={userBId} onChange={(e) => setUserBId(e.target.value)} className={inputCls}>
-                <option value="">Select member B…</option>
-                {members.filter((m) => m.id !== userAId).map((m) => (
-                  <option key={m.id} value={m.id}>{m.firstName} ({m.city})</option>
-                ))}
-              </select>
+              <AdminMemberSearchSelect
+                id="manual-offer-member-b"
+                label="Member B"
+                members={members}
+                excludeId={userAId}
+                selectedId={userBId}
+                onSelect={setUserBId}
+                onRemoteSearch={db.searchAdminUsers ? (q) => db.searchAdminUsers!(q) : undefined}
+              />
             </Field>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="Curated Experience">
-              <select value={experienceId} onChange={(e) => setExperienceId(e.target.value)} className={inputCls}>
-                {experiences.map((ex) => (
-                  <option key={ex.id} value={ex.id}>{ex.title} ({ex.city})</option>
-                ))}
+              <select
+                value={experienceId}
+                onChange={(e) => setExperienceId(e.target.value)}
+                className={inputCls}
+              >
+                {eligibleExperiences.length === 0 ? (
+                  <option value="">No curated experiences available</option>
+                ) : (
+                  eligibleExperiences.map((ex) => (
+                    <option key={ex.id} value={ex.id}>
+                      {ex.title} ({ex.city})
+                    </option>
+                  ))
+                )}
               </select>
             </Field>
             <Field label="Partner Café (Optional)">
               <select
                 value={cafeId}
                 onChange={(e) => {
-                  setCafeId(e.target.value);
-                  const c = cafes.find((x) => x.id === e.target.value);
+                  const nextId = e.target.value;
+                  setCafeId(nextId);
+                  const c = eligibleCafes.find((x) => x.id === nextId);
                   if (c && !venue) setVenue(`${c.name}, ${c.city}`);
                 }}
                 className={inputCls}
               >
                 <option value="">Custom venue / none</option>
-                {cafes.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name} — {c.city}</option>
+                {eligibleCafes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} — {c.city}
+                  </option>
                 ))}
               </select>
             </Field>

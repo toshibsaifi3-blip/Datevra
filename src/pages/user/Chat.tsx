@@ -65,24 +65,92 @@ function formatTime(iso: string): string {
   });
 }
 
-/** Read/delivery ticks rendered ONLY from the message's real delivered/read flags. */
+function isTabVisible(): boolean {
+  return typeof document === "undefined" || document.visibilityState === "visible";
+}
+
+function mergeMessageListMonotonic(prev: Message[], incoming: Message[]): Message[] {
+  const prevById = new Map(prev.map((m) => [m.id, m]));
+  const merged: Message[] = [];
+  const seenIncomingIds = new Set<string>();
+
+  for (const next of incoming) {
+    seenIncomingIds.add(next.id);
+    const old = prevById.get(next.id);
+    if (old) {
+      const nextReadAt = next.readAt || old.readAt || null;
+      const nextRead = old.read || next.read || Boolean(nextReadAt);
+      merged.push({
+        ...next,
+        delivered: old.delivered || next.delivered,
+        read: nextRead,
+        readAt: nextReadAt,
+      });
+    } else {
+      merged.push(next);
+    }
+  }
+
+  for (const p of prev) {
+    if (p.id.startsWith("temp-") && !seenIncomingIds.has(p.id)) {
+      const reconciled = incoming.some(
+        (m) => m.senderId === p.senderId && m.text === p.text,
+      );
+      if (!reconciled) merged.push(p);
+    }
+  }
+
+  if (
+    merged.length === prev.length &&
+    merged.every(
+      (m, i) =>
+        m.id === prev[i].id &&
+        m.delivered === prev[i].delivered &&
+        m.read === prev[i].read &&
+        (m.readAt ?? null) === (prev[i].readAt ?? null) &&
+        m.text === prev[i].text,
+    )
+  ) {
+    return prev;
+  }
+  return merged;
+}
+
+/** Read/delivery ticks rendered strictly from the message's real delivered & read/readAt state. */
 function Ticks({ message }: { message: Message }) {
   if (!message.delivered) {
     return (
-      <span className="text-ivory/40" aria-label="Sent">
+      <span
+        className="text-ivory/45 tracking-tight select-none"
+        aria-label="Sent"
+        title="Sent"
+        data-tick-state="sent"
+      >
         ✓
       </span>
     );
   }
-  if (!message.read) {
+  const isSeen = Boolean(message.read || message.readAt);
+  if (!isSeen) {
     return (
-      <span className="text-ivory/70" aria-label="Delivered">
+      <span
+        className="text-ivory/65 tracking-[-0.14em] select-none"
+        aria-label="Delivered"
+        title="Delivered"
+        data-tick-state="delivered"
+      >
         ✓✓
       </span>
     );
   }
+  const seenTitle = message.readAt ? `Seen · ${formatTime(message.readAt)}` : "Seen";
   return (
-    <span className="text-champagne" aria-label="Seen">
+    <span
+      className="text-champagne font-semibold tracking-[-0.14em] drop-shadow-[0_0_7px_rgba(255,61,154,0.52)] select-none"
+      aria-label="Seen"
+      title={seenTitle}
+      data-tick-state="seen"
+    >
       ✓✓
     </span>
   );
@@ -146,6 +214,9 @@ export default function Chat() {
   const nowMs = usePresenceClock();
   const convsRef = useRef<Conversation[]>([]);
   convsRef.current = convs;
+  const msgsRef = useRef<Message[]>([]);
+  msgsRef.current = msgs;
+  const readSyncInFlightRef = useRef<string | null>(null);
 
   const me = user;
   const meId = me?.id;
@@ -436,6 +507,7 @@ export default function Chat() {
   );
 
   // Subscribe to the active conversation (INSERT + UPDATE) without causing full reloads.
+  // Read receipts are ONLY sent when this conversation is genuinely open AND the tab is visible.
   useEffect(() => {
     setFailedText(null);
     forceScrollRef.current = true;
@@ -446,13 +518,78 @@ export default function Chat() {
       return;
     }
     let cancelled = false;
+
+    const markVisibleConversationRead = (sourceMessages?: Message[]) => {
+      if (cancelled || !isTabVisible()) return;
+      const list = sourceMessages ?? msgsRef.current;
+      const hasUnreadPartnerMsg = list.some(
+        (m) => m.conversationId === activeId && m.senderId !== meId && !(m.read || m.readAt),
+      );
+      const hasUnreadBadge = Boolean(
+        convsRef.current.find((c) => c.id === activeId)?.unread[meId],
+      );
+      if (!hasUnreadPartnerMsg && !hasUnreadBadge) return;
+      if (readSyncInFlightRef.current === activeId) return;
+
+      const nowIso = new Date().toISOString();
+      readSyncInFlightRef.current = activeId;
+      setConvs((prev) =>
+        prev.map((c) =>
+          c.id === activeId && c.unread[meId]
+            ? { ...c, unread: { ...c.unread, [meId]: 0 } }
+            : c,
+        ),
+      );
+      setMsgs((prev) =>
+        prev.some((m) => m.senderId !== meId && !(m.read || m.readAt))
+          ? prev.map((m) =>
+              m.senderId !== meId && !(m.read || m.readAt)
+                ? { ...m, read: true, readAt: m.readAt ?? nowIso }
+                : m,
+            )
+          : prev,
+      );
+      void db
+        .markConversationRead(activeId, meId)
+        .catch(() => {})
+        .finally(() => {
+          if (readSyncInFlightRef.current === activeId) {
+            readSyncInFlightRef.current = null;
+          }
+        });
+    };
+
+    const syncActiveMessages = (forceReadCheck = false) => {
+      db.messagesFor(activeId)
+        .then((ms) => {
+          if (cancelled) return;
+          setMsgs((prev) => mergeMessageListMonotonic(prev, ms));
+          const last = ms[ms.length - 1];
+          if (last) {
+            setPreviews((prev) => {
+              const formatted = `${last.senderId === meId ? "You: " : ""}${last.text}`;
+              if (prev.get(activeId) === formatted) return prev;
+              const next = new Map(prev);
+              next.set(activeId, formatted);
+              return next;
+            });
+          }
+          if (forceReadCheck || isTabVisible()) {
+            markVisibleConversationRead(ms);
+          }
+        })
+        .catch(() => {
+          /* preserve current thread state on transient error */
+        });
+    };
+
     db.messagesFor(activeId)
       .then((ms) => {
         if (cancelled) return;
         forceScrollRef.current = true;
         instantScrollRef.current = true;
         isNearBottomRef.current = true;
-        setMsgs(ms);
+        setMsgs((prev) => mergeMessageListMonotonic(prev, ms));
         const last = ms[ms.length - 1];
         if (last) {
           setPreviews((prev) => {
@@ -464,55 +601,107 @@ export default function Chat() {
             return next;
           });
         }
+        markVisibleConversationRead(ms);
       })
       .catch(() => {
         /* keep existing messages on error */
       });
 
-    // Clear unread badge locally + persist read receipts silently (NO full page reload)
-    setConvs((prev) =>
-      prev.map((c) =>
-        c.id === activeId && c.unread[meId]
-          ? { ...c, unread: { ...c.unread, [meId]: 0 } }
-          : c,
-      ),
+    if (isTabVisible()) {
+      markVisibleConversationRead();
+    }
+
+    const offMsg = db.subscribeMessages(
+      activeId,
+      (m) => {
+        setMsgs((prev) => {
+          // 1. Update existing message in place (monotonic delivered/read flags, zero duplicate rows)
+          const existingIdx = prev.findIndex((x) => x.id === m.id);
+          if (existingIdx !== -1) {
+            const cur = prev[existingIdx];
+            const nextDelivered = cur.delivered || m.delivered;
+            const nextReadAt = m.readAt || cur.readAt || null;
+            const nextRead = cur.read || m.read || Boolean(nextReadAt);
+            if (
+              cur.delivered === nextDelivered &&
+              cur.read === nextRead &&
+              (cur.readAt ?? null) === nextReadAt &&
+              cur.text === m.text
+            ) {
+              return prev;
+            }
+            const next = [...prev];
+            next[existingIdx] = {
+              ...m,
+              delivered: nextDelivered,
+              read: nextRead,
+              readAt: nextReadAt,
+            };
+            return next;
+          }
+          // 2. Reconcile optimistic local temp message with confirmed realtime message
+          const tempIdx = prev.findIndex(
+            (x) =>
+              x.id.startsWith("temp-") &&
+              x.senderId === m.senderId &&
+              x.text === m.text,
+          );
+          if (tempIdx !== -1) {
+            const next = [...prev];
+            next[tempIdx] = m;
+            return next;
+          }
+          return [...prev, m];
+        });
+
+        const visibleNow = isTabVisible();
+        updateLocalConversationMeta(activeId, m, visibleNow);
+        if (m.senderId !== meId && visibleNow) {
+          markVisibleConversationRead([m]);
+        }
+      },
+      () => {
+        if (!cancelled) syncActiveMessages();
+      },
     );
-    void db.markConversationRead(activeId, meId).catch(() => {});
 
-    const offMsg = db.subscribeMessages(activeId, (m) => {
-      setMsgs((prev) => {
-        // 1. Update existing message in place (handles UPDATE read/delivered ticks & duplicate INSERTs)
-        const existingIdx = prev.findIndex((x) => x.id === m.id);
-        if (existingIdx !== -1) {
-          const next = [...prev];
-          next[existingIdx] = m;
-          return next;
-        }
-        // 2. Reconcile optimistic local temp message with confirmed realtime message
-        const tempIdx = prev.findIndex(
-          (x) =>
-            x.id.startsWith("temp-") &&
-            x.senderId === m.senderId &&
-            x.text === m.text,
-        );
-        if (tempIdx !== -1) {
-          const next = [...prev];
-          next[tempIdx] = m;
-          return next;
-        }
-        return [...prev, m];
-      });
+    const handleVisibilityOrFocus = () => {
+      if (cancelled || !isTabVisible()) return;
+      syncActiveMessages(true);
+    };
+    const handleOnline = () => {
+      if (cancelled) return;
+      syncActiveMessages(isTabVisible());
+    };
 
-      updateLocalConversationMeta(activeId, m, true);
-      if (m.senderId !== meId) {
-        void db.markConversationRead(activeId, meId).catch(() => {});
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    window.addEventListener("online", handleOnline);
+
+    // Light fallback reconciliation ONLY while visible and awaiting seen/delivery confirmation
+    const receiptPollId = window.setInterval(() => {
+      if (cancelled || !isTabVisible()) return;
+      const hasPendingReceipt = msgsRef.current.some(
+        (m) =>
+          (m.senderId === meId &&
+            !m.id.startsWith("temp-") &&
+            (!m.delivered || !(m.read || m.readAt))) ||
+          (m.senderId !== meId && !(m.read || m.readAt)),
+      );
+      if (hasPendingReceipt) {
+        syncActiveMessages();
       }
-    });
+    }, 4500);
+
     const offType = db.subscribeTyping(activeId, (uid, typing) => {
       if (uid !== meId) setTypingFrom(typing ? uid : null);
     });
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      window.removeEventListener("online", handleOnline);
+      window.clearInterval(receiptPollId);
       if (typingTimer.current) {
         window.clearTimeout(typingTimer.current);
         typingTimer.current = null;
@@ -696,6 +885,7 @@ export default function Chat() {
       createdAt: new Date().toISOString(),
       delivered: false,
       read: false,
+      readAt: null,
     };
 
     sendingRef.current = true;

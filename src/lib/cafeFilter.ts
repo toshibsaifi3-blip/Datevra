@@ -1,4 +1,4 @@
-import type { Cafe } from "./types";
+import type { Cafe, DateExperience } from "./types";
 import { getVerifiedCafeResearch } from "../data/cafesVerified";
 
 /**
@@ -228,4 +228,92 @@ export function sanitizeCafeList(cafes: Cafe[]): Cafe[] {
   }
 
   return Array.from(cafeMap.values()).filter((c) => !isDemoCafe(c));
+}
+
+/**
+ * Confirmed retired/demo experience IDs from initial seed data.
+ */
+export const DEMO_EXPERIENCE_IDS = new Set<string>([
+  "e-golden-hour",
+  "e-courtyard",
+  "e-chefs-table",
+  "e-first-sip",
+  "e-heritage",
+  "e-patisserie",
+]);
+
+/**
+ * Unconditional whitelist IDs for verified genuine Delhi curated experiences.
+ */
+export const GENUINE_DELHI_EXPERIENCE_IDS = new Set<string>([
+  "e-hotstag-premium-date",
+  "e-hotstag-coffee-date",
+  "e-hotstag-italian",
+  "e-karmala-karaoke",
+]);
+
+const DEMO_EXPERIENCE_KEYWORDS = [
+  "kala ghoda",
+  "golden hour roast",
+  "lodhi courtyard",
+  "poetry & pour",
+  "twilight rooftop supper",
+  "indiranagar",
+  "maison suzette",
+  "suzette",
+  "johari",
+  "heritage stroll",
+  "deccan",
+  "first-date coffee walk",
+];
+
+/**
+ * Returns true if an experience belongs to retired demo/sample seed data.
+ * Never flags genuine Delhi experiences.
+ */
+export function isDemoExperience(
+  exp: { id?: string; title?: string; description?: string; city?: string } | null | undefined,
+): boolean {
+  if (!exp) return false;
+  const id = (exp.id || "").toLowerCase().trim();
+  const title = (exp.title || "").toLowerCase().trim();
+  const description = (exp.description || "").toLowerCase().trim();
+
+  if (
+    GENUINE_DELHI_EXPERIENCE_IDS.has(id) ||
+    title.includes("hot stag") ||
+    description.includes("hot stag") ||
+    title.includes("karmala") ||
+    description.includes("karma la") ||
+    description.includes("yumm club")
+  ) {
+    return false;
+  }
+
+  if (DEMO_EXPERIENCE_IDS.has(id)) return true;
+
+  const haystack = `${id} ${title} ${description}`;
+  for (const kw of DEMO_EXPERIENCE_KEYWORDS) {
+    if (haystack.includes(kw)) return true;
+  }
+  return false;
+}
+
+export function isEligibleExperienceRow(raw: Record<string, unknown> | null | undefined): boolean {
+  if (!raw) return false;
+  if (raw.is_demo === true) return false;
+  if (raw.active === false || raw.is_active === false) return false;
+  return true;
+}
+
+export function sanitizeExperienceList(experiences: DateExperience[]): DateExperience[] {
+  const seen = new Set<string>();
+  const out: DateExperience[] = [];
+  for (const exp of experiences || []) {
+    if (!exp || isDemoExperience(exp)) continue;
+    if (seen.has(exp.id)) continue;
+    seen.add(exp.id);
+    out.push(exp);
+  }
+  return out;
 }

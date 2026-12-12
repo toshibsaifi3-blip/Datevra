@@ -54,7 +54,7 @@ export const TIER_HERO_VISUALS: Record<MembershipTierKey, TierHeroVisual> = {
   select: {
     artwork: selectHeroArt,
     artworkImgClass:
-      "h-[96%] sm:h-[108%] w-auto max-w-none right-[-2%] bottom-[-2%] opacity-[0.84] sm:opacity-[0.94] [mask-image:linear-gradient(to_right,transparent_0%,transparent_34%,rgba(0,0,0,0.62)_50%,#000_68%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0%,transparent_34%,rgba(0,0,0,0.62)_50%,#000_68%)]",
+      "h-[58%] sm:h-[62%] md:h-[66%] w-auto max-w-none right-[-4%] sm:right-[-2%] bottom-[-2%] opacity-[0.82] sm:opacity-[0.94] [mask-image:linear-gradient(to_right,transparent_0%,transparent_34%,rgba(0,0,0,0.62)_52%,#000_72%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0%,transparent_34%,rgba(0,0,0,0.62)_52%,#000_72%)]",
     cardSurfaceClass:
       "bg-[linear-gradient(135deg,#250c2b_0%,#341236_46%,#1b091f_100%)]",
     borderGlowClass:
@@ -62,7 +62,7 @@ export const TIER_HERO_VISUALS: Record<MembershipTierKey, TierHeroVisual> = {
     topGlowClass: "bg-[#ff4fa3]/18",
     bottomGlowClass: "bg-[#f0c78a]/16",
     scrimClass:
-      "bg-[linear-gradient(95deg,#230b29_0%,rgba(35,11,41,0.9)_34%,rgba(35,11,41,0.44)_56%,transparent_78%)]",
+      "bg-[linear-gradient(95deg,#230b29_0%,rgba(35,11,41,0.92)_38%,rgba(35,11,41,0.5)_60%,transparent_80%)]",
     avatarRingClass:
       "ring-2 ring-[#f0dcae]/88 ring-offset-2 ring-offset-[#220b27] shadow-[0_0_24px_rgba(240,220,174,0.44),0_0_14px_rgba(255,61,154,0.24)]",
     crestClass: "from-[#f6e3ba] via-[#e2a183] to-[#c98768]",
@@ -76,7 +76,7 @@ export const TIER_HERO_VISUALS: Record<MembershipTierKey, TierHeroVisual> = {
   signature: {
     artwork: signatureHeroArt,
     artworkImgClass:
-      "h-[96%] sm:h-[110%] w-auto max-w-none right-[-2%] bottom-[-3%] opacity-[0.86] sm:opacity-[0.94] [mask-image:linear-gradient(to_right,transparent_0%,transparent_40%,rgba(0,0,0,0.58)_55%,#000_72%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0%,transparent_40%,rgba(0,0,0,0.58)_55%,#000_72%)]",
+      "h-[58%] sm:h-[62%] md:h-[66%] w-auto max-w-none right-[-4%] sm:right-[-2%] bottom-[-3%] opacity-[0.84] sm:opacity-[0.94] [mask-image:linear-gradient(to_right,transparent_0%,transparent_40%,rgba(0,0,0,0.58)_56%,#000_74%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0%,transparent_40%,rgba(0,0,0,0.58)_56%,#000_74%)]",
     cardSurfaceClass:
       "bg-[linear-gradient(135deg,#2c0a26_0%,#45122e_48%,#1e081b_100%)]",
     borderGlowClass:
@@ -84,7 +84,7 @@ export const TIER_HERO_VISUALS: Record<MembershipTierKey, TierHeroVisual> = {
     topGlowClass: "bg-[#ff3d9a]/24",
     bottomGlowClass: "bg-[#e99557]/18",
     scrimClass:
-      "bg-[linear-gradient(95deg,#2b0a25_0%,rgba(43,10,37,0.92)_36%,rgba(43,10,37,0.48)_58%,transparent_78%)]",
+      "bg-[linear-gradient(95deg,#2b0a25_0%,rgba(43,10,37,0.92)_38%,rgba(43,10,37,0.52)_60%,transparent_80%)]",
     avatarRingClass:
       "ring-2 ring-[#ff6ba9]/92 ring-offset-2 ring-offset-[#270922] shadow-[0_0_26px_rgba(255,61,154,0.5),0_0_16px_rgba(240,200,152,0.3)]",
     crestClass: "from-[#ffd0e2] via-[#ff5aa6] to-[#e2a183]",
@@ -98,7 +98,7 @@ export const TIER_HERO_VISUALS: Record<MembershipTierKey, TierHeroVisual> = {
   prive: {
     artwork: priveHeroArt,
     artworkImgClass:
-      "h-[98%] sm:h-[112%] w-auto max-w-none right-[-2%] bottom-[-3%] opacity-[0.88] sm:opacity-[0.96] [mask-image:linear-gradient(to_right,transparent_0%,transparent_52%,rgba(0,0,0,0.52)_62%,#000_76%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0%,transparent_52%,rgba(0,0,0,0.52)_62%,#000_76%)]",
+      "h-[60%] sm:h-[64%] md:h-[68%] w-auto max-w-none right-[-4%] sm:right-[-2%] bottom-[-3%] opacity-[0.86] sm:opacity-[0.96] [mask-image:linear-gradient(to_right,transparent_0%,transparent_48%,rgba(0,0,0,0.52)_62%,#000_78%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0%,transparent_48%,rgba(0,0,0,0.52)_62%,#000_78%)]",
     cardSurfaceClass:
       "bg-[linear-gradient(135deg,#260717_0%,#440f25_48%,#180511_100%)]",
     borderGlowClass:
@@ -106,7 +106,7 @@ export const TIER_HERO_VISUALS: Record<MembershipTierKey, TierHeroVisual> = {
     topGlowClass: "bg-[#ff3d9a]/18",
     bottomGlowClass: "bg-[#f0dcae]/20",
     scrimClass:
-      "bg-[linear-gradient(95deg,#240716_0%,rgba(36,7,22,0.94)_38%,rgba(36,7,22,0.56)_58%,transparent_78%)]",
+      "bg-[linear-gradient(95deg,#240716_0%,rgba(36,7,22,0.94)_40%,rgba(36,7,22,0.58)_62%,transparent_80%)]",
     avatarRingClass:
       "ring-2 ring-[#f4db9e]/95 ring-offset-2 ring-offset-[#210614] shadow-[0_0_28px_rgba(240,220,174,0.56),0_0_16px_rgba(255,61,154,0.28)]",
     crestClass: "from-[#fff0c4] via-[#f0dcae] to-[#c98b5a]",
@@ -204,6 +204,7 @@ export default function MembershipProfileHeroCard({
             referrerPolicy="no-referrer"
             decoding="async"
             onError={() => setArtFailedTier(myTier.key)}
+            data-hero-art
             className={`absolute select-none ${heroVisual.artworkImgClass}`}
           />
           {/* Soft vertical top/bottom vignette so the card edges stay deeply atmospheric */}
@@ -227,58 +228,61 @@ export default function MembershipProfileHeroCard({
 
       {/* Foreground editorial composition */}
       <div className="relative z-10 flex flex-col gap-5 sm:gap-6">
-        {/* Top row: Avatar (left) — Membership Tier Badge (upper center) — Completion Ring (right) */}
-        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 sm:gap-5">
-          {/* Left: Circular member avatar with tier-colored glowing border */}
-          <div className="relative shrink-0 justify-self-start">
-            <div className="sm:hidden">
-              <Avatar
-                name={resolvedAvatarName}
-                photo={user.photos[0]}
-                size={74}
-                ring
-                ringClassName={heroVisual.avatarRingClass}
-              />
+        {/* Top row: Avatar + Tier Identity (left) — dedicated non-overlapping Completion Ring (right) */}
+        <div data-hero-header-strip className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 sm:gap-5">
+          {/* Left: Avatar with tier ring + Tier Badge & Subtitle */}
+          <div className="min-w-0 flex items-center gap-3 sm:gap-5">
+            <div className="relative shrink-0">
+              <div className="sm:hidden">
+                <Avatar
+                  name={resolvedAvatarName}
+                  photo={user.photos[0]}
+                  size={68}
+                  ring
+                  ringClassName={heroVisual.avatarRingClass}
+                />
+              </div>
+              <div className="hidden sm:block">
+                <Avatar
+                  name={resolvedAvatarName}
+                  photo={user.photos[0]}
+                  size={96}
+                  ring
+                  ringClassName={heroVisual.avatarRingClass}
+                />
+              </div>
+              <span
+                aria-hidden="true"
+                className={`absolute -bottom-1 -right-1 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-gradient-to-br ${heroVisual.crestClass} flex items-center justify-center text-midnight text-xs sm:text-sm shadow-[0_4px_14px_rgba(0,0,0,0.55)] ring-2 ring-[#220a24]`}
+              >
+                ✦
+              </span>
             </div>
-            <div className="hidden sm:block">
-              <Avatar
-                name={resolvedAvatarName}
-                photo={user.photos[0]}
-                size={96}
-                ring
-                ringClassName={heroVisual.avatarRingClass}
-              />
+
+            <div className="min-w-0 flex flex-col items-start gap-1">
+              <div data-hero-tier-badge className="max-w-full shrink-0">
+                {badge ?? (
+                  <PlanBadge
+                    plan={user.plan}
+                    planExpiresAt={user.planExpiresAt}
+                    subscription={subscription ?? undefined}
+                    size="md"
+                  />
+                )}
+              </div>
+              {heroVisual.subtitleText && (
+                <p className="text-[0.62rem] sm:text-[0.68rem] uppercase tracking-[0.16em] sm:tracking-[0.22em] text-ivory-dim/80 leading-snug max-w-full break-words">
+                  {heroVisual.subtitleText}
+                </p>
+              )}
             </div>
-            <span
-              aria-hidden="true"
-              className={`absolute -bottom-1 -right-1 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-gradient-to-br ${heroVisual.crestClass} flex items-center justify-center text-midnight text-xs sm:text-sm shadow-[0_4px_14px_rgba(0,0,0,0.55)] ring-2 ring-[#220a24]`}
-            >
-              ✦
-            </span>
           </div>
 
-          {/* Upper Center: Membership tier badge */}
-          <div className="min-w-0 flex flex-col items-center justify-center text-center px-1">
-            {badge ?? (
-              <PlanBadge
-                plan={user.plan}
-                planExpiresAt={user.planExpiresAt}
-                subscription={subscription ?? undefined}
-                size="md"
-              />
-            )}
-            {heroVisual.subtitleText && (
-              <p className="hidden sm:block mt-1.5 text-[0.66rem] uppercase tracking-[0.22em] text-ivory-dim/75 truncate max-w-full">
-                {heroVisual.subtitleText}
-              </p>
-            )}
-          </div>
-
-          {/* Right: Circular profile-completion indicator */}
-          <div className="flex flex-col items-center gap-1 shrink-0 justify-self-end">
-            <div className="relative rounded-full bg-[#18071c]/55 p-1 backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.38)] ring-1 ring-white/10">
+          {/* Right: Circular profile-completion indicator cleanly anchored above artwork */}
+          <div data-hero-completion-ring className="flex flex-col items-center gap-1 shrink-0 justify-self-end pl-1">
+            <div className="relative rounded-full bg-[#16061b]/75 p-1 backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.42)] ring-1 ring-white/14">
               <svg
-                className="w-[68px] h-[68px] sm:w-[88px] sm:h-[88px] block"
+                className="w-[56px] h-[56px] sm:w-[84px] sm:h-[84px] block"
                 viewBox="0 0 100 100"
                 role="img"
                 aria-label={`${clampedCompleteness}% profile complete`}
@@ -323,7 +327,7 @@ export default function MembershipProfileHeroCard({
                 </text>
               </svg>
             </div>
-            <span className="text-[0.6rem] sm:text-[0.64rem] uppercase tracking-[0.24em] text-ivory-dim/80">
+            <span className="text-[0.58rem] sm:text-[0.64rem] uppercase tracking-[0.22em] text-ivory-dim/85">
               Complete
             </span>
           </div>
@@ -333,7 +337,7 @@ export default function MembershipProfileHeroCard({
         <div
           className={`min-w-0 ${
             showHeroArtwork
-              ? "max-w-[74%] sm:max-w-[60%] md:max-w-[56%]"
+              ? "max-w-[70%] sm:max-w-[58%] md:max-w-[54%]"
               : "max-w-xl"
           }`}
         >

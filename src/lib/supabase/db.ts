@@ -107,7 +107,14 @@ import {
   unmapSettings,
 } from "./mappers";
 import type { Backend, BackendEvent } from "../data";
-import { enrichCafeWithVerifiedResearch, isDemoCafe, isEligibleCafeRow, sanitizeCafeList } from "../cafeFilter";
+import {
+  enrichCafeWithVerifiedResearch,
+  isDemoCafe,
+  isEligibleCafeRow,
+  isEligibleExperienceRow,
+  sanitizeCafeList,
+  sanitizeExperienceList,
+} from "../cafeFilter";
 
 /* =====================================================================
  * SupabaseBackend — the real backend. Async, RLS-enforced, realtime.
@@ -797,12 +804,13 @@ async function sendMessage(conversationId: string, senderId: string, text: strin
 }
 
 async function markConversationRead(conversationId: string, userId: string): Promise<void> {
+  const nowIso = new Date().toISOString();
   const res = await sb()
     .from("messages")
-    .update({ read: true })
+    .update({ read: true, read_at: nowIso })
     .eq("conversation_id", conversationId)
     .neq("sender_id", userId)
-    .eq("read", false);
+    .or("read.eq.false,read_at.is.null");
   if (res.error) throw new Error(`Could not mark read: ${res.error.message}`);
 }
 
@@ -856,7 +864,11 @@ function subscribeTyping(
   };
 }
 
-function subscribeMessages(conversationId: string, cb: (m: Message) => void): () => void {
+function subscribeMessages(
+  conversationId: string,
+  cb: (m: Message) => void,
+  onSync?: () => void,
+): () => void {
   const subKey = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   const ch = sb()
     .channel(`messages:${conversationId}:${subKey}`)
@@ -870,7 +882,11 @@ function subscribeMessages(conversationId: string, cb: (m: Message) => void): ()
       { event: "UPDATE", schema: "public", table: "messages", filter: `conversation_id=eq.${conversationId}` },
       (payload) => cb(mapMessage(payload.new as Record<string, unknown>)),
     )
-    .subscribe();
+    .subscribe((status) => {
+      if (status === "SUBSCRIBED") {
+        onSync?.();
+      }
+    });
   return () => void sb().removeChannel(ch);
 }
 
@@ -959,7 +975,10 @@ async function pushNotification(n: Omit<AppNotification, "id" | "createdAt" | "r
 
 async function listExperiences(): Promise<DateExperience[]> {
   const res = await sb().from("experiences").select("*").order("title");
-  return throwIf(res, "Could not load experiences").map((r) => mapExperience(r as Record<string, unknown>));
+  const eligible = throwIf(res, "Could not load experiences")
+    .filter((r) => isEligibleExperienceRow(r as Record<string, unknown>))
+    .map((r) => mapExperience(r as Record<string, unknown>));
+  return sanitizeExperienceList(eligible);
 }
 
 async function getExperience(id: string): Promise<DateExperience | undefined> {
@@ -1424,6 +1443,33 @@ async function allUsers(): Promise<UserProfile[]> {
   // Admin-only query enforced by profiles_admin_all RLS; preserves internal phone access for authorized admins.
   const res = await sb().from("profiles").select("*").order("created_at", { ascending: false }).limit(500);
   return throwIf(res, "Could not load users").map((r) =>
+    mapProfile(r as Record<string, unknown>, { includePhone: true }),
+  );
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function searchAdminUsers(query: string): Promise<UserProfile[]> {
+  const clean = query.replace(/[,%()'"\\]/g, " ").trim().replace(/\s+/g, " ");
+  if (!clean) return [];
+  const clauses = [
+    `first_name.ilike.%${clean}%`,
+    `last_name.ilike.%${clean}%`,
+    `email.ilike.%${clean}%`,
+    `city.ilike.%${clean}%`,
+    `public_member_code.ilike.%${clean}%`,
+  ];
+  if (UUID_RE.test(clean)) {
+    clauses.push(`id.eq.${clean}`);
+  }
+  const res = await sb()
+    .from("profiles")
+    .select("*")
+    .eq("is_admin", false)
+    .or(clauses.join(","))
+    .order("created_at", { ascending: false })
+    .limit(50);
+  return throwIf(res, "Could not search members").map((r) =>
     mapProfile(r as Record<string, unknown>, { includePhone: true }),
   );
 }
@@ -1935,6 +1981,21 @@ async function myAutomaticDateOffers(userId: string): Promise<AutomaticDateOffer
   return (res.data as Row[]).map(mapAutomaticDateOffer);
 }
 
+async function invokeDateConfirmationEmail(bookingId: string | null | undefined): Promise<void> {
+  const cleanId = typeof bookingId === "string" ? bookingId.trim() : "";
+  if (!cleanId) return;
+  try {
+    const res = await sb().functions.invoke("send-date-confirmation-email", {
+      body: { bookingId: cleanId },
+    });
+    if (res.error) {
+      console.warn("[date-confirmation-email] Edge function reported an error:", res.error.message);
+    }
+  } catch (err) {
+    console.warn("[date-confirmation-email] Dispatch failed cleanly (booking stays confirmed):", err);
+  }
+}
+
 async function respondToAutomaticDateOffer(
   offerId: string,
   _userId: string,
@@ -1945,7 +2006,11 @@ async function respondToAutomaticDateOffer(
     p_accept: accept,
   });
   if (res.error) throw new Error(res.error.message);
-  return mapAutomaticDateOffer(res.data as Row);
+  const mapped = mapAutomaticDateOffer(res.data as Row);
+  if (accept && mapped.status === "accepted" && mapped.bookingId) {
+    void invokeDateConfirmationEmail(mapped.bookingId);
+  }
+  return mapped;
 }
 
 /* ---------------- manual date offers (Req 4) ---------------- */
@@ -2019,7 +2084,11 @@ async function respondToManualDateOffer(
     p_accept: accept,
   });
   if (res.error) throw new Error(res.error.message);
-  return mapManualDateOffer(res.data as Row);
+  const mapped = mapManualDateOffer(res.data as Row);
+  if (accept && mapped.status === "accepted" && mapped.bookingId) {
+    void invokeDateConfirmationEmail(mapped.bookingId);
+  }
+  return mapped;
 }
 
 async function listDateOfferEvents(offerId?: string): Promise<DateOfferEvent[]> {
@@ -2127,7 +2196,11 @@ async function respondToDateInvitation(
     p_accept: accept,
   });
   if (res.error) throw new Error(res.error.message);
-  return mapDateInvitationRecipient(res.data as Row);
+  const mapped = mapDateInvitationRecipient(res.data as Row);
+  if (accept && mapped.response === "accepted" && mapped.bookingId) {
+    void invokeDateConfirmationEmail(mapped.bookingId);
+  }
+  return mapped;
 }
 
 /* ---------------- verified membership celebration (Req 7) ---------------- */
@@ -2719,6 +2792,7 @@ export const supabaseBackend = {
   getSettings,
   saveSettings,
   allUsers,
+  searchAdminUsers,
   setUserVerified,
   revenueSummary,
   listComplimentaryPasses,

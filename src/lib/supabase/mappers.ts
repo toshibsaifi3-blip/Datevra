@@ -240,6 +240,10 @@ export function mapConversation(r: Row, unread: Record<string, number>): Convers
 }
 
 export function mapMessage(r: Row): Message {
+  const rawReadAt =
+    typeof r.read_at === "string" && r.read_at.trim().length > 0
+      ? r.read_at.trim()
+      : null;
   return {
     id: str(r.id),
     conversationId: str(r.conversation_id),
@@ -247,7 +251,8 @@ export function mapMessage(r: Row): Message {
     text: str(r.text),
     createdAt: iso(r.created_at),
     delivered: bool(r.delivered, true),
-    read: bool(r.read),
+    read: bool(r.read) || Boolean(rawReadAt),
+    readAt: rawReadAt,
   };
 }
 

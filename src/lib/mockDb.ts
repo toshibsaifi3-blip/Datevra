@@ -57,7 +57,7 @@ import {
   evaluateMatchEligibility,
   MIN_COMPATIBILITY_SCORE,
 } from "./compat";
-import { enrichCafeWithVerifiedResearch, isDemoCafe, DEMO_CAFE_IDS, sanitizeCafeList } from "./cafeFilter";
+import { enrichCafeWithVerifiedResearch, isDemoCafe, DEMO_CAFE_IDS, sanitizeCafeList, sanitizeExperienceList } from "./cafeFilter";
 import { resolveCafeReservationFee } from "./reservationCheckout";
 import { PRESENCE_OFFLINE_BACKDATE_MS } from "./presence";
 import { registerActiveTab, unregisterActiveTab } from "./presenceSession";
@@ -364,6 +364,7 @@ function seed(): DbShape {
       createdAt: iso(now - 86400000 * 2 + 3600000),
       delivered: true,
       read: true,
+      readAt: iso(now - 86400000 * 2 + 3900000),
     },
     {
       id: "msg-2",
@@ -373,6 +374,7 @@ function seed(): DbShape {
       createdAt: iso(now - 86400000 * 2 + 7200000),
       delivered: true,
       read: true,
+      readAt: iso(now - 86400000 * 2 + 7500000),
     },
     {
       id: "msg-3",
@@ -382,6 +384,7 @@ function seed(): DbShape {
       createdAt: iso(now - 3600000 * 5),
       delivered: true,
       read: false,
+      readAt: null,
     },
   ];
 
@@ -1414,6 +1417,7 @@ export function sendMessage(conversationId: string, senderId: string, text: stri
     createdAt: new Date().toISOString(),
     delivered: true,
     read: false,
+    readAt: null,
   };
   db.messages.push(msg);
   convo.lastMessageAt = msg.createdAt;
@@ -1439,12 +1443,24 @@ export function markConversationRead(conversationId: string, userId: string) {
   const db = load();
   const convo = db.conversations.find((c) => c.id === conversationId);
   if (!convo) return;
+  const hadUnreadBadge = (convo.unread[userId] ?? 0) > 0;
   convo.unread[userId] = 0;
+  const nowIso = new Date().toISOString();
+  const updatedMessages: Message[] = [];
   db.messages.forEach((m) => {
-    if (m.conversationId === conversationId && m.senderId !== userId) m.read = true;
+    if (m.conversationId === conversationId && m.senderId !== userId && (!m.read || !m.readAt)) {
+      m.delivered = true;
+      m.read = true;
+      m.readAt = m.readAt ?? nowIso;
+      updatedMessages.push({ ...m });
+    }
   });
+  if (!hadUnreadBadge && updatedMessages.length === 0) return;
   save(db);
-  emit(`msg:${conversationId}`, { __read: true, userId });
+  for (const m of updatedMessages) {
+    emit(`msg:${conversationId}`, m);
+  }
+  emit("conversations", { conversationId });
 }
 
 /* typing indicators (demo realtime) */
@@ -1462,11 +1478,28 @@ export function onTyping(conversationId: string, fn: (userId: string, isTyping: 
     fn(x.userId, x.isTyping);
   });
 }
-export function onMessage(conversationId: string, fn: (m: Message) => void) {
-  return onEvent(`msg:${conversationId}`, (p) => {
+export function onMessage(
+  conversationId: string,
+  fn: (m: Message) => void,
+  onSync?: () => void,
+) {
+  const offBus = onEvent(`msg:${conversationId}`, (p) => {
     const m = p as Message;
     if (m && m.id && !("__read" in (p as object))) fn(m);
   });
+  if (typeof window === "undefined" || typeof window.addEventListener !== "function" || !onSync) {
+    return offBus;
+  }
+  const onStorage = (e: StorageEvent) => {
+    if (!e.key || e.key.includes("datevra")) {
+      onSync();
+    }
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    offBus();
+    window.removeEventListener("storage", onStorage);
+  };
 }
 
 /* ---------------- notifications ---------------- */
@@ -1506,7 +1539,7 @@ export function pushNotification(n: Omit<AppNotification, "id" | "createdAt" | "
 /* ---------------- experiences & applications ---------------- */
 
 export function listExperiences() {
-  return SEED_EXPERIENCES;
+  return sanitizeExperienceList(SEED_EXPERIENCES);
 }
 export function getExperience(id: string) {
   return SEED_EXPERIENCES.find((e) => e.id === id);
@@ -3981,8 +4014,15 @@ export function createManualDateOffer(
     throw new Error("INVALID_EXPIRY: Offer expiry must be in the future.");
   }
 
-  const userA = db.users.find((u) => u.id === ua);
-  const userB = db.users.find((u) => u.id === ub);
+  const userA = db.users.find((u) => u.id === ua && !u.isAdmin);
+  const userB = db.users.find((u) => u.id === ub && !u.isAdmin);
+  if (!userA || !userB) {
+    throw new Error("PROFILE_NOT_FOUND: Both selected members must be valid non-admin member profiles.");
+  }
+  const cleanCafeId = input.cafeId?.trim() || null;
+  if (cleanCafeId && (isDemoCafe({ id: cleanCafeId }) || !db.cafes.some((c) => c.id === cleanCafeId && !isDemoCafe(c)))) {
+    throw new Error("CAFE_NOT_FOUND: Selected café is unavailable or retired.");
+  }
   const match = db.matches.find(
     (m) => (m.userA === ua && m.userB === ub) || (m.userA === ub && m.userB === ua),
   );

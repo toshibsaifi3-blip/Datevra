@@ -215,9 +215,59 @@ export async function markInvitationReservationEmailSent(
   }
 }
 
+export interface ClaimedDateConfirmationEmailResult {
+  eligible: boolean;
+  already_sent?: boolean;
+  in_progress?: boolean;
+  reason?: string;
+  booking_id?: string;
+  user_id?: string;
+  partner_id?: string;
+  user_name?: string;
+  partner_name?: string;
+  user_email?: string | null;
+  partner_email?: string | null;
+  user_sent?: boolean;
+  partner_sent?: boolean;
+  date?: string;
+  time?: string;
+  venue?: string;
+  experience_title?: string | null;
+  confirmation_email_sent_at?: string | null;
+}
+
+export async function claimDateConfirmationEmail(
+  db: SupabaseClient,
+  bookingId: string,
+): Promise<ClaimedDateConfirmationEmailResult> {
+  const { data, error } = await db.rpc("service_claim_date_confirmation_email", {
+    p_booking_id: bookingId,
+  });
+  if (error) {
+    throw new Error(`Could not claim date confirmation email: ${error.message}`);
+  }
+  return (data ?? { eligible: false, reason: "EMPTY_RPC_RESPONSE" }) as ClaimedDateConfirmationEmailResult;
+}
+
+export async function markDateConfirmationRecipientSent(
+  db: SupabaseClient,
+  bookingId: string,
+  role: "user" | "partner",
+): Promise<{ updated?: boolean; all_sent?: boolean; confirmation_email_sent_at?: string | null }> {
+  const { data, error } = await db.rpc("service_mark_date_confirmation_recipient_sent", {
+    p_booking_id: bookingId,
+    p_role: role,
+  });
+  if (error) {
+    console.warn(`[email] Could not mark ${role} confirmation sent:`, error.message);
+    return {};
+  }
+  return (data ?? {}) as { updated?: boolean; all_sent?: boolean; confirmation_email_sent_at?: string | null };
+}
+
 export async function recordReservationEmailError(
   db: SupabaseClient,
-  kind: "experience" | "table_reservation" | "date_invitation_reservation",
+  kind: "experience" | "table_reservation" | "date_invitation_reservation" | "date_booking",
   recordId: string,
   reason: string,
 ): Promise<void> {

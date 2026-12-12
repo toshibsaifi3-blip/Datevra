@@ -138,7 +138,7 @@ export interface Backend {
   sendMessage(conversationId: string, senderId: string, text: string): Promise<Message | null>;
   markConversationRead(conversationId: string, userId: string): Promise<void>;
   setTyping(conversationId: string, userId: string, isTyping: boolean): void;
-  subscribeMessages(conversationId: string, cb: (m: Message) => void): () => void;
+  subscribeMessages(conversationId: string, cb: (m: Message) => void, onSync?: () => void): () => void;
   subscribeTyping(conversationId: string, cb: (userId: string, isTyping: boolean) => void): () => void;
   notificationsFor(userId: string): Promise<AppNotification[]>;
   unreadCount(userId: string): Promise<number>;
@@ -210,6 +210,7 @@ export interface Backend {
   getSettings(): Promise<PlatformSettings>;
   saveSettings(s: PlatformSettings, actorId: string): Promise<void>;
   allUsers(): Promise<UserProfile[]>;
+  searchAdminUsers?(query: string): Promise<UserProfile[]>;
   setUserVerified(id: string, verified: boolean, actorId: string, note?: string): Promise<void>;
   revenueSummary(): Promise<{
     membership: number; experience: number; cash: number; refunded: number;
@@ -361,7 +362,7 @@ export const demoBackend: Backend = {
   sendMessage: (c, s, t) => Promise.resolve(mock.sendMessage(c, s, t)),
   markConversationRead: (c, u) => Promise.resolve(mock.markConversationRead(c, u)),
   setTyping: (c, u, t) => mock.setTyping(c, u, t),
-  subscribeMessages: (c, cb) => mock.onMessage(c, cb),
+  subscribeMessages: (c, cb, onSync) => mock.onMessage(c, cb, onSync),
   subscribeTyping: (c, cb) => mock.onTyping(c, cb),
   notificationsFor: (u) => Promise.resolve(mock.notificationsFor(u)),
   unreadCount: (u) => Promise.resolve(mock.unreadCount(u)),
@@ -419,6 +420,25 @@ export const demoBackend: Backend = {
   getSettings: () => Promise.resolve(mock.getSettings()),
   saveSettings: (s, a) => Promise.resolve(mock.saveSettings(s, a)),
   allUsers: () => Promise.resolve(mock.allUsers()),
+  searchAdminUsers: (query) => {
+    const q = query.trim().toLowerCase();
+    const list = mock.allUsers().filter((u) => !u.isAdmin && u.id !== "admin-1");
+    if (!q) return Promise.resolve(list.slice(0, 50));
+    return Promise.resolve(
+      list
+        .filter((u) => {
+          const full = `${u.firstName} ${u.lastName ?? ""}`.toLowerCase();
+          return (
+            full.includes(q) ||
+            (u.email ?? "").toLowerCase().includes(q) ||
+            (u.publicMemberCode ?? "").toLowerCase().includes(q) ||
+            u.id.toLowerCase().includes(q) ||
+            (u.city ?? "").toLowerCase().includes(q)
+          );
+        })
+        .slice(0, 50),
+    );
+  },
   setUserVerified: (id, v, a, n) => Promise.resolve(mock.setUserVerified(id, v, a, n)),
   revenueSummary: () => Promise.resolve(mock.revenueSummary()),
   listComplimentaryPasses: () => Promise.resolve(mock.listComplimentaryPasses()),
