@@ -130,6 +130,9 @@ CREATE TRIGGER trg_protect_youpi_payment_writes
   FOR EACH ROW
   EXECUTE FUNCTION public.protect_youpi_payment_writes();
 
+-- Trigger-only SECURITY DEFINER helper must never be callable as a public RPC.
+REVOKE ALL ON FUNCTION public.protect_youpi_payment_writes() FROM PUBLIC, anon, authenticated;
+
 -- 2. Isolated YOUPI Webhook Delivery Ledger (deduplication + signature audit)
 CREATE TABLE IF NOT EXISTS public.youpi_webhook_deliveries (
   delivery_id        text PRIMARY KEY,
