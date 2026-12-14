@@ -51,7 +51,7 @@ FROM (
     ('public.admin_verify_payment(uuid)'),
     ('public.admin_refund_payment(uuid,text)'),
     ('public.service_create_youpi_payment_order(uuid,text,text,integer)'),
-    ('public.service_process_youpi_webhook(text,text,text,text,text,text,text,bigint,text,text,boolean,text,jsonb)'),
+    ('public.service_process_youpi_webhook(text,text,text,text,text,text,text,bigint,text,text,boolean,jsonb)'),
     ('public.admin_review_youpi_payment(uuid,text,text,text)')
   ) AS f(sig)
 ) audit
