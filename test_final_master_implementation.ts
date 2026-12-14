@@ -348,7 +348,7 @@ test("Category 3.1: Admin manual date offers, admin invitations, and Migration 0
 // CATEGORY 4 — PAYMENT REMOVAL, VIDEO CELEBRATION, AUTO-ZOOM & DOMAIN
 // ============================================================================
 
-test("Category 4.1: Razorpay integration is removed, Edge Functions fail closed 503 with CORS preflight, and client checkout is unavailable", () => {
+test("Category 4.1: Razorpay integration is removed, Edge Functions fail closed 503 with CORS preflight, and membership uses YOUPI UPI", () => {
   const sharedSrc = readRepoFile("supabase/functions/_shared/supabase.ts");
   const createOrderSrc = readRepoFile("supabase/functions/create-order/index.ts");
   const verifyPaymentSrc = readRepoFile("supabase/functions/verify-payment/index.ts");
@@ -366,7 +366,8 @@ test("Category 4.1: Razorpay integration is removed, Edge Functions fail closed 
     assert.ok(fnSrc.includes("503"));
     assert.equal(/RAZORPAY_|api\.razorpay\.com/.test(fnSrc), false);
   }
-  assert.ok(membershipSrc.includes("Membership payments are temporarily unavailable. Please check back soon."));
+  assert.ok(membershipSrc.includes("createYoupiMembershipOrder"));
+  assert.ok(membershipSrc.includes("Pay using UPI"));
   assert.equal(/loadRazorpayCheckout|openRazorpayCheckout|checkout\.razorpay\.com/.test(membershipSrc), false);
   assert.equal(appSrc.includes('path="reservation-payment"'), false);
 });

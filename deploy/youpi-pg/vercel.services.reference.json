@@ -1,0 +1,51 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "experimentalServices": {
+    "checkout-portal": {
+      "framework": "node",
+      "entrypoint": "apps/checkout-portal/vercel-entrypoint.js",
+      "routePrefix": "/"
+    },
+    "payment-api": {
+      "framework": "node",
+      "entrypoint": "apps/payment-api/src/index.js",
+      "routePrefix": "/api"
+    },
+    "merchant-admin": {
+      "framework": "node",
+      "entrypoint": "apps/merchant-admin/vercel-entrypoint.js",
+      "routePrefix": "/admin"
+    },
+    "payment-help": {
+      "framework": "node",
+      "entrypoint": "apps/payment-help/vercel-entrypoint.js",
+      "routePrefix": "/help"
+    },
+    "control-center": {
+      "framework": "node",
+      "entrypoint": "apps/control-center/vercel-entrypoint.js",
+      "type": "private"
+    },
+    "gmail-observer": {
+      "framework": "node",
+      "entrypoint": "apps/gmail-observer/vercel-entrypoint.js",
+      "type": "private"
+    },
+    "sms-observer": {
+      "framework": "node",
+      "entrypoint": "apps/sms-observer/vercel-entrypoint.js",
+      "type": "private"
+    }
+  },
+  "routes": [
+    { "source": "/api/(.*)", "destination": { "service": "payment-api" } },
+    { "source": "/api", "destination": { "service": "payment-api" } },
+    { "source": "/admin/(.*)", "destination": { "service": "merchant-admin" } },
+    { "source": "/admin", "destination": { "service": "merchant-admin" } },
+    { "source": "/help/(.*)", "destination": { "service": "payment-help" } },
+    { "source": "/help", "destination": { "service": "payment-help" } },
+    { "source": "/internal/gmail/(.*)", "destination": { "service": "gmail-observer" } },
+    { "source": "/internal/sms/(.*)", "destination": { "service": "sms-observer" } },
+    { "source": "/(.*)", "destination": { "service": "checkout-portal" } }
+  ]
+}

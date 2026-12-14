@@ -359,6 +359,83 @@ export type PaymentKind =
   | "table_reservation"
   | "cash";
 
+export type GatewayKind = "legacy" | "youpi_pg" | "pass";
+
+export type ReconciliationStatus =
+  | "unreconciled"
+  | "observed_not_reconciled"
+  | "reconciled"
+  | "manual_review_required"
+  | "rejected"
+  | "failed"
+  | "expired"
+  | "cancelled";
+
+export type YoupiGatewayStatus =
+  | "INITIATED"
+  | "QUEUED"
+  | "ACTIVE"
+  | "PROCESSING"
+  | "OBSERVED_SUCCESS"
+  | "RECONCILED"
+  | "MANUAL_REVIEW"
+  | "SUCCESS"
+  | "FAILED"
+  | "EXPIRED"
+  | "CANCELLED";
+
+export type AdminReviewYoupiDecision = "approve" | "hold" | "reject";
+
+export interface YoupiPaymentEvent {
+  id: string;
+  paymentId: string;
+  datevraOrderId: string | null;
+  gatewayPaymentId: string | null;
+  eventType: string;
+  gatewayStatus: string | null;
+  reconciliationStatus: string | null;
+  settlementState: string | null;
+  utr: string | null;
+  deliveryId: string | null;
+  actorType: string;
+  actorId: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface CreateYoupiOrderResult {
+  paymentId: string;
+  datevraOrderId: string;
+  gatewayPaymentId: string;
+  checkoutUrl: string;
+  gatewayStatus: string;
+  reconciliationStatus: ReconciliationStatus;
+  amount: number;
+  amountPaise: number;
+  currency: string;
+  planId: PlanId;
+  planName: string;
+}
+
+export interface YoupiPaymentStatusResult {
+  paymentId: string;
+  datevraOrderId: string | null;
+  gatewayPaymentId: string | null;
+  planId: PlanId | null;
+  amount: number;
+  amountPaise: number | null;
+  currency: string;
+  status: PaymentStatus;
+  gatewayStatus: string | null;
+  reconciliationStatus: ReconciliationStatus;
+  utr: string | null;
+  checkoutUrl: string | null;
+  observedAt: string | null;
+  reconciledAt: string | null;
+  verifiedAt: string | null;
+  manualReviewReason: string | null;
+}
+
 export interface Payment {
   id: string;
   userId: string;
@@ -378,6 +455,22 @@ export interface Payment {
   verifiedAt?: string | null;
   celebrationShownAt?: string | null;
   createdAt: string;
+  /** Self-hosted YOUPI-PG / isolated provider fields (additive; null/legacy on older rows). */
+  gateway?: GatewayKind | string;
+  datevraOrderId?: string | null;
+  gatewayPaymentId?: string | null;
+  amountPaise?: number | null;
+  currency?: string;
+  gatewayStatus?: string | null;
+  reconciliationStatus?: ReconciliationStatus;
+  utr?: string | null;
+  checkoutUrl?: string | null;
+  lastDeliveryId?: string | null;
+  observedAt?: string | null;
+  reconciledAt?: string | null;
+  manualReviewReason?: string | null;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
 }
 
 export type SubscriptionStatus = "pending" | "active" | "scheduled" | "expired" | "cancelled";

@@ -1,11 +1,13 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
+import { RefreshCw, ExternalLink, ShieldCheck, AlertCircle, Clock } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useAsync, useBackend } from "../../lib/data";
 import { MEMBERSHIP_DISCLAIMER, PLANS } from "../../data/seed";
 import {
   Badge,
+  Modal,
   PlanBadge,
   Reveal,
   Skeleton,
@@ -27,8 +29,20 @@ import {
   sanitizeMembershipPassInput,
   validateMembershipPassCode,
 } from "../../lib/membershipPassCode";
+import {
+  describeYoupiPaymentStatus,
+  extractYoupiReturnOrderId,
+  sanitizeLaunchUrl,
+} from "../../lib/youpiCheckout";
 import { fmtDate, fmtExpiry, inr, timeAgo, useDbRefresh } from "./shared";
-import type { Payment, PlanId, Subscription } from "../../lib/types";
+import type {
+  CreateYoupiOrderResult,
+  MembershipPlan,
+  Payment,
+  PlanId,
+  Subscription,
+  YoupiPaymentStatusResult,
+} from "../../lib/types";
 
 const PAY_TONE: Record<Payment["status"], "gold" | "rose" | "muted" | "green"> = {
   pending: "gold",
@@ -54,12 +68,22 @@ export default function Membership() {
   const { toast } = useToast();
   const db = useBackend();
   const navigate = useNavigate();
+  const location = useLocation();
   const tick = useDbRefresh("payments", "subscriptions", "profiles");
 
   const [passCode, setPassCode] = useState("");
   const [redeeming, setRedeeming] = useState(false);
   const passInputRef = useRef<HTMLInputElement | null>(null);
   const pendingPassCursorRef = useRef<number | null>(null);
+
+  // YOUPI-PG UPI Checkout Modal & Return Tracking State
+  const [checkoutPlan, setCheckoutPlan] = useState<MembershipPlan | null>(null);
+  const [creatingOrder, setCreatingOrder] = useState(false);
+  const [activeOrder, setActiveOrder] = useState<CreateYoupiOrderResult | null>(null);
+  const [trackedStatus, setTrackedStatus] = useState<YoupiPaymentStatusResult | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [pollingStatus, setPollingStatus] = useState(false);
+
   const [celebrationState, setCelebrationState] = useState<{
     ownerUserId: string;
     payload: PassCelebrationPayload;
@@ -114,9 +138,49 @@ export default function Membership() {
     null as MembershipData | null,
   );
 
-  // Event 1 — Pass Purchase Celebration (server-synced verification / admin verify):
-  // Triggers ONLY for genuinely verified paid purchase payments owned by the signed-in member
-  // with an active subscription, using server-side `payments.celebration_shown_at` as durable idempotency.
+  // Return-URL tracking: reads `?youpi_order=` purely to query backend status — NEVER activates client-side!
+  const fetchYoupiStatus = useCallback(
+    async (lookup: { paymentId?: string; datevraOrderId?: string }, silent = false) => {
+      if (!user) return;
+      if (!silent) setPollingStatus(true);
+      setStatusError(null);
+      try {
+        const res = await db.getYoupiPaymentStatus(lookup, user.id);
+        if (!mountedRef.current) return;
+        setTrackedStatus(res);
+        if (res.status === "verified") {
+          refreshData();
+          await refresh().catch(() => undefined);
+        }
+      } catch (err) {
+        if (!mountedRef.current) return;
+        setStatusError(err instanceof Error ? err.message : "Could not check UPI payment status.");
+      } finally {
+        if (mountedRef.current && !silent) setPollingStatus(false);
+      }
+    },
+    [user, db, refreshData, refresh],
+  );
+
+  useEffect(() => {
+    if (!user) return;
+    const returnOrderId = extractYoupiReturnOrderId(location.search);
+    if (!returnOrderId) return;
+    void fetchYoupiStatus({ datevraOrderId: returnOrderId });
+  }, [user, location.search, fetchYoupiStatus]);
+
+  // Auto-poll pending UPI payment every 5s while user is inspecting a live order
+  useEffect(() => {
+    if (!user || !trackedStatus) return;
+    const presentation = describeYoupiPaymentStatus(trackedStatus);
+    if (presentation.isFinal) return;
+    const timer = window.setInterval(() => {
+      void fetchYoupiStatus({ paymentId: trackedStatus.paymentId }, true);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [user, trackedStatus, fetchYoupiStatus]);
+
+  // Event 1 — Pass Purchase Celebration (server-synced verification / reconciled UPI / admin verify):
   useEffect(() => {
     if (!user || !data?.sub || data.sub.status !== "active") return;
     const verifiedPurchasePayments = data.payments.filter(
@@ -136,8 +200,6 @@ export default function Membership() {
       acknowledge: (paymentId, uid) => db.acknowledgeMembershipCelebration(paymentId, uid),
       onShow: (unshownVerified) => {
         if (!mountedRef.current) return;
-        // Queue the Select mug animation for webhook/reload verification paths too.
-        // The direct checkout callback also queues it; this helper is idempotent.
         if (unshownVerified.planId === "connect") {
           markSelectKeychainPending(user.id, unshownVerified.id);
         }
@@ -169,9 +231,7 @@ export default function Membership() {
     });
   }, [user, data, db, refreshData]);
 
-  // Event 2 — Pass Redemption Celebration (server-synced safety net for MEM-XXXX-XXXX-XXXX redemptions):
-  // Strictly independent of Pass Purchase; handles confirmed membership_pass ledger records if
-  // acknowledged after reload/re-sync, while deduplicating against direct redemption triggers.
+  // Event 2 — Pass Redemption Celebration (MEM-XXXX-XXXX-XXXX redemptions):
   useEffect(() => {
     if (!user || !data?.sub || data.sub.status !== "active") return;
     const verifiedRedemptionPayments = data.payments.filter(
@@ -187,8 +247,6 @@ export default function Membership() {
       acknowledge: (paymentId, uid) => db.acknowledgeMembershipCelebration(paymentId, uid),
       onShow: (unshownRedemption) => {
         if (!mountedRef.current) return;
-        // Restore the Select mug animation if a verified redemption is first
-        // observed after a refresh or delayed backend synchronization.
         if (unshownRedemption.planId === "connect") {
           markSelectKeychainPending(user.id, unshownRedemption.id);
         }
@@ -256,6 +314,7 @@ export default function Membership() {
   const me = user;
 
   const plan = data?.sub ? PLANS.find((p) => p.id === data.sub?.planId) : undefined;
+  const activeRank = plan?.priority ?? 0;
 
   const restorePassCursor = (cursor: number) => {
     requestAnimationFrame(() => {
@@ -325,7 +384,6 @@ export default function Membership() {
         );
         setPassCode("");
 
-        // Trigger Pass Redemption celebration immediately upon confirmed backend redemption
         if (isConfirmedMembershipPassRedemption(res)) {
           void redemptionCelebrationControllerRef.current.triggerDirectAndAcknowledge({
             paymentId: res.paymentId,
@@ -356,22 +414,18 @@ export default function Membership() {
           });
         }
 
-        // 1. Refresh local subscription/payment queries (synchronous state update)
         try {
           refreshData();
         } catch (refreshDataErr) {
           console.warn("Local membership refresh warning after activation:", refreshDataErr);
         }
 
-        // 2. Refresh auth profile state (asynchronous promise)
         try {
           await refresh();
         } catch (authRefreshErr) {
-          // Never misreport an already-confirmed database redemption as failed
           console.warn("Auth profile refresh warning after activation:", authRefreshErr);
         }
       } else {
-        // Structured failure from Migration 011 RPC or invalid RPC response
         toast(res.message || "Membership pass could not be redeemed.", "rose");
       }
     } catch (err) {
@@ -383,6 +437,74 @@ export default function Membership() {
       setRedeeming(false);
     }
   };
+
+  const openUpiCheckoutModal = (targetPlan: MembershipPlan) => {
+    setCheckoutPlan(targetPlan);
+    setActiveOrder(null);
+    setStatusError(null);
+  };
+
+  const handleCreateYoupiOrder = async () => {
+    if (!checkoutPlan || creatingOrder) return;
+    setCreatingOrder(true);
+    setStatusError(null);
+    try {
+      const order = await db.createYoupiMembershipOrder(me.id, checkoutPlan.id);
+      if (!mountedRef.current) return;
+      setActiveOrder(order);
+      setTrackedStatus({
+        paymentId: order.paymentId,
+        datevraOrderId: order.datevraOrderId,
+        gatewayPaymentId: order.gatewayPaymentId,
+        planId: order.planId,
+        amount: order.amount,
+        amountPaise: order.amountPaise,
+        currency: order.currency,
+        status: "pending",
+        gatewayStatus: order.gatewayStatus,
+        reconciliationStatus: order.reconciliationStatus,
+        utr: null,
+        checkoutUrl: order.checkoutUrl,
+        observedAt: null,
+        reconciledAt: null,
+        verifiedAt: null,
+        manualReviewReason: null,
+      });
+      refreshData();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not initialize UPI checkout.";
+      setStatusError(msg);
+      toast(msg, "rose");
+    } finally {
+      if (mountedRef.current) setCreatingOrder(false);
+    }
+  };
+
+  const latestYoupiPayment = data?.payments.find((p) => p.gateway === "youpi_pg");
+  const bannerStatus = trackedStatus
+    ? trackedStatus
+    : latestYoupiPayment && latestYoupiPayment.status === "pending"
+      ? {
+          paymentId: latestYoupiPayment.id,
+          datevraOrderId: latestYoupiPayment.datevraOrderId ?? latestYoupiPayment.razorpayOrderId,
+          gatewayPaymentId: latestYoupiPayment.gatewayPaymentId ?? null,
+          planId: latestYoupiPayment.planId,
+          amount: latestYoupiPayment.amount,
+          amountPaise: latestYoupiPayment.amountPaise ?? null,
+          currency: latestYoupiPayment.currency ?? "INR",
+          status: latestYoupiPayment.status,
+          gatewayStatus: latestYoupiPayment.gatewayStatus ?? null,
+          reconciliationStatus: latestYoupiPayment.reconciliationStatus ?? "unreconciled",
+          utr: latestYoupiPayment.utr ?? null,
+          checkoutUrl: latestYoupiPayment.checkoutUrl ?? null,
+          observedAt: latestYoupiPayment.observedAt ?? null,
+          reconciledAt: latestYoupiPayment.reconciledAt ?? null,
+          verifiedAt: latestYoupiPayment.verifiedAt ?? null,
+          manualReviewReason: latestYoupiPayment.manualReviewReason ?? null,
+        }
+      : null;
+  const bannerPresentation = bannerStatus ? describeYoupiPaymentStatus(bannerStatus) : null;
+  const safeLaunchUrl = sanitizeLaunchUrl(activeOrder?.checkoutUrl ?? trackedStatus?.checkoutUrl);
 
   return (
     <div className="relative max-w-6xl mx-auto px-4 sm:px-5 py-8 sm:py-10 overflow-x-clip">
@@ -435,7 +557,7 @@ export default function Membership() {
                     <p className="text-sm text-mist mt-3">
                       Active {data.sub.expiresAt ? "until" : ""} <span className="text-champagne">{fmtExpiry(data.sub.expiresAt)}</span>
                       {" · "}
-                      {data.sub.autoRenew ? "auto-renews monthly" : "auto-renew off"}
+                      {data.sub.autoRenew ? "auto-renews monthly" : "30-day cycle"}
                     </p>
                   ) : (
                     <p className="text-sm text-mist mt-3">
@@ -452,7 +574,7 @@ export default function Membership() {
 
           {/* Redeem a Membership Pass */}
           <Reveal delay={0.06}>
-            <div className="glass rounded-[2rem] p-5 md:p-6 mb-10 border border-white/10 relative overflow-hidden">
+            <div className="glass rounded-[2rem] p-5 md:p-6 mb-8 border border-white/10 relative overflow-hidden">
               <div className="absolute -top-16 -right-16 h-40 w-40 rounded-full bg-champagne/10 blur-[70px] pointer-events-none" />
               <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-5">
                 <div className="flex-1 min-w-0">
@@ -501,36 +623,88 @@ export default function Membership() {
             </div>
           </Reveal>
 
-          {/* Payment Gateway Transition Notice */}
-          <Reveal delay={0.08}>
-            <div className="glass rounded-[2rem] p-5 sm:p-6 mb-8 border border-champagne/25 relative overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-1 min-w-0 flex-1">
-                  <p className="text-[0.68rem] uppercase tracking-[0.24em] text-champagne font-medium">
-                    Online Checkout Paused
-                  </p>
-                  <p className="text-sm text-ivory font-medium">
-                    Membership payments are temporarily unavailable. Please check back soon.
-                  </p>
-                  <p className="text-xs text-mist leading-relaxed">
-                    Existing active memberships and Privilege Pass (MEM-XXXX-XXXX-XXXX) redemptions continue to work normally.
-                  </p>
+          {/* Active UPI Checkout Status Return Tracker (never auto-activates from query params) */}
+          {bannerStatus && bannerPresentation && (
+            <Reveal delay={0.08}>
+              <div className="glass rounded-[2rem] p-5 sm:p-6 mb-8 border border-champagne/30 relative overflow-hidden">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="space-y-1.5 min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Badge tone={bannerPresentation.tone}>{bannerPresentation.label}</Badge>
+                      {bannerStatus.datevraOrderId && (
+                        <span className="text-xs font-mono text-mist">
+                          Order {bannerStatus.datevraOrderId}
+                        </span>
+                      )}
+                      {bannerStatus.utr && (
+                        <span className="text-xs font-mono text-champagne">
+                          UTR {bannerStatus.utr}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm text-ivory font-medium">{bannerPresentation.headline}</p>
+                    <p className="text-xs text-mist leading-relaxed">{bannerPresentation.detail}</p>
+                    {statusError && (
+                      <p className="text-xs text-rose-300 flex items-center gap-1.5 pt-1">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>{statusError}</span>
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    {!bannerPresentation.isFinal && (
+                      <button
+                        type="button"
+                        disabled={pollingStatus}
+                        onClick={() => void fetchYoupiStatus({ paymentId: bannerStatus.paymentId })}
+                        className="btn-ghost rounded-full px-4 py-2.5 min-h-[44px] text-xs font-medium inline-flex items-center gap-1.5"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${pollingStatus ? "animate-spin" : ""}`} />
+                        <span>{pollingStatus ? "Checking…" : "Refresh Status"}</span>
+                      </button>
+                    )}
+                    {!bannerPresentation.isFinal && sanitizeLaunchUrl(bannerStatus.checkoutUrl) && (
+                      <a
+                        href={sanitizeLaunchUrl(bannerStatus.checkoutUrl)!}
+                        rel="noopener noreferrer"
+                        className="btn-gold rounded-full px-5 py-2.5 min-h-[44px] text-xs font-medium inline-flex items-center gap-1.5"
+                      >
+                        <span>Open UPI Checkout</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                    {bannerPresentation.canRetry && bannerStatus.planId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target = PLANS.find((p) => p.id === bannerStatus.planId);
+                          if (target) openUpiCheckoutModal(target);
+                        }}
+                        className="btn-gold rounded-full px-5 py-2.5 min-h-[44px] text-xs font-medium"
+                      >
+                        Try Again with UPI
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <Badge tone="gold">Checkout Paused</Badge>
               </div>
-            </div>
-          </Reveal>
+            </Reveal>
+          )}
 
           {/* Plans */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-y-7 md:gap-5 mb-12 items-stretch">
             {PLANS.map((p, i) => {
               const isCurrent = data?.sub?.planId === p.id;
+              const isDowngrade = Boolean(data?.sub && p.priority < activeRank);
               const featured = p.id === "elite";
-              const action = isCurrent
+              const actionLabel = isCurrent
                 ? "Current plan"
-                : data?.sub
-                  ? p.price > (plan?.price ?? 0) ? `Upgrade to ${p.name}` : `Switch to ${p.name}`
-                  : `Choose ${p.name}`;
+                : isDowngrade
+                  ? `Active on ${plan?.name ?? "higher tier"}`
+                  : data?.sub
+                    ? `Upgrade to ${p.name} · Pay using UPI`
+                    : `Pay using UPI · ${inr(p.price)}`;
+
               return (
                 <Reveal key={p.id} delay={i * 0.08} className="h-full">
                   <motion.div
@@ -580,15 +754,17 @@ export default function Membership() {
                       </ul>
                       <button
                         type="button"
-                        disabled
-                        title="Membership payments are temporarily unavailable. Please check back soon."
-                        className={`w-full mt-7 rounded-full py-3 min-h-[44px] text-sm font-medium transition-all ${
-                          isCurrent
-                            ? "btn-ghost opacity-60 cursor-default"
-                            : "btn-ghost opacity-55 cursor-not-allowed"
+                        disabled={isCurrent || isDowngrade}
+                        onClick={() => openUpiCheckoutModal(p)}
+                        className={`w-full mt-7 rounded-full py-3 px-4 min-h-[44px] text-sm font-medium transition-all ${
+                          isCurrent || isDowngrade
+                            ? "btn-ghost opacity-55 cursor-not-allowed"
+                            : featured
+                              ? "btn-gold"
+                              : "btn-ghost hover:border-champagne/60 hover:text-champagne"
                         }`}
                       >
-                        {isCurrent ? action : "Payments Unavailable"}
+                        {actionLabel}
                       </button>
                     </div>
                   </motion.div>
@@ -618,19 +794,26 @@ export default function Membership() {
                   <p className="text-sm text-mist relative">No payments yet.</p>
                 ) : (
                   <div className="space-y-3 relative">
-                    {data?.payments.map((p) => (
-                      <div key={p.id} className="flex items-center gap-3 hairline pb-3 last:border-0 last:pb-0 min-w-0">
-                        <div className="flex-1 min-w-0">
-                          <p className="text-ivory text-sm font-medium break-words [overflow-wrap:anywhere]">
-                            {p.planId ? PLANS.find((x) => x.id === p.planId)?.name : "Payment"} · {inr(p.amount)}
-                          </p>
-                          <p className="text-xs text-mist break-words [overflow-wrap:anywhere]">
-                            {timeAgo(p.createdAt)} · {p.method}
-                          </p>
+                    {data?.payments.map((p) => {
+                      const statusMeta =
+                        p.gateway === "youpi_pg" ? describeYoupiPaymentStatus(p) : null;
+                      return (
+                        <div key={p.id} className="flex items-center gap-3 hairline pb-3 last:border-0 last:pb-0 min-w-0">
+                          <div className="flex-1 min-w-0">
+                            <p className="text-ivory text-sm font-medium break-words [overflow-wrap:anywhere]">
+                              {p.planId ? PLANS.find((x) => x.id === p.planId)?.name : "Payment"} · {inr(p.amount)}
+                            </p>
+                            <p className="text-xs text-mist break-words [overflow-wrap:anywhere]">
+                              {timeAgo(p.createdAt)} · {p.gateway === "youpi_pg" ? "UPI" : p.method}
+                              {p.utr ? ` · UTR ${p.utr}` : ""}
+                            </p>
+                          </div>
+                          <Badge tone={statusMeta ? statusMeta.tone : PAY_TONE[p.status]}>
+                            {statusMeta ? statusMeta.label : p.status}
+                          </Badge>
                         </div>
-                        <Badge tone={PAY_TONE[p.status]}>{p.status}</Badge>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -664,10 +847,132 @@ export default function Membership() {
           </div>
 
           <p className="text-xs text-mist/80 mt-10 max-w-3xl leading-relaxed">
-            {MEMBERSHIP_DISCLAIMER} Membership payments are temporarily unavailable. Please check back soon.
+            {MEMBERSHIP_DISCLAIMER} Paid memberships activate after verified bank settlement reconciliation.
           </p>
         </>
       )}
+
+      {/* Pay using UPI Checkout Modal */}
+      <Modal
+        open={Boolean(checkoutPlan)}
+        onClose={() => {
+          setCheckoutPlan(null);
+          setStatusError(null);
+        }}
+        title={checkoutPlan ? `Pay using UPI · ${checkoutPlan.name}` : "Pay using UPI"}
+      >
+        {checkoutPlan && (
+          <div className="space-y-5">
+            <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2.5 text-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-mist">Membership Tier</span>
+                <span className="font-display text-lg text-gradient-gold">{checkoutPlan.name}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-mist">Authoritative Amount</span>
+                <span className="text-ivory font-semibold">{inr(checkoutPlan.price)} INR</span>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-mist">Billing Cycle</span>
+                <span className="text-ivory-dim">30 days · no automatic card charge</span>
+              </div>
+              {data?.sub && checkoutPlan.priority > activeRank && (
+                <p className="text-xs text-champagne pt-1 border-t border-white/10">
+                  Since you have an active {plan?.name} membership, {checkoutPlan.name} is scheduled seamlessly after your current cycle completes.
+                </p>
+              )}
+            </div>
+
+            {!activeOrder ? (
+              <>
+                <div className="p-3.5 rounded-xl bg-champagne/5 border border-champagne/20 text-xs text-mist leading-relaxed flex gap-2.5">
+                  <ShieldCheck className="w-4 h-4 text-champagne shrink-0 mt-0.5" />
+                  <span>
+                    You&apos;ll be directed to Datevra&apos;s UPI QR checkout page. Your membership activates automatically once the settled bank transaction is reconciled (`RECONCILED`).
+                  </span>
+                </div>
+
+                {statusError && (
+                  <p className="text-xs text-rose-300 flex items-center gap-1.5">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{statusError}</span>
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setCheckoutPlan(null)}
+                    className="btn-ghost rounded-full px-5 py-2.5 min-h-[44px] text-xs"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={creatingOrder}
+                    onClick={() => void handleCreateYoupiOrder()}
+                    className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm font-medium disabled:opacity-50"
+                  >
+                    {creatingOrder ? "Creating UPI Order…" : `Proceed to Pay ${inr(checkoutPlan.price)} using UPI`}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="space-y-4">
+                <div className="p-4 rounded-2xl bg-black/40 border border-white/10 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-mist">Datevra Order ID</span>
+                    <span className="font-mono text-ivory">{activeOrder.datevraOrderId}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-mist">Gateway Session</span>
+                    <span className="font-mono text-ivory-dim">{activeOrder.gatewayPaymentId}</span>
+                  </div>
+                  {trackedStatus && (
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
+                      <span className="text-mist">Verification Status</span>
+                      <Badge tone={describeYoupiPaymentStatus(trackedStatus).tone}>
+                        {describeYoupiPaymentStatus(trackedStatus).label}
+                      </Badge>
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/10 text-xs text-mist leading-relaxed flex gap-2.5">
+                  <Clock className="w-4 h-4 text-rosegold shrink-0 mt-0.5" />
+                  <span>
+                    {trackedStatus
+                      ? describeYoupiPaymentStatus(trackedStatus).detail
+                      : "Complete your UPI scan or intent on the checkout page, then return here. Verification status updates automatically."}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-3">
+                  <button
+                    type="button"
+                    disabled={pollingStatus}
+                    onClick={() => void fetchYoupiStatus({ paymentId: activeOrder.paymentId })}
+                    className="btn-ghost rounded-full px-4 py-2.5 min-h-[44px] text-xs inline-flex items-center gap-1.5"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${pollingStatus ? "animate-spin" : ""}`} />
+                    <span>{pollingStatus ? "Checking…" : "Check Status"}</span>
+                  </button>
+                  {safeLaunchUrl && (
+                    <a
+                      href={safeLaunchUrl}
+                      rel="noopener noreferrer"
+                      className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm font-medium inline-flex items-center gap-2"
+                    >
+                      <span>Pay using UPI</span>
+                      <ExternalLink className="w-4 h-4" />
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
 
       {celebration && (
         <Suspense fallback={null}>

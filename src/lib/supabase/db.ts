@@ -61,6 +61,10 @@ import type {
   VerifyDateInvitationReservationPaymentResult,
   VerifyExperiencePaymentResult,
   VerifyTableReservationPaymentResult,
+  AdminReviewYoupiDecision,
+  CreateYoupiOrderResult,
+  YoupiPaymentEvent,
+  YoupiPaymentStatusResult,
 } from "../types";
 import {
   mapActivity,
@@ -98,6 +102,7 @@ import {
   mapReport,
   mapSettings,
   mapSubscription,
+  mapYoupiPaymentEvent,
   profileCompleteness,
   type Row,
   unmapCafe,
@@ -1361,6 +1366,100 @@ async function refundPayment(paymentId: string, _actorId: string, reason?: strin
     }
     throw new Error(rpcRes.error.message || `Could not refund payment: ${paymentId}`);
   }
+}
+
+async function extractEdgeFunctionErrorMessage(
+  res: { error: { message?: string; context?: unknown } | null },
+  fallback: string,
+): Promise<string> {
+  if (!res.error) return fallback;
+  const ctx = res.error.context as Response | undefined;
+  if (ctx && typeof ctx.json === "function") {
+    try {
+      const cloned = typeof ctx.clone === "function" ? ctx.clone() : ctx;
+      const body = (await cloned.json()) as { message?: string; error?: string };
+      if (body?.message) return body.message;
+      if (body?.error) return body.error;
+    } catch {
+      /* fall through to standard message */
+    }
+  }
+  return res.error.message || fallback;
+}
+
+async function createYoupiMembershipOrder(
+  _userId: string,
+  planId: PlanId,
+): Promise<CreateYoupiOrderResult> {
+  const res = await sb().functions.invoke("youpi-create-order", {
+    body: { planId },
+  });
+  if (res.error || !res.data) {
+    const msg = await extractEdgeFunctionErrorMessage(
+      res as { error: { message?: string; context?: unknown } | null },
+      "Could not start UPI checkout session.",
+    );
+    throw new Error(msg);
+  }
+  return res.data as CreateYoupiOrderResult;
+}
+
+async function getYoupiPaymentStatus(
+  lookup: { paymentId?: string; datevraOrderId?: string },
+  _userId: string,
+): Promise<YoupiPaymentStatusResult> {
+  const res = await sb().functions.invoke("youpi-payment-status", {
+    body: lookup,
+  });
+  if (res.error || !res.data) {
+    const msg = await extractEdgeFunctionErrorMessage(
+      res as { error: { message?: string; context?: unknown } | null },
+      "Could not check UPI payment status.",
+    );
+    throw new Error(msg);
+  }
+  return res.data as YoupiPaymentStatusResult;
+}
+
+async function adminReviewYoupiPayment(
+  paymentId: string,
+  decision: AdminReviewYoupiDecision,
+  _actorId: string,
+  options: { utr?: string; reason: string },
+): Promise<Payment> {
+  const rpcRes = await sb().rpc("admin_review_youpi_payment", {
+    p_payment_id: paymentId,
+    p_decision: decision,
+    p_utr: options.utr?.trim() || null,
+    p_reason: options.reason.trim(),
+  });
+  if (rpcRes.error) {
+    if (rpcRes.error.code === "PGRST202" || rpcRes.error.code === "42883") {
+      throw new Error(
+        "MIGRATION_REQUIRED: admin_review_youpi_payment RPC is not installed. Apply db/migrations/053_youpi_pg_upi_payments.sql.",
+      );
+    }
+    throw new Error(rpcRes.error.message || `Could not review payment ${paymentId}`);
+  }
+  if (!rpcRes.data) {
+    throw new Error("Admin review RPC returned an empty response.");
+  }
+  return mapPayment(rpcRes.data as Record<string, unknown>);
+}
+
+async function youpiPaymentEventsFor(paymentId: string): Promise<YoupiPaymentEvent[]> {
+  const res = await sb()
+    .from("youpi_payment_events")
+    .select("*")
+    .eq("payment_id", paymentId)
+    .order("created_at", { ascending: false });
+  if (res.error) {
+    if (res.error.code === "PGRST205" || res.error.message.includes("schema cache")) {
+      return [];
+    }
+    throw new Error(`Could not load UPI payment audit trail: ${res.error.message}`);
+  }
+  return ((res.data ?? []) as Row[]).map(mapYoupiPaymentEvent);
 }
 
 async function paymentsFor(userId: string): Promise<Payment[]> {
@@ -2780,6 +2879,10 @@ export const supabaseBackend = {
   failReservationPayment,
   recordCashPayment,
   refundPayment,
+  createYoupiMembershipOrder,
+  getYoupiPaymentStatus,
+  adminReviewYoupiPayment,
+  youpiPaymentEventsFor,
   paymentsFor,
   allPayments,
   listInvestors,

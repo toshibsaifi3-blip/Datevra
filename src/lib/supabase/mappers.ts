@@ -29,10 +29,12 @@ import type {
   Payment,
   PlanId,
   PlatformSettings,
+  ReconciliationStatus,
   Report,
   Subscription,
   UserProfile,
   VerificationStatus,
+  YoupiPaymentEvent,
 } from "../types";
 import { PLANS } from "../../data/seed";
 import { sanitizeRealLocation } from "../../data/worldLocations";
@@ -432,6 +434,43 @@ export function mapPayment(r: Row): Payment {
     method: str(r.method),
     verifiedAt: isoNull(r.verified_at),
     celebrationShownAt: isoNull(r.celebration_shown_at),
+    createdAt: iso(r.created_at),
+    gateway: typeof r.gateway === "string" ? r.gateway : "legacy",
+    datevraOrderId: (r.datevra_order_id as string | null) ?? null,
+    gatewayPaymentId: (r.gateway_payment_id as string | null) ?? null,
+    amountPaise: typeof r.amount_paise === "number" ? r.amount_paise : null,
+    currency: typeof r.currency === "string" ? r.currency : "INR",
+    gatewayStatus: (r.gateway_status as string | null) ?? null,
+    reconciliationStatus:
+      typeof r.reconciliation_status === "string"
+        ? (r.reconciliation_status as ReconciliationStatus)
+        : undefined,
+    utr: (r.utr as string | null) ?? null,
+    checkoutUrl: (r.checkout_url as string | null) ?? null,
+    lastDeliveryId: (r.last_delivery_id as string | null) ?? null,
+    observedAt: isoNull(r.observed_at),
+    reconciledAt: isoNull(r.reconciled_at),
+    manualReviewReason: (r.manual_review_reason as string | null) ?? null,
+    reviewedBy: (r.reviewed_by as string | null) ?? null,
+    reviewedAt: isoNull(r.reviewed_at),
+  };
+}
+
+export function mapYoupiPaymentEvent(r: Row): YoupiPaymentEvent {
+  return {
+    id: str(r.id),
+    paymentId: str(r.payment_id),
+    datevraOrderId: (r.datevra_order_id as string | null) ?? null,
+    gatewayPaymentId: (r.gateway_payment_id as string | null) ?? null,
+    eventType: str(r.event_type),
+    gatewayStatus: (r.gateway_status as string | null) ?? null,
+    reconciliationStatus: (r.reconciliation_status as string | null) ?? null,
+    settlementState: (r.settlement_state as string | null) ?? null,
+    utr: (r.utr as string | null) ?? null,
+    deliveryId: (r.delivery_id as string | null) ?? null,
+    actorType: str(r.actor_type, "system"),
+    actorId: (r.actor_id as string | null) ?? null,
+    note: (r.note as string | null) ?? null,
     createdAt: iso(r.created_at),
   };
 }

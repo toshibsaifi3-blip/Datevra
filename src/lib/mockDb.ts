@@ -47,8 +47,12 @@ import type {
   VerifyDateInvitationReservationPaymentResult,
   VerifyExperiencePaymentResult,
   VerifyTableReservationPaymentResult,
+  AdminReviewYoupiDecision,
+  CreateYoupiOrderResult,
+  YoupiPaymentEvent,
+  YoupiPaymentStatusResult,
 } from "./types";
-import { DEMO_PROFILES, SEED_CAFES, SEED_EXPERIENCES } from "../data/seed";
+import { DEMO_PROFILES, PLANS, SEED_CAFES, SEED_EXPERIENCES } from "../data/seed";
 import { sanitizeRealLocation } from "../data/worldLocations";
 import { isExpiryActive, isValidPlanId, resolveActivePlanId } from "./membershipTier";
 import { derivePublicMemberCode } from "./subscriptionPlans";
@@ -124,6 +128,7 @@ interface DbShape {
   dateInvitations: DateInvitation[];
   memberDateInvitations: Array<Omit<MemberDateInvitation, "sender" | "recipient" | "reservation">>;
   dateInvitationReservations: DateInvitationReservation[];
+  youpiPaymentEvents: YoupiPaymentEvent[];
 }
 
 export interface DailyLimitRow {
@@ -466,6 +471,7 @@ function seed(): DbShape {
     dateInvitations: [],
     memberDateInvitations: [],
     dateInvitationReservations: [],
+    youpiPaymentEvents: [],
     payments: [
       {
         id: "pay-seed-aarav",
@@ -636,6 +642,7 @@ function load(): DbShape {
         if (!Array.isArray(parsed.dateInvitations)) parsed.dateInvitations = [];
         if (!Array.isArray(parsed.memberDateInvitations)) parsed.memberDateInvitations = [];
         if (!Array.isArray(parsed.dateInvitationReservations)) parsed.dateInvitationReservations = [];
+        if (!Array.isArray(parsed.youpiPaymentEvents)) parsed.youpiPaymentEvents = [];
         if (parsed.settings && parsed.settings.premiumExperiencesEnabled === undefined) {
           parsed.settings.premiumExperiencesEnabled = false;
         }
@@ -3382,6 +3389,248 @@ export function refundPayment(paymentId: string, actorId: string, reason?: strin
     emit("subscriptions");
     emit("profiles");
   }
+}
+
+export function createYoupiMembershipOrder(
+  userId: string,
+  planId: PlanId,
+): CreateYoupiOrderResult {
+  const db = load();
+  const plan = PLANS.find((p) => p.id === planId);
+  if (!plan) {
+    throw new Error("INVALID_PLAN: Selected membership plan does not exist.");
+  }
+  const activeSub = activeSubscription(userId);
+  const rank: Record<PlanId, number> = { connect: 1, plus: 2, elite: 3 };
+  if (activeSub) {
+    if (activeSub.expiresAt === null) {
+      throw new Error("LIFETIME_ACTIVE: You already hold a lifetime membership.");
+    }
+    if (rank[planId] < rank[activeSub.planId]) {
+      throw new Error("DOWNGRADE_NOT_PERMITTED: Cannot buy a lower tier while a higher tier is active.");
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const orderId = `DVR_MEM_${Date.now().toString(36).toUpperCase()}_${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+  const gwPayId = `pay_youpi_demo_${Date.now().toString(36)}`;
+  const checkoutUrl = `${typeof window !== "undefined" ? window.location.origin : "https://www.datevra.com"}/membership?youpi_order=${encodeURIComponent(orderId)}`;
+
+  const payment: Payment = {
+    id: uid("pay"),
+    userId,
+    kind: "membership",
+    amount: plan.price,
+    amountPaise: plan.price * 100,
+    currency: "INR",
+    planId,
+    status: "pending",
+    gateway: "youpi_pg",
+    datevraOrderId: orderId,
+    gatewayPaymentId: gwPayId,
+    gatewayStatus: "ACTIVE",
+    reconciliationStatus: "unreconciled",
+    checkoutUrl,
+    razorpayOrderId: orderId,
+    razorpayPaymentId: null,
+    method: "youpi_upi",
+    createdAt: nowIso,
+  };
+  db.payments.push(payment);
+  db.youpiPaymentEvents.push({
+    id: uid("ype"),
+    paymentId: payment.id,
+    datevraOrderId: orderId,
+    gatewayPaymentId: gwPayId,
+    eventType: "ORDER_CREATED",
+    gatewayStatus: "ACTIVE",
+    reconciliationStatus: "unreconciled",
+    settlementState: "UNRECONCILED",
+    utr: null,
+    deliveryId: null,
+    actorType: "member",
+    actorId: userId,
+    note: `Created Datevra UPI order for ${plan.name} (₹${plan.price}).`,
+    createdAt: nowIso,
+  });
+  save(db);
+  emit("payments", payment);
+
+  return {
+    paymentId: payment.id,
+    datevraOrderId: orderId,
+    gatewayPaymentId: gwPayId,
+    checkoutUrl,
+    gatewayStatus: "ACTIVE",
+    reconciliationStatus: "unreconciled",
+    amount: plan.price,
+    amountPaise: plan.price * 100,
+    currency: "INR",
+    planId,
+    planName: plan.name,
+  };
+}
+
+export function getYoupiPaymentStatus(
+  lookup: { paymentId?: string; datevraOrderId?: string },
+  userId: string,
+): YoupiPaymentStatusResult {
+  const db = load();
+  const caller = db.users.find((u) => u.id === userId);
+  const p = db.payments.find(
+    (x) =>
+      x.gateway === "youpi_pg" &&
+      ((lookup.paymentId && x.id === lookup.paymentId) ||
+        (lookup.datevraOrderId && x.datevraOrderId === lookup.datevraOrderId)),
+  );
+  if (!p) {
+    throw new Error("PAYMENT_NOT_FOUND: Payment order was not found.");
+  }
+  if (!caller?.isAdmin && p.userId !== userId) {
+    throw new Error("FORBIDDEN: You do not have access to this payment.");
+  }
+  return {
+    paymentId: p.id,
+    datevraOrderId: p.datevraOrderId ?? p.razorpayOrderId ?? null,
+    gatewayPaymentId: p.gatewayPaymentId ?? null,
+    planId: p.planId,
+    amount: p.amount,
+    amountPaise: p.amountPaise ?? p.amount * 100,
+    currency: p.currency ?? "INR",
+    status: p.status,
+    gatewayStatus: p.gatewayStatus ?? null,
+    reconciliationStatus: p.reconciliationStatus ?? "unreconciled",
+    utr: p.utr ?? null,
+    checkoutUrl: p.checkoutUrl ?? null,
+    observedAt: p.observedAt ?? null,
+    reconciledAt: p.reconciledAt ?? null,
+    verifiedAt: p.verifiedAt ?? null,
+    manualReviewReason: p.manualReviewReason ?? null,
+  };
+}
+
+export function adminReviewYoupiPayment(
+  paymentId: string,
+  decision: AdminReviewYoupiDecision,
+  actorId: string,
+  options: { utr?: string; reason: string },
+): Payment {
+  const cleanActor = actorId.trim();
+  const cleanReason = options.reason.trim();
+  if (!cleanActor) throw new Error("NOT_AUTHENTICATED");
+  if (!cleanReason) throw new Error("REVIEW_REASON_REQUIRED: Review note is required.");
+
+  const db = load();
+  const p = db.payments.find((x) => x.id === paymentId && x.gateway === "youpi_pg");
+  if (!p) throw new Error(`PAYMENT_NOT_FOUND: ${paymentId}`);
+  if (p.status === "refunded") throw new Error("ALREADY_REFUNDED");
+
+  const cleanUtr = options.utr?.trim().toUpperCase() || p.utr || "";
+  const nowIso = new Date().toISOString();
+
+  if (decision === "approve") {
+    if (!cleanUtr) throw new Error("UTR_REQUIRED_FOR_APPROVAL: Enter verified UTR.");
+    const dup = db.payments.find(
+      (x) => x.id !== p.id && x.status === "verified" && (x.utr ?? "").trim().toUpperCase() === cleanUtr,
+    );
+    if (dup) throw new Error("UTR_ALREADY_USED: This UTR is already linked to another verified payment.");
+
+    p.utr = cleanUtr;
+    p.gatewayStatus = "RECONCILED";
+    p.reconciliationStatus = "reconciled";
+    p.reconciledAt = p.reconciledAt ?? nowIso;
+    p.reviewedBy = cleanActor;
+    p.reviewedAt = nowIso;
+    p.manualReviewReason = null;
+    if (p.status === "failed") p.status = "pending";
+    save(db);
+    const verified = verifyPayment(p.id, cleanActor)!;
+    const dbAfter = load();
+    dbAfter.youpiPaymentEvents.push({
+      id: uid("ype"),
+      paymentId: p.id,
+      datevraOrderId: p.datevraOrderId ?? null,
+      gatewayPaymentId: p.gatewayPaymentId ?? null,
+      eventType: "ADMIN_RECONCILED",
+      gatewayStatus: "RECONCILED",
+      reconciliationStatus: "reconciled",
+      settlementState: "RECONCILED",
+      utr: cleanUtr,
+      deliveryId: null,
+      actorType: "admin",
+      actorId: cleanActor,
+      note: cleanReason,
+      createdAt: nowIso,
+    });
+    save(dbAfter);
+    emit("payments", verified);
+    return verified;
+  }
+
+  if (decision === "reject") {
+    if (p.status === "verified") throw new Error("CANNOT_REJECT_VERIFIED_PAYMENT");
+    p.status = "failed";
+    p.gatewayStatus = "FAILED";
+    p.reconciliationStatus = "rejected";
+    p.utr = cleanUtr || p.utr;
+    p.manualReviewReason = cleanReason;
+    p.reviewedBy = cleanActor;
+    p.reviewedAt = nowIso;
+    db.youpiPaymentEvents.push({
+      id: uid("ype"),
+      paymentId: p.id,
+      datevraOrderId: p.datevraOrderId ?? null,
+      gatewayPaymentId: p.gatewayPaymentId ?? null,
+      eventType: "ADMIN_REJECTED",
+      gatewayStatus: "FAILED",
+      reconciliationStatus: "rejected",
+      settlementState: "NOT_RECONCILED",
+      utr: p.utr ?? null,
+      deliveryId: null,
+      actorType: "admin",
+      actorId: cleanActor,
+      note: cleanReason,
+      createdAt: nowIso,
+    });
+    logActivity(cleanActor, "payment.youpi_rejected", `Rejected YOUPI payment ${p.id}: ${cleanReason}`);
+    save(db);
+    emit("payments", p);
+    return p;
+  }
+
+  // hold
+  if (p.status === "failed") p.status = "pending";
+  p.gatewayStatus = "MANUAL_REVIEW";
+  p.reconciliationStatus = "manual_review_required";
+  p.utr = cleanUtr || p.utr;
+  p.manualReviewReason = cleanReason;
+  p.reviewedBy = cleanActor;
+  p.reviewedAt = nowIso;
+  db.youpiPaymentEvents.push({
+    id: uid("ype"),
+    paymentId: p.id,
+    datevraOrderId: p.datevraOrderId ?? null,
+    gatewayPaymentId: p.gatewayPaymentId ?? null,
+    eventType: "ADMIN_HELD_FOR_REVIEW",
+    gatewayStatus: "MANUAL_REVIEW",
+    reconciliationStatus: "manual_review_required",
+    settlementState: "MANUAL_REVIEW",
+    utr: p.utr ?? null,
+    deliveryId: null,
+    actorType: "admin",
+    actorId: cleanActor,
+    note: cleanReason,
+    createdAt: nowIso,
+  });
+  save(db);
+  emit("payments", p);
+  return p;
+}
+
+export function youpiPaymentEventsFor(paymentId: string): YoupiPaymentEvent[] {
+  return load()
+    .youpiPaymentEvents.filter((e) => e.paymentId === paymentId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 export function paymentsFor(userId: string): Payment[] {

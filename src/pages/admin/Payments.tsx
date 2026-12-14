@@ -14,10 +14,24 @@ import {
   RotateCcw,
   Eye,
   Plus,
+  ShieldAlert,
+  Clock,
 } from "lucide-react";
-import type { Payment, PaymentStatus, UserProfile } from "../../lib/types";
+import type {
+  AdminReviewYoupiDecision,
+  Payment,
+  PaymentStatus,
+  UserProfile,
+  YoupiPaymentEvent,
+} from "../../lib/types";
 import { useAsync, useBackend } from "../../lib/data";
 import { useAuth } from "../../context/AuthContext";
+import {
+  analyzeDuplicatePaymentsAndUtrs,
+  describeYoupiPaymentStatus,
+  isYoupiManualReviewPayment,
+  isYoupiObservedPayment,
+} from "../../lib/youpiCheckout";
 import {
   Badge,
   EmptyState,
@@ -65,6 +79,11 @@ export default function Payments() {
   const [refundTarget, setRefundTarget] = useState<Payment | null>(null);
   const [refundReason, setRefundReason] = useState("");
   const [inspectPayment, setInspectPayment] = useState<Payment | null>(null);
+  const [inspectEvents, setInspectEvents] = useState<YoupiPaymentEvent[]>([]);
+  const [inspectEventsLoading, setInspectEventsLoading] = useState(false);
+  const [reviewUtr, setReviewUtr] = useState("");
+  const [reviewNote, setReviewNote] = useState("");
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // In-flight state tracking
@@ -84,6 +103,37 @@ export default function Payments() {
     return () => unsub();
   }, [db, refreshPayments]);
 
+  useEffect(() => {
+    if (!inspectPayment) {
+      setInspectEvents([]);
+      setReviewUtr("");
+      setReviewNote("");
+      return;
+    }
+    setReviewUtr(inspectPayment.utr ?? "");
+    setReviewNote("");
+    let cancelled = false;
+    setInspectEventsLoading(true);
+    db.youpiPaymentEventsFor(inspectPayment.id)
+      .then((evts) => {
+        if (!cancelled) setInspectEvents(evts);
+      })
+      .catch(() => {
+        if (!cancelled) setInspectEvents([]);
+      })
+      .finally(() => {
+        if (!cancelled) setInspectEventsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [db, inspectPayment]);
+
+  const duplicateSummary = useMemo(
+    () => analyzeDuplicatePaymentsAndUtrs(paymentsRaw),
+    [paymentsRaw],
+  );
+
   const userMap = useMemo(() => new Map(all.map((u) => [u.id, u])), [all]);
 
   // Financial KPI Calculations from complete raw ledger
@@ -95,6 +145,8 @@ export default function Payments() {
     let pendingCount = 0;
     let refundedCount = 0;
     let failedCount = 0;
+    let observedCount = 0;
+    let manualReviewCount = 0;
 
     for (const p of paymentsRaw) {
       if (p.status === "verified") {
@@ -110,6 +162,8 @@ export default function Payments() {
       } else if (p.status === "failed") {
         failedCount++;
       }
+      if (isYoupiObservedPayment(p)) observedCount++;
+      if (isYoupiManualReviewPayment(p)) manualReviewCount++;
     }
 
     return {
@@ -121,8 +175,11 @@ export default function Payments() {
       pendingCount,
       refundedCount,
       failedCount,
+      observedCount,
+      manualReviewCount,
+      duplicateUtrCount: duplicateSummary.duplicateUtrPaymentIds.size,
     };
-  }, [paymentsRaw]);
+  }, [paymentsRaw, duplicateSummary]);
 
   // Filter, search, and sort logic
   const filteredPayments = useMemo(() => {
@@ -130,29 +187,45 @@ export default function Payments() {
 
     return paymentsRaw
       .filter((p) => {
-        // Status filter
-        if (statusFilter !== "all" && p.status !== statusFilter) return false;
+        // Status & reconciliation queue filters
+        if (statusFilter === "observed_not_reconciled") {
+          if (!isYoupiObservedPayment(p)) return false;
+        } else if (statusFilter === "manual_review_required") {
+          if (!isYoupiManualReviewPayment(p)) return false;
+        } else if (statusFilter === "duplicate_utr") {
+          if (!duplicateSummary.duplicateUtrPaymentIds.has(p.id)) return false;
+        } else if (statusFilter !== "all" && p.status !== statusFilter) {
+          return false;
+        }
 
         // Kind filter
         if (kindFilter !== "all" && p.kind !== kindFilter) return false;
 
-        // Search across member name, email, payment ID, gateway IDs
+        // Search across member name, email, payment ID, gateway IDs, UTR & order refs
         if (q) {
           const u = userMap.get(p.userId);
           const name = (u?.firstName || "").toLowerCase();
           const email = (u?.email || "").toLowerCase();
           const id = p.id.toLowerCase();
           const orderId = (p.razorpayOrderId || "").toLowerCase();
+          const datevraOrderId = (p.datevraOrderId || "").toLowerCase();
+          const gwPayId = (p.gatewayPaymentId || "").toLowerCase();
           const payId = (p.razorpayPaymentId || "").toLowerCase();
+          const utr = (p.utr || "").toLowerCase();
           const method = (p.method || "").toLowerCase();
+          const recStatus = (p.reconciliationStatus || "").toLowerCase();
 
           if (
             !name.includes(q) &&
             !email.includes(q) &&
             !id.includes(q) &&
             !orderId.includes(q) &&
+            !datevraOrderId.includes(q) &&
+            !gwPayId.includes(q) &&
             !payId.includes(q) &&
-            !method.includes(q)
+            !utr.includes(q) &&
+            !method.includes(q) &&
+            !recStatus.includes(q)
           ) {
             return false;
           }
@@ -169,7 +242,7 @@ export default function Payments() {
         }
         return sortOrder === "asc" ? diff : -diff;
       });
-  }, [paymentsRaw, statusFilter, kindFilter, searchQuery, sortField, sortOrder, userMap]);
+  }, [paymentsRaw, statusFilter, kindFilter, searchQuery, sortField, sortOrder, userMap, duplicateSummary]);
 
   // Pagination calculation
   const totalPages = Math.max(1, Math.ceil(filteredPayments.length / ITEMS_PER_PAGE));
@@ -225,6 +298,46 @@ export default function Payments() {
         next.delete(p.id);
         return next;
       });
+    }
+  };
+
+  // Admin bank-statement review for YOUPI-PG UPI payments
+  const handleYoupiAdminReview = async (decision: AdminReviewYoupiDecision) => {
+    if (!inspectPayment || reviewSubmitting) return;
+    const cleanNote = reviewNote.trim();
+    const cleanUtr = reviewUtr.trim().toUpperCase();
+    if (!cleanNote) {
+      toast("Enter a bank statement or review note before submitting.", "rose");
+      return;
+    }
+    if (decision === "approve" && !cleanUtr) {
+      toast("Confirmed UTR is required before approving membership activation.", "rose");
+      return;
+    }
+
+    setReviewSubmitting(true);
+    try {
+      const updated = await db.adminReviewYoupiPayment(inspectPayment.id, decision, actor, {
+        utr: cleanUtr || undefined,
+        reason: cleanNote,
+      });
+      setInspectPayment(updated);
+      const evts = await db.youpiPaymentEventsFor(updated.id).catch(() => []);
+      setInspectEvents(evts);
+      setReviewNote("");
+      refreshPayments();
+      toast(
+        decision === "approve"
+          ? "UPI payment approved & membership provisioned."
+          : decision === "hold"
+            ? "UPI payment held for investigation."
+            : "UPI payment marked rejected.",
+        "gold",
+      );
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not complete review action", "rose");
+    } finally {
+      setReviewSubmitting(false);
     }
   };
 
@@ -434,6 +547,44 @@ export default function Payments() {
             <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
             <span>Failed ({financialMetrics.failedCount})</span>
           </button>
+          <button
+            type="button"
+            onClick={() => handleStatusFilter("observed_not_reconciled")}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 ${
+              statusFilter === "observed_not_reconciled"
+                ? "bg-champagne/25 text-champagne border border-champagne/40"
+                : "text-mist hover:text-champagne bg-white/5 border border-white/5"
+            }`}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-champagne" />
+            <span>Observed ({financialMetrics.observedCount})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleStatusFilter("manual_review_required")}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 ${
+              statusFilter === "manual_review_required"
+                ? "bg-amber-500/25 text-amber-300 border border-amber-500/40"
+                : "text-mist hover:text-amber-300 bg-white/5 border border-white/5"
+            }`}
+          >
+            <ShieldAlert className="w-3 h-3 text-amber-400" />
+            <span>Manual Review ({financialMetrics.manualReviewCount})</span>
+          </button>
+          {financialMetrics.duplicateUtrCount > 0 && (
+            <button
+              type="button"
+              onClick={() => handleStatusFilter("duplicate_utr")}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 ${
+                statusFilter === "duplicate_utr"
+                  ? "bg-rose-500/25 text-rose-300 border border-rose-500/40"
+                  : "text-mist hover:text-rose-300 bg-white/5 border border-white/5"
+              }`}
+            >
+              <AlertTriangle className="w-3 h-3 text-rose-400" />
+              <span>Duplicate UTR ({financialMetrics.duplicateUtrCount})</span>
+            </button>
+          )}
         </div>
 
         {/* Filter, Search & Sort Control Bar */}
@@ -444,7 +595,7 @@ export default function Payments() {
               type="search"
               value={searchQuery}
               onChange={(e) => handleSearchChange(e.target.value)}
-              placeholder="Search by member, email, payment ID, order ID, gateway pay ID..."
+              placeholder="Search by member, email, UTR, order ID, gateway ID..."
               className="search-neon rounded-full pl-11 pr-14 py-2.5 min-h-[44px] text-sm w-full"
             />
             {searchQuery && (
@@ -605,8 +756,33 @@ export default function Payments() {
                         </td>
 
                         {/* Gateway Reference */}
-                        <td className={`${tdCls} text-xs text-mist max-w-[200px]`}>
-                          {p.razorpayPaymentId ? (
+                        <td className={`${tdCls} text-xs text-mist max-w-[240px]`}>
+                          {p.utr ? (
+                            <div className="flex items-center gap-1 font-mono text-[0.72rem] text-champagne">
+                              <span className="truncate">UTR: {p.utr}</span>
+                              {duplicateSummary.duplicateUtrPaymentIds.has(p.id) && (
+                                <span title="Duplicate UTR detected across payments">
+                                  <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => copyToClipboard(p.utr!, "UPI UTR")}
+                                className="text-mist hover:text-champagne shrink-0"
+                                title="Copy UTR"
+                              >
+                                {copiedId === p.utr ? (
+                                  <Check className="w-3 h-3 text-champagne" />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                              </button>
+                            </div>
+                          ) : p.gatewayPaymentId ? (
+                            <div className="flex items-center gap-1 font-mono text-[0.72rem] text-ivory">
+                              <span className="truncate">{p.gatewayPaymentId}</span>
+                            </div>
+                          ) : p.razorpayPaymentId ? (
                             <div className="flex items-center gap-1 font-mono text-[0.72rem] text-ivory">
                               <span className="truncate">{p.razorpayPaymentId}</span>
                               <button
@@ -627,12 +803,23 @@ export default function Payments() {
                           ) : (
                             <span className="text-mist/50">Pending capture</span>
                           )}
-                          <p className="text-[0.68rem] text-mist/70 truncate">{p.method}</p>
+                          <p className="text-[0.68rem] text-mist/70 truncate">
+                            {p.gateway === "youpi_pg"
+                              ? `${p.datevraOrderId ?? "UPI"} · ${p.reconciliationStatus ?? "unreconciled"}`
+                              : p.method}
+                          </p>
                         </td>
 
                         {/* Status */}
                         <td className={tdCls}>
-                          <Badge tone={STATUS_TONES[p.status]}>{p.status}</Badge>
+                          <div className="space-y-1">
+                            <Badge tone={STATUS_TONES[p.status]}>{p.status}</Badge>
+                            {p.gateway === "youpi_pg" && (
+                              <span className="block text-[0.65rem] text-mist">
+                                {describeYoupiPaymentStatus(p).label}
+                              </span>
+                            )}
+                          </div>
                         </td>
 
                         {/* Created Date */}
@@ -655,8 +842,17 @@ export default function Payments() {
                               <span>Details</span>
                             </button>
 
-                            {/* Verify Action */}
-                            {p.status === "pending" && (
+                            {/* Verify Action (YOUPI requires explicit UTR/bank review inside Details modal) */}
+                            {p.status === "pending" && p.gateway === "youpi_pg" && (
+                              <button
+                                type="button"
+                                onClick={() => setInspectPayment(p)}
+                                className="btn-ghost rounded-lg px-2.5 py-1 text-xs text-champagne hover:text-champagne border-champagne/30 hover:bg-champagne/10 whitespace-nowrap"
+                              >
+                                Review UPI
+                              </button>
+                            )}
+                            {p.status === "pending" && p.gateway !== "youpi_pg" && (
                               <button
                                 type="button"
                                 disabled={isSubmitting}
@@ -1022,6 +1218,154 @@ export default function Payments() {
                     </div>
                   </div>
                 </div>
+
+                {/* YOUPI-PG & Bank Settlement Reconciliation */}
+                {inspectPayment.gateway === "youpi_pg" && (
+                  <div className="p-4 rounded-2xl bg-champagne/[0.04] border border-champagne/20 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[0.68rem] uppercase tracking-wider text-champagne font-semibold">
+                        UPI Gateway & Bank Settlement Audit
+                      </p>
+                      <Badge tone={describeYoupiPaymentStatus(inspectPayment).tone}>
+                        {describeYoupiPaymentStatus(inspectPayment).label}
+                      </Badge>
+                    </div>
+
+                    {duplicateSummary.duplicateUtrPaymentIds.has(inspectPayment.id) && (
+                      <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                        <span>
+                          Duplicate UTR warning: {inspectPayment.utr} appears on multiple payment rows. Confirm bank statement carefully before approving.
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="p-2.5 rounded-xl bg-black/40 border border-white/5">
+                        <span className="text-mist block">Datevra Order ID</span>
+                        <span className="font-mono text-ivory break-all">{inspectPayment.datevraOrderId ?? "—"}</span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-black/40 border border-white/5">
+                        <span className="text-mist block">Gateway Payment ID</span>
+                        <span className="font-mono text-ivory break-all">{inspectPayment.gatewayPaymentId ?? "—"}</span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-black/40 border border-white/5">
+                        <span className="text-mist block">UPI UTR Reference</span>
+                        <span className="font-mono text-champagne break-all">{inspectPayment.utr ?? "Not yet captured"}</span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-black/40 border border-white/5">
+                        <span className="text-mist block">Gateway / Reconciliation State</span>
+                        <span className="font-mono text-ivory break-all">
+                          {inspectPayment.gatewayStatus ?? "—"} / {inspectPayment.reconciliationStatus ?? "unreconciled"}
+                        </span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-black/40 border border-white/5">
+                        <span className="text-mist block">Observed At</span>
+                        <span className="text-ivory">{fmtDate(inspectPayment.observedAt ?? null)}</span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-black/40 border border-white/5">
+                        <span className="text-mist block">Reconciled At</span>
+                        <span className="text-ivory">{fmtDate(inspectPayment.reconciledAt ?? null)}</span>
+                      </div>
+                    </div>
+
+                    {inspectPayment.manualReviewReason && (
+                      <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-200">
+                        <strong>Reason / Note:</strong> {inspectPayment.manualReviewReason}
+                      </div>
+                    )}
+
+                    {/* Verification & Webhook History */}
+                    <div className="space-y-2 pt-1">
+                      <p className="text-[0.68rem] uppercase tracking-wider text-mist font-semibold flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>Verification & Webhook History</span>
+                      </p>
+                      {inspectEventsLoading ? (
+                        <Skeleton className="h-12" />
+                      ) : inspectEvents.length === 0 ? (
+                        <p className="text-mist/80 italic">No verification events logged yet.</p>
+                      ) : (
+                        <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                          {inspectEvents.map((ev) => (
+                            <div
+                              key={ev.id}
+                              className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex flex-col gap-0.5"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-mono text-champagne font-semibold">{ev.eventType}</span>
+                                <span className="text-mist">{fmtDate(ev.createdAt)}</span>
+                              </div>
+                              <div className="flex flex-wrap gap-2 text-[0.68rem] text-mist font-mono">
+                                <span>actor={ev.actorType}</span>
+                                {ev.settlementState && <span>settlement={ev.settlementState}</span>}
+                                {ev.utr && <span>utr={ev.utr}</span>}
+                                {ev.deliveryId && <span>delivery={ev.deliveryId.slice(0, 12)}</span>}
+                              </div>
+                              {ev.note && <p className="text-ivory-dim">{ev.note}</p>}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Bank-Statement Manual Review Actions */}
+                    {inspectPayment.status !== "verified" && inspectPayment.status !== "refunded" && (
+                      <div className="p-3.5 rounded-xl bg-black/50 border border-white/10 space-y-3">
+                        <p className="text-[0.68rem] uppercase tracking-wider text-ivory font-semibold">
+                          Bank-Statement Manual Review
+                        </p>
+                        <p className="text-mist leading-relaxed">
+                          Never approve from screenshots alone. Verify the exact INR credit and UTR in your receiving bank statement before approving activation.
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <Field label="Confirmed UPI UTR (required to approve)">
+                            <input
+                              value={reviewUtr}
+                              onChange={(e) => setReviewUtr(e.target.value)}
+                              placeholder="12-digit UTR reference"
+                              className={inputCls}
+                            />
+                          </Field>
+                          <Field label="Bank Statement / Review Note (required)">
+                            <input
+                              value={reviewNote}
+                              onChange={(e) => setReviewNote(e.target.value)}
+                              placeholder="Confirmed credit in bank statement..."
+                              className={inputCls}
+                            />
+                          </Field>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            disabled={reviewSubmitting}
+                            onClick={() => void handleYoupiAdminReview("approve")}
+                            className="btn-gold rounded-xl px-4 py-2 text-xs font-medium min-h-[40px] disabled:opacity-40"
+                          >
+                            {reviewSubmitting ? "Processing…" : "Approve & Activate"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={reviewSubmitting}
+                            onClick={() => void handleYoupiAdminReview("hold")}
+                            className="btn-ghost rounded-xl px-4 py-2 text-xs text-amber-300 border-amber-500/30 hover:bg-amber-500/10 min-h-[40px] disabled:opacity-40"
+                          >
+                            Hold / Investigate
+                          </button>
+                          <button
+                            type="button"
+                            disabled={reviewSubmitting}
+                            onClick={() => void handleYoupiAdminReview("reject")}
+                            className="btn-ghost rounded-xl px-4 py-2 text-xs text-rose-300 border-rose-500/30 hover:bg-rose-500/10 min-h-[40px] disabled:opacity-40"
+                          >
+                            Reject Payment
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Audit & Legal retention note */}
                 <div className="p-3.5 rounded-2xl bg-white/[0.02] border border-white/5 text-[0.72rem] text-mist leading-relaxed space-y-1">

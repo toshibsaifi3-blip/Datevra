@@ -57,6 +57,10 @@ import type {
   VerifyDateInvitationReservationPaymentResult,
   VerifyExperiencePaymentResult,
   VerifyTableReservationPaymentResult,
+  AdminReviewYoupiDecision,
+  CreateYoupiOrderResult,
+  YoupiPaymentEvent,
+  YoupiPaymentStatusResult,
 } from "./types";
 
 /* =====================================================================
@@ -198,6 +202,18 @@ export interface Backend {
   failReservationPayment(paymentId: string, userId: string, reason?: string): Promise<void>;
   recordCashPayment(userId: string, amount: number, note: string, actorId: string): Promise<Payment>;
   refundPayment(paymentId: string, actorId: string, reason?: string): Promise<void>;
+  createYoupiMembershipOrder(userId: string, planId: PlanId): Promise<CreateYoupiOrderResult>;
+  getYoupiPaymentStatus(
+    lookup: { paymentId?: string; datevraOrderId?: string },
+    userId: string,
+  ): Promise<YoupiPaymentStatusResult>;
+  adminReviewYoupiPayment(
+    paymentId: string,
+    decision: AdminReviewYoupiDecision,
+    actorId: string,
+    options: { utr?: string; reason: string },
+  ): Promise<Payment>;
+  youpiPaymentEventsFor(paymentId: string): Promise<YoupiPaymentEvent[]>;
   paymentsFor(userId: string): Promise<Payment[]>;
   allPayments(): Promise<Payment[]>;
   listInvestors(): Promise<InvestorRecord[]>;
@@ -408,6 +424,10 @@ export const demoBackend: Backend = {
     Promise.resolve(mock.failReservationPayment(pid, uid, reason)),
   recordCashPayment: (u, a, n, ac) => Promise.resolve(mock.recordCashPayment(u, a, n, ac)),
   refundPayment: (id, a, r) => Promise.resolve(mock.refundPayment(id, a, r)),
+  createYoupiMembershipOrder: (u, p) => Promise.resolve(mock.createYoupiMembershipOrder(u, p)),
+  getYoupiPaymentStatus: (lookup, u) => Promise.resolve(mock.getYoupiPaymentStatus(lookup, u)),
+  adminReviewYoupiPayment: (id, d, a, o) => Promise.resolve(mock.adminReviewYoupiPayment(id, d, a, o)),
+  youpiPaymentEventsFor: (id) => Promise.resolve(mock.youpiPaymentEventsFor(id)),
   paymentsFor: (u) => Promise.resolve(mock.paymentsFor(u)),
   allPayments: () => Promise.resolve(mock.allPayments()),
   listInvestors: () => Promise.resolve(mock.listInvestors()),
