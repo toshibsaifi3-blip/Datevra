@@ -22,6 +22,7 @@ on:
       - "db/migrations/076*.sql"
       - "db/migrations/077*.sql"
       - "db/migrations/078*.sql"
+      - "db/migrations/079*.sql"
       - "test_master_requirements.ts"
       - "test_direct_upi_payment_flow.ts"
       - "docs/DIRECT_UPI_BANK_FEED.md"
