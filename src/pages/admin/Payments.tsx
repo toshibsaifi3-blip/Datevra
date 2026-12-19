@@ -1365,7 +1365,9 @@ export default function Payments() {
                     {isSubmitting ? "Recording Refund…" : "Record Refund in Ledger"}
                   </button>
                 </div>
-          </div>
+              </div>
+            );
+          })()}
         </Modal>
       )}
 
