@@ -983,25 +983,8 @@ export default function Membership() {
                         <span className="font-display text-4xl text-gradient-gold font-semibold">
                           {formatInrPaise(getMembershipPriceBreakdown(p.price).basePaise)}
                         </span>
-                        <span className="text-sm text-mist"> /month excl. GST</span>
+                        <span className="text-sm text-mist"> /month</span>
                       </p>
-                      <p className="mt-1 text-xs text-champagne/90">+ 18% GST at checkout</p>
-                      <div className="mt-2 space-y-1 text-xs text-mist">
-                        <p className="flex justify-between gap-2">
-                          <span>Plan price (excl. GST)</span>
-                          <span>{formatInrPaise(getMembershipPriceBreakdown(p.price).basePaise)}</span>
-                        </p>
-                        <p className="flex justify-between gap-2">
-                          <span>GST (18%)</span>
-                          <span>{formatInrPaise(getMembershipPriceBreakdown(p.price).gstPaise)}</span>
-                        </p>
-                        <p className="flex justify-between gap-2 border-t border-white/10 pt-1 text-ivory">
-                          <span>Total payable</span>
-                          <span className="font-medium">
-                            {formatInrPaise(getMembershipPriceBreakdown(p.price).totalPaise)}
-                          </span>
-                        </p>
-                      </div>
                       <div className="ornament-divider my-6 max-w-[9rem]">
                         <span className="text-sm">✦</span>
                       </div>
