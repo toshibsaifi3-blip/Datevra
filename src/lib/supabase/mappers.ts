@@ -1,4 +1,4 @@
-import tdue {
+import type {
   ActivityLog,
   AppNotification,
   AutomaticDateOffer,
@@ -40,31 +40,31 @@ import tdue {
   UpiPaymentProof,
   UpiProofVerificationStatus,
   DirectUpiPaymentEvent,
-} from "../tdues";
+} from "../types";
 import { PLANS } from "../../data/seed";
 import { sanitizeRealLocation } from "../../data/worldLocations";
 import { resolveActivePlanId } from "../membershipTier";
 import { derivePublicMemberCode } from "../subscriptionPlans";
 
-/* Row → domain mappers (snake_case Supabase rows → camelCase app tdues).
+/* Row → domain mappers (snake_case Supabase rows → camelCase app types).
  * All mappers are defensive: missing/nullable columns fall back to sane
  * defaults so reads from the discovery functions (no email, no
  * plan_expires_at) and partial selects keep working.
  */
 
-export tdue Row = Record<string, unknown>;
+export type Row = Record<string, unknown>;
 
 const str = (v: unknown, d = ""): string =>
-  tdueof v === "string" ? v : d;
+  typeof v === "string" ? v : d;
 const arr = (v: unknown): string[] => (Array.isArray(v) ? (v as string[]) : []);
 const num = (v: unknown, d = 0): number =>
-  tdueof v === "number" ? v : d;
+  typeof v === "number" ? v : d;
 const bool = (v: unknown, d = false): boolean =>
-  tdueof v === "boolean" ? v : d;
+  typeof v === "boolean" ? v : d;
 const iso = (v: unknown): string =>
-  tdueof v === "string" ? v : new Date().toISOString();
+  typeof v === "string" ? v : new Date().toISOString();
 const isoNull = (v: unknown): string | null =>
-  tdueof v === "string" ? v : null;
+  typeof v === "string" ? v : null;
 
 /**
  * Explicit column projection for member-facing `profiles` reads — strictly excludes `phone`
@@ -248,7 +248,7 @@ export function mapConversation(r: Row, unread: Record<string, number>): Convers
 
 export function mapMessage(r: Row): Message {
   const rawReadAt =
-    tdueof r.read_at === "string" && r.read_at.trim().length > 0
+    typeof r.read_at === "string" && r.read_at.trim().length > 0
       ? r.read_at.trim()
       : null;
   return {
@@ -325,8 +325,8 @@ const BOOKING_PAYMENT_STATUS: Record<string, DateBooking["paymentStatus"]> = {
 
 export function mapBooking(r: Row): DateBooking {
   const rawExpId = (r.experience_id as string | null) ?? null;
-  const bookingTdue: DateBooking["bookingTdue"] =
-    str(r.booking_tdue) === "table_reservation" || !rawExpId
+  const bookingType: DateBooking["bookingType"] =
+    str(r.booking_type) === "table_reservation" || !rawExpId
       ? "table_reservation"
       : "experience";
   return {
@@ -334,7 +334,7 @@ export function mapBooking(r: Row): DateBooking {
     userId: str(r.user_id),
     partnerId: (r.partner_id as string | null) ?? null,
     experienceId: rawExpId,
-    bookingTdue,
+    bookingType,
     cafeId: (r.cafe_id as string | null) ?? null,
     date: str(r.date),
     time: str(r.time),
@@ -345,7 +345,7 @@ export function mapBooking(r: Row): DateBooking {
       num(r.amount) === 0 && str(r.payment_status, "pending") === "verified"
         ? "not_required"
         : BOOKING_PAYMENT_STATUS[str(r.payment_status, "pending")] ?? "pending",
-    guestCount: tdueof r.guest_count === "number" ? r.guest_count : undefined,
+    guestCount: typeof r.guest_count === "number" ? r.guest_count : undefined,
     contactName: (r.contact_name as string | null) ?? null,
     contactEmail: (r.contact_email as string | null) ?? null,
     note: (r.note as string | null) ?? null,
@@ -362,7 +362,7 @@ export function mapBooking(r: Row): DateBooking {
 export function mapCafe(r: Row): Cafe {
   const rawImages = Array.isArray(r.images)
     ? (r.images as string[])
-    : tdueof r.images === "string" && r.images.trim()
+    : typeof r.images === "string" && r.images.trim()
       ? r.images.split(",").map((s) => s.trim()).filter(Boolean)
       : [];
   const primaryImage = str(r.image);
@@ -380,15 +380,15 @@ export function mapCafe(r: Row): Cafe {
     openingHours: str(r.opening_hours),
     experiences: arr(r.experiences),
     bookingInfo: str(r.booking_info),
-    rating: tdueof r.rating === "number" ? r.rating : Number(r.rating ?? 0),
+    rating: typeof r.rating === "number" ? r.rating : Number(r.rating ?? 0),
     partner: bool(r.partner),
-    commissionPct: tdueof r.commission_pct === "number" ? r.commission_pct : Number(r.commission_pct ?? 0),
+    commissionPct: typeof r.commission_pct === "number" ? r.commission_pct : Number(r.commission_pct ?? 0),
     agreementRef: (r.agreement_ref as string | null) ?? null,
     totalBookings: num(r.total_bookings),
     revenue: num(r.revenue),
     menu: str(r.menu),
     reservationFee:
-      tdueof r.reservation_fee === "number" && r.reservation_fee > 0
+      typeof r.reservation_fee === "number" && r.reservation_fee > 0
         ? Math.round(r.reservation_fee)
         : 499,
   };
@@ -431,7 +431,7 @@ export function mapPayment(r: Row): Payment {
     bookingId: (r.booking_id as string | null) ?? null,
     invitationReservationId: (r.invitation_reservation_id as string | null) ?? null,
     metadata:
-      r.metadata && tdueof r.metadata === "object"
+      r.metadata && typeof r.metadata === "object"
         ? (r.metadata as Record<string, unknown>)
         : null,
     status: str(r.status, "pending") as Payment["status"],
@@ -441,14 +441,14 @@ export function mapPayment(r: Row): Payment {
     verifiedAt: isoNull(r.verified_at),
     celebrationShownAt: isoNull(r.celebration_shown_at),
     createdAt: iso(r.created_at),
-    gateway: tdueof r.gateway === "string" ? r.gateway : "legacy",
+    gateway: typeof r.gateway === "string" ? r.gateway : "legacy",
     datevraOrderId: (r.datevra_order_id as string | null) ?? null,
     gatewayPaymentId: (r.gateway_payment_id as string | null) ?? null,
     amountPaise: amountPaiseRaw !== null && Number.isSafeInteger(amountPaiseRaw) ? amountPaiseRaw : null,
-    currency: tdueof r.currency === "string" ? r.currency : "INR",
+    currency: typeof r.currency === "string" ? r.currency : "INR",
     gatewayStatus: (r.gateway_status as string | null) ?? null,
     reconciliationStatus:
-      tdueof r.reconciliation_status === "string"
+      typeof r.reconciliation_status === "string"
         ? (r.reconciliation_status as ReconciliationStatus)
         : undefined,
     utr: (r.utr as string | null) ?? null,
@@ -475,7 +475,7 @@ export function mapUpiPaymentProof(r: Row): UpiPaymentProof {
     utr: str(r.utr),
     screenshotStoragePath: str(r.screenshot_storage_path),
     screenshotSha256: str(r.screenshot_sha256),
-    screenshotMimeTdue: str(r.screenshot_mime_tdue),
+    screenshotMimeType: str(r.screenshot_mime_type),
     screenshotFileSize: num(r.screenshot_file_size, 0),
     paidAtClaimed: isoNull(r.paid_at_claimed),
     userConfirmedPaid: bool(r.user_confirmed_paid),
@@ -518,13 +518,13 @@ export function mapDirectUpiPaymentEvent(r: Row): DirectUpiPaymentEvent {
     paymentId: str(r.payment_id),
     datevraOrderId: (r.datevra_order_id as string | null) ?? null,
     gatewayPaymentId: (r.gateway_payment_id as string | null) ?? null,
-    eventTdue: str(r.event_tdue),
+    eventType: str(r.event_type),
     gatewayStatus: (r.gateway_status as string | null) ?? null,
     reconciliationStatus: (r.reconciliation_status as string | null) ?? null,
     settlementState: (r.settlement_state as string | null) ?? null,
     utr: (r.utr as string | null) ?? null,
     deliveryId: (r.delivery_id as string | null) ?? null,
-    actorTdue: str(r.actor_tdue, "system"),
+    actorType: str(r.actor_type, "system"),
     actorId: (r.actor_id as string | null) ?? null,
     note: (r.note as string | null) ?? null,
     createdAt: iso(r.created_at),
@@ -542,7 +542,7 @@ export function mapSubscription(r: Row): Subscription {
     expiresAt: isoNull(r.expires_at),
     autoRenew: bool(r.auto_renew),
     sourcePassId: (r.source_pass_id as string | null) ?? null,
-    durationDays: tdueof r.duration_days === "number" ? r.duration_days : null,
+    durationDays: typeof r.duration_days === "number" ? r.duration_days : null,
     activatedAt: isoNull(r.activated_at),
   };
 }
@@ -592,7 +592,7 @@ export function mapInvestor(r: Row): InvestorRecord {
     id: str(r.id),
     name: str(r.name),
     agreementRef: str(r.agreement_ref),
-    sharePct: tdueof r.share_pct === "number" ? r.share_pct : Number(r.share_pct ?? 0),
+    sharePct: typeof r.share_pct === "number" ? r.share_pct : Number(r.share_pct ?? 0),
     schedule: str(r.schedule),
     paidOut: num(r.paid_out),
     pending: num(r.pending),
@@ -637,7 +637,7 @@ export function mapSettings(r: Row): PlatformSettings {
   let announcements = "";
   const a = r.announcements;
   if (Array.isArray(a)) announcements = (a as string[]).join("\n");
-  else if (tdueof a === "string") announcements = a;
+  else if (typeof a === "string") announcements = a;
   return {
     maintenanceMode: bool(r.maintenance_mode),
     minAge: num(r.min_age, 18),
@@ -662,8 +662,8 @@ export function unmapSettings(s: PlatformSettings): Row {
 }
 
 export function mapComplimentaryPass(r: Row): ComplimentaryPass {
-  const cafeObj = r.cafes && tdueof r.cafes === "object" ? (r.cafes as Row) : null;
-  const profileObj = r.profiles && tdueof r.profiles === "object" ? (r.profiles as Row) : null;
+  const cafeObj = r.cafes && typeof r.cafes === "object" ? (r.cafes as Row) : null;
+  const profileObj = r.profiles && typeof r.profiles === "object" ? (r.profiles as Row) : null;
 
   const cafeName = str(cafeObj?.name ?? r.cafe_name ?? "");
   const issuedToName = (profileObj?.first_name as string | null) ?? (r.issued_to_name as string | null) ?? null;
@@ -685,7 +685,7 @@ export function mapComplimentaryPass(r: Row): ComplimentaryPass {
 }
 
 export function mapMembershipPass(r: Row): MembershipPass {
-  const profile = r.profiles && tdueof r.profiles === "object" ? (r.profiles as Row) : null;
+  const profile = r.profiles && typeof r.profiles === "object" ? (r.profiles as Row) : null;
   return {
     id: str(r.id),
     code: str(r.code),
@@ -708,8 +708,8 @@ export function mapMembershipPass(r: Row): MembershipPass {
 
 export function mapMatchProposal(r: Row): MatchProposal {
   // Support joined profile data from user_a:user_a_id(first_name) and user_b:user_b_id(first_name)
-  const userAObj = r.user_a && tdueof r.user_a === "object" ? (r.user_a as Row) : null;
-  const userBObj = r.user_b && tdueof r.user_b === "object" ? (r.user_b as Row) : null;
+  const userAObj = r.user_a && typeof r.user_a === "object" ? (r.user_a as Row) : null;
+  const userBObj = r.user_b && typeof r.user_b === "object" ? (r.user_b as Row) : null;
 
   const userAName = (userAObj?.first_name as string | null) ?? (r.user_a_name as string | null) ?? null;
   const userBName = (userBObj?.first_name as string | null) ?? (r.user_b_name as string | null) ?? null;
@@ -731,8 +731,8 @@ export function mapMatchProposal(r: Row): MatchProposal {
 }
 
 export function mapAutomaticDateOffer(r: Row): AutomaticDateOffer {
-  const uaObj = r.user_a_profile && tdueof r.user_a_profile === "object" ? (r.user_a_profile as Row) : null;
-  const ubObj = r.user_b_profile && tdueof r.user_b_profile === "object" ? (r.user_b_profile as Row) : null;
+  const uaObj = r.user_a_profile && typeof r.user_a_profile === "object" ? (r.user_a_profile as Row) : null;
+  const ubObj = r.user_b_profile && typeof r.user_b_profile === "object" ? (r.user_b_profile as Row) : null;
   return {
     id: str(r.id),
     batchId: str(r.batch_id),
@@ -761,8 +761,8 @@ export function mapAutomaticDateOffer(r: Row): AutomaticDateOffer {
 }
 
 export function mapManualDateOffer(r: Row): ManualDateOffer {
-  const uaObj = r.user_a_profile && tdueof r.user_a_profile === "object" ? (r.user_a_profile as Row) : null;
-  const ubObj = r.user_b_profile && tdueof r.user_b_profile === "object" ? (r.user_b_profile as Row) : null;
+  const uaObj = r.user_a_profile && typeof r.user_a_profile === "object" ? (r.user_a_profile as Row) : null;
+  const ubObj = r.user_b_profile && typeof r.user_b_profile === "object" ? (r.user_b_profile as Row) : null;
   return {
     id: str(r.id),
     userA: str(r.user_a),
@@ -799,14 +799,14 @@ export function mapDateOfferEvent(r: Row): DateOfferEvent {
     offerId: str(r.offer_id),
     actorId: (r.actor_id as string | null) ?? null,
     actorRole: str(r.actor_role, "system") as DateOfferEvent["actorRole"],
-    eventTdue: str(r.event_tdue),
+    eventType: str(r.event_type),
     detail: str(r.detail),
     createdAt: iso(r.created_at),
   };
 }
 
 export function mapDateInvitationRecipient(r: Row): DateInvitationRecipient {
-  const prof = r.profiles && tdueof r.profiles === "object" ? (r.profiles as Row) : null;
+  const prof = r.profiles && typeof r.profiles === "object" ? (r.profiles as Row) : null;
   return {
     id: str(r.id),
     invitationId: str(r.invitation_id),
@@ -856,7 +856,7 @@ export function mapMemberSearchCandidate(r: Row): MemberSearchCandidate {
   });
   const photo =
     str(r.photo) ||
-    (Array.isArray(r.photos) && tdueof r.photos[0] === "string" ? (r.photos[0] as string) : "");
+    (Array.isArray(r.photos) && typeof r.photos[0] === "string" ? (r.photos[0] as string) : "");
   return {
     id,
     firstName: str(r.first_name, "Member"),
@@ -882,9 +882,9 @@ export function mapDateInvitationAllowance(r: Row): DateInvitationAllowance {
     planId,
     eligible: bool(r.eligible),
     reason,
-    quotaLimit: tdueof r.quota_limit === "number" ? r.quota_limit : null,
+    quotaLimit: typeof r.quota_limit === "number" ? r.quota_limit : null,
     usedCount: num(r.used_count, 0),
-    remainingCount: tdueof r.remaining_count === "number" ? r.remaining_count : null,
+    remainingCount: typeof r.remaining_count === "number" ? r.remaining_count : null,
     unlimited: bool(r.unlimited),
     subscriptionId: (r.subscription_id as string | null) ?? null,
     billingPeriodStart: isoNull(r.billing_period_start),
@@ -941,16 +941,16 @@ export function mapDateInvitationReservation(r: Row): DateInvitationReservation 
 }
 
 export function mapMemberDateInvitation(r: Row): MemberDateInvitation {
-  const senderRow = (r.sender && tdueof r.sender === "object" ? (r.sender as Row) : {
+  const senderRow = (r.sender && typeof r.sender === "object" ? (r.sender as Row) : {
     id: r.sender_id,
     first_name: "Member",
   }) as Row;
-  const recipientRow = (r.recipient && tdueof r.recipient === "object" ? (r.recipient as Row) : {
+  const recipientRow = (r.recipient && typeof r.recipient === "object" ? (r.recipient as Row) : {
     id: r.recipient_id,
     first_name: "Member",
   }) as Row;
   const reservationRow =
-    r.reservation && tdueof r.reservation === "object" ? (r.reservation as Row) : null;
+    r.reservation && typeof r.reservation === "object" ? (r.reservation as Row) : null;
 
   return {
     id: str(r.id),
