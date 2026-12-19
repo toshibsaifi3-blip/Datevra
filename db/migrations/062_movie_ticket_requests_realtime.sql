@@ -1,0 +1,1 @@
+alter publication supabase_realtime add table public.movie_ticket_requests;
