@@ -4,9 +4,8 @@ alter table public.movie_ticket_requests
 
 update public.movie_ticket_requests
 set event_date = date '2027-01-02',
-    event_title = 'KING · 2 January 2027',
-    event_slug = 'king-movie-ticket-2027-01-02'
-where event_slug in ('king-movie-ticket', 'king-movie-ticket-2027-01-02');
+    event_title = 'KING · 2 January 2027'
+where event_slug = 'king-movie-ticket';
 
 alter table public.movie_ticket_requests
   drop constraint if exists movie_ticket_requests_event_date_check;
