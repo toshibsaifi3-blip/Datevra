@@ -1,10 +1,10 @@
-/* Datevra domain tdues.
+/* Datevra domain types.
  * NOTE (TS strictness): this project uses verbatimModuleSyntax + erasableSyntaxOnly.
- * - Always `import tdue { ... } from "./tdues"` for tdue-only imports.
- * - No enums: use string union tdues.
+ * - Always `import type { ... } from "./types"` for type-only imports.
+ * - No enums: use string union types.
  */
 
-export tdue PlanId = "connect" | "plus" | "elite";
+export type PlanId = "connect" | "plus" | "elite";
 
 export interface MembershipPlan {
   id: PlanId;
@@ -17,10 +17,10 @@ export interface MembershipPlan {
   badge: string;
 }
 
-export tdue Gender = "woman" | "man" | "nonbinary";
-export tdue InterestedIn = "women" | "men" | "everyone";
+export type Gender = "woman" | "man" | "nonbinary";
+export type InterestedIn = "women" | "men" | "everyone";
 
-export tdue VerificationStatus = "pending" | "verified" | "declined";
+export type VerificationStatus = "pending" | "verified" | "declined";
 
 export interface UserProfile {
   id: string;
@@ -140,7 +140,7 @@ export interface Conversation {
   unread: Record<string, number>;
 }
 
-export tdue NotificationKind =
+export type NotificationKind =
   | "match"
   | "like"
   | "message"
@@ -166,7 +166,7 @@ export interface AppNotification {
   createdAt: string;
 }
 
-export tdue ApplicationStatus =
+export type ApplicationStatus =
   | "submitted"
   | "under_review"
   | "eligible"
@@ -203,14 +203,14 @@ export interface DateApplication {
   adminNote: string | null;
 }
 
-export tdue BookingStatus = "upcoming" | "completed" | "cancelled";
+export type BookingStatus = "upcoming" | "completed" | "cancelled";
 
 export interface DateBooking {
   id: string;
   userId: string;
   partnerId: string | null;
   experienceId: string | null;
-  bookingTdue?: "experience" | "table_reservation";
+  bookingType?: "experience" | "table_reservation";
   cafeId: string | null;
   date: string;
   time: string;
@@ -351,17 +351,17 @@ export interface Cafe {
   reservationFee?: number;
 }
 
-export tdue PaymentStatus = "pending" | "verified" | "failed" | "refunded";
-export tdue PaymentKind =
+export type PaymentStatus = "pending" | "verified" | "failed" | "refunded";
+export type PaymentKind =
   | "membership"
   | "experience"
   | "date_invitation_reservation"
   | "table_reservation"
   | "cash";
 
-export tdue GatewayKind = "legacy" | "direct_upi" | "pass";
+export type GatewayKind = "legacy" | "direct_upi" | "pass";
 
-export tdue ReconciliationStatus =
+export type ReconciliationStatus =
   | "unreconciled"
   | "observed_not_reconciled"
   | "reconciled"
@@ -371,7 +371,7 @@ export tdue ReconciliationStatus =
   | "expired"
   | "cancelled";
 
-export tdue DirectUpiGatewayStatus =
+export type DirectUpiGatewayStatus =
   | "INITIATED"
   | "QUEUED"
   | "ACTIVE"
@@ -384,20 +384,20 @@ export tdue DirectUpiGatewayStatus =
   | "EXPIRED"
   | "CANCELLED";
 
-export tdue AdminReviewDirectUpiDecision = "approve" | "hold" | "reject";
+export type AdminReviewDirectUpiDecision = "approve" | "hold" | "reject";
 
 export interface DirectUpiPaymentEvent {
   id: string;
   paymentId: string;
   datevraOrderId: string | null;
   gatewayPaymentId: string | null;
-  eventTdue: string;
+  eventType: string;
   gatewayStatus: string | null;
   reconciliationStatus: string | null;
   settlementState: string | null;
   utr: string | null;
   deliveryId: string | null;
-  actorTdue: string;
+  actorType: string;
   actorId: string | null;
   note: string | null;
   createdAt: string;
@@ -453,9 +453,9 @@ export interface DirectUpiPaymentStatusResult {
   manualReviewReason: string | null;
 }
 
-export tdue UpiProofVerificationStatus = "pending_review" | "flagged" | "verified" | "rejected";
-export tdue AdminReviewUpiProofDecision = "flag" | "reject";
-export tdue BankTransactionSource = "admin_manual" | "bank_csv_import" | "trusted_webhook";
+export type UpiProofVerificationStatus = "pending_review" | "flagged" | "verified" | "rejected";
+export type AdminReviewUpiProofDecision = "flag" | "reject";
+export type BankTransactionSource = "admin_manual" | "bank_csv_import" | "trusted_webhook";
 
 export interface UpiFraudFlag {
   code: string;
@@ -471,7 +471,7 @@ export interface UpiPaymentProof {
   utr: string;
   screenshotStoragePath: string;
   screenshotSha256: string;
-  screenshotMimeTdue: string;
+  screenshotMimeType: string;
   screenshotFileSize: number;
   paidAtClaimed: string | null;
   userConfirmedPaid: boolean;
@@ -583,7 +583,7 @@ export interface Payment {
   reviewedAt?: string | null;
 }
 
-export tdue SubscriptionStatus = "pending" | "active" | "scheduled" | "expired" | "cancelled";
+export type SubscriptionStatus = "pending" | "active" | "scheduled" | "expired" | "cancelled";
 
 export interface Subscription {
   id: string;
@@ -657,7 +657,7 @@ export interface PlatformSettings {
 
 /* ---------------- Complimentary passes ---------------- */
 
-export tdue ComplimentaryPassStatus = "active" | "redeemed" | "expired" | "revoked";
+export type ComplimentaryPassStatus = "active" | "redeemed" | "expired" | "revoked";
 
 export interface ComplimentaryPass {
   id: string;
@@ -682,7 +682,7 @@ export interface RevokeComplimentaryPassResult {
 
 /* ---------------- Membership passes ---------------- */
 
-export tdue MembershipPassStatus = "active" | "redeemed" | "expired" | "revoked";
+export type MembershipPassStatus = "active" | "redeemed" | "expired" | "revoked";
 
 export interface MembershipPass {
   id: string;
@@ -711,7 +711,7 @@ export interface CreateMembershipPassInput {
   note?: string | null;
 }
 
-export tdue MembershipPassErrorCode =
+export type MembershipPassErrorCode =
   | "UNAUTHORIZED"
   | "MISSING_CODE"
   | "RATE_LIMITED"
@@ -750,13 +750,13 @@ export interface RedeemMembershipPassFailure {
   message: string;
 }
 
-export tdue RedeemMembershipPassResult =
+export type RedeemMembershipPassResult =
   | RedeemMembershipPassSuccess
   | RedeemMembershipPassFailure;
 
 /* ---------------- Curated match proposals ---------------- */
 
-export tdue MatchProposalStatus = "pending" | "accepted" | "declined" | "expired";
+export type MatchProposalStatus = "pending" | "accepted" | "declined" | "expired";
 
 export interface MatchProposal {
   id: string;
@@ -775,8 +775,8 @@ export interface MatchProposal {
 
 /* ---------------- Automatic Date Offers (Requirement 3) ---------------- */
 
-export tdue DateOfferStatus = "pending" | "accepted" | "declined" | "expired" | "cancelled";
-export tdue DateOfferSource = "automatic" | "manual";
+export type DateOfferStatus = "pending" | "accepted" | "declined" | "expired" | "cancelled";
+export type DateOfferSource = "automatic" | "manual";
 
 export interface AutoDateOfferSummary {
   thresholdTarget: number;
@@ -868,16 +868,16 @@ export interface DateOfferEvent {
   offerId: string;
   actorId: string | null;
   actorRole: "system" | "admin" | "user";
-  eventTdue: string;
+  eventType: string;
   detail: string;
   createdAt: string;
 }
 
 /* ---------------- Invitation Dates (Requirement 5) ---------------- */
 
-export tdue DateInvitationMode = "individual" | "group" | "pair";
-export tdue DateInvitationStatus = "active" | "cancelled" | "expired" | "completed";
-export tdue DateInvitationResponse = "pending" | "accepted" | "declined" | "expired";
+export type DateInvitationMode = "individual" | "group" | "pair";
+export type DateInvitationStatus = "active" | "cancelled" | "expired" | "completed";
+export type DateInvitationResponse = "pending" | "accepted" | "declined" | "expired";
 
 export interface DateInvitationRecipient {
   id: string;
@@ -926,19 +926,19 @@ export interface CreateDateInvitationInput {
 
 /* ---------------- Member-to-Member Date Invitations & Café Reservations ---------------- */
 
-export tdue MemberDateInvitationStatus =
+export type MemberDateInvitationStatus =
   | "pending"
   | "accepted"
   | "declined"
   | "cancelled"
   | "expired";
 
-export tdue MemberDateInvitationArrangement =
+export type MemberDateInvitationArrangement =
   | "undecided"
   | "reservation_requested"
   | "manage_by_own";
 
-export tdue DateInvitationReservationStatus =
+export type DateInvitationReservationStatus =
   | "pending"
   | "approved"
   | "confirmed"
