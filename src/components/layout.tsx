@@ -31,6 +31,7 @@ import {
   X,
   ArrowUpRight,
   Mail,
+  Film,
   CalendarHeart,
   type LucideIcon,
 } from "lucide-react";
@@ -359,6 +360,7 @@ const USER_LINKS = [
   { to: "/experiences", label: "Experiences", icon: "❧" },
   { to: "/bookings", label: "Dates & invites", icon: "📅" },
   { to: "/cafes", label: "Cafés", icon: "☕" },
+  { to: "/free-movie-ticket", label: "Free Movie Ticket", icon: "🎬" },
   { to: "/passes", label: "My passes", icon: "✧" },
   { to: "/membership", label: "Membership", icon: "♛" },
   { to: "/notifications", label: "Notifications", icon: "◉" },
@@ -755,6 +757,7 @@ const ADMIN_LINKS: AdminNavItem[] = [
 
   // Experiences
   { to: "/admin/applications", label: "Applications", group: "Experiences", icon: Sparkles },
+  { to: "/admin/movie-tickets", label: "Movie ticket requests", group: "Experiences", icon: Film },
   { to: "/admin/bookings", label: "Bookings", group: "Experiences", icon: CalendarCheck },
   { to: "/admin/date-offers", label: "Date offers", group: "Experiences", icon: CalendarHeart },
   { to: "/admin/invitations", label: "Invitations", group: "Experiences", icon: Mail },
