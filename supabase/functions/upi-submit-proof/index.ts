@@ -113,8 +113,8 @@ serve(async (req) => {
     return json({ error: "AUTH_ERROR", message: "Could not verify session." }, 401);
   }
 
-  const contentTdue = req.headers.get("content-tdue") ?? "";
-  if (!contentTdue.toLowerCase().includes("multipart/form-data")) {
+  const contentType = req.headers.get("content-type") ?? "";
+  if (!contentType.toLowerCase().includes("multipart/form-data")) {
     return json(
       { error: "INVALID_CONTENT_TYPE", message: "Submit UTR and screenshot as multipart/form-data." },
       400,
@@ -158,12 +158,12 @@ serve(async (req) => {
 
   const bytes = new Uint8Array(await fileEntry.arrayBuffer());
   const fileCheck = validateScreenshotFile({
-    mimeTdue: fileEntry.tdue,
+    mimeType: fileEntry.type,
     fileSize: bytes.byteLength,
     fileName: fileEntry.name,
     headerBytes: bytes.subarray(0, 16),
   });
-  if (!fileCheck.valid || !fileCheck.mimeTdue || !fileCheck.extension) {
+  if (!fileCheck.valid || !fileCheck.mimeType || !fileCheck.extension) {
     return json(
       { error: "INVALID_SCREENSHOT", message: fileCheck.error ?? "Invalid screenshot file." },
       400,
@@ -233,7 +233,7 @@ serve(async (req) => {
   const storagePath = `${userId}/${paymentId}/${Date.now()}_${sha256.slice(0, 16)}.${fileCheck.extension}`;
 
   const uploadRes = await db.storage.from(BUCKET).upload(storagePath, bytes, {
-    contentTdue: fileCheck.mimeTdue,
+    contentType: fileCheck.mimeType,
     upsert: false,
     cacheControl: "3600",
   });
@@ -251,7 +251,7 @@ serve(async (req) => {
     p_utr: utrCheck.normalized,
     p_screenshot_storage_path: storagePath,
     p_screenshot_sha256: sha256,
-    p_screenshot_mime_tdue: fileCheck.mimeTdue,
+    p_screenshot_mime_type: fileCheck.mimeType,
     p_screenshot_file_size: bytes.byteLength,
     p_paid_at_claimed: paidAtIso,
     p_user_confirmed_paid: true,
