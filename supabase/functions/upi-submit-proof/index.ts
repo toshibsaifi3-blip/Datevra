@@ -161,13 +161,17 @@ serve(async (req) => {
     // Clean up uploaded object if DB rejected the submission (e.g. duplicate UTR)
     await db.storage.from(BUCKET).remove([storagePath]).catch(() => undefined);
     const msg = rpcRes.error?.message || "Could not record payment proof.";
-    const statusCode = msg.includes("DUPLICATE_UTR") ? 409 : msg.includes("PERMISSION_DENIED") ? 403 : 400;
+    const isDuplicateUtr = msg.includes("DUPLICATE_UTR");
+    const isDuplicateScreenshot = msg.includes("idx_upi_payment_proofs_screenshot_sha256_global_unique") || msg.includes("screenshot_sha256");
+    const statusCode = isDuplicateUtr || isDuplicateScreenshot ? 409 : msg.includes("PERMISSION_DENIED") ? 403 : 400;
     return json(
       {
-        error: msg.includes("DUPLICATE_UTR") ? "DUPLICATE_UTR" : "PROOF_REJECTED",
-        message: msg.includes("DUPLICATE_UTR")
-          ? "This UTR has already been submitted for another payment. Check your UPI app reference and try again."
-          : msg,
+        error: isDuplicateUtr ? "DUPLICATE_UTR" : isDuplicateScreenshot ? "DUPLICATE_SCREENSHOT" : "PROOF_REJECTED",
+        message: isDuplicateUtr
+          ? "This UTR has already been submitted and cannot be reused on another account or order."
+          : isDuplicateScreenshot
+            ? "This exact screenshot has already been submitted. Upload the original screenshot for this payment."
+            : msg,
       },
       statusCode,
     );
