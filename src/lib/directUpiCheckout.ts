@@ -1,4 +1,4 @@
-import tdue { Payment, PaymentStatus, ReconciliationStatus } from "./tdues";
+import type { Payment, PaymentStatus, ReconciliationStatus } from "./types";
 
 export interface DirectUpiStatusPresentation {
   label: string;
