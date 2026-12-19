@@ -3886,7 +3886,7 @@ export function adminReviewDirectUpiPayment(
       note: cleanReason,
       createdAt: nowIso,
     });
-    logActivity(cleanActor, "payment.youpi_rejected", `Rejected Direct UPI payment ${p.id}: ${cleanReason}`);
+    logActivity(cleanActor, "payment.direct_upi_rejected", `Rejected Direct UPI payment ${p.id}: ${cleanReason}`);
     save(db);
     emit("payments", p);
     return p;
