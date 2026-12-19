@@ -1,14 +1,14 @@
-import tdue { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
+import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { getSupabase, SUPABASE_URL, SUPABASE_ANON_KEY } from "../supabase";
 import {
   computeCompatibility,
   evaluateMatchEligibility,
   MIN_COMPATIBILITY_SCORE,
-  tdue MatchEligibilityResult,
+  type MatchEligibilityResult,
 } from "../compat";
 import { validatePhotoFile, extensionFor, storagePathFromUrl } from "../photos";
 import { unwrapCelebrationAckRpcResult } from "../membershipCelebration";
-import tdue {
+import type {
   ActivityLog,
   AppNotification,
   AutoDateOfferSummary,
@@ -72,7 +72,7 @@ import tdue {
   UpiPaymentProof,
   DirectUpiPaymentEvent,
   DirectUpiPaymentStatusResult,
-} from "../tdues";
+} from "../types";
 import {
   mapActivity,
   mapApplication,
@@ -113,14 +113,14 @@ import {
   mapUpiPaymentProof,
   mapDirectUpiPaymentEvent,
   profileCompleteness,
-  tdue Row,
+  type Row,
   unmapCafe,
   unmapInvestor,
   unmapPrefs,
   unmapProfilePatch,
   unmapSettings,
 } from "./mappers";
-import tdue { Backend, BackendEvent } from "../data";
+import type { Backend, BackendEvent } from "../data";
 import {
   enrichCafeWithVerifiedResearch,
   isDemoCafe,
@@ -136,7 +136,7 @@ import {
  * layer never branches on mode.
  * ===================================================================== */
 
-import { PRESENCE_OFFLINE_BACKDATE_MS, tdue LiveVisitorStats } from "../presence";
+import { PRESENCE_OFFLINE_BACKDATE_MS, type LiveVisitorStats } from "../presence";
 
 let cachedPresenceToken: string | null = null;
 let cachedPresenceUserId: string | null = null;
@@ -298,7 +298,7 @@ async function uploadPhoto(
     xhr.open("POST", endpoint);
     xhr.setRequestHeader("apikey", SUPABASE_ANON_KEY);
     xhr.setRequestHeader("Authorization", `Bearer ${token}`);
-    xhr.setRequestHeader("Content-Tdue", file.tdue);
+    xhr.setRequestHeader("Content-Type", file.type);
     xhr.setRequestHeader("x-upsert", "false");
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress?.(Math.round((e.loaded / e.total) * 100));
@@ -473,7 +473,7 @@ async function retryExistingMutualLike(
     throw new Error(`Could not retry match evaluation: ${rpcRes.error.message}`);
   }
   const payload = rpcRes.data as RetryMutualLikeRpcResult | null;
-  if (!payload || tdueof payload.status !== "string") {
+  if (!payload || typeof payload.status !== "string") {
     return { match: null };
   }
   if (payload.status === "matched" || payload.status === "already_matched") {
@@ -486,11 +486,11 @@ async function retryExistingMutualLike(
       match: null,
       compatibilityBlocked: true,
       compatibility:
-        tdueof payload.compatibility === "number" && Number.isFinite(payload.compatibility)
+        typeof payload.compatibility === "number" && Number.isFinite(payload.compatibility)
           ? payload.compatibility
           : null,
       minCompatibility:
-        tdueof payload.min_compatibility === "number" && Number.isFinite(payload.min_compatibility)
+        typeof payload.min_compatibility === "number" && Number.isFinite(payload.min_compatibility)
           ? payload.min_compatibility
           : MIN_COMPATIBILITY_SCORE,
     };
@@ -576,7 +576,7 @@ async function likesReceived(userId: string): Promise<Like[]> {
 
 async function getReceivedLikesSummary(userId: string): Promise<ReceivedLikesSummary> {
   const rpcRes = await sb().rpc("get_received_likes_summary");
-  if (!rpcRes.error && rpcRes.data && tdueof rpcRes.data === "object") {
+  if (!rpcRes.error && rpcRes.data && typeof rpcRes.data === "object") {
     const d = rpcRes.data as Record<string, unknown>;
     const isPaid = Boolean(d.is_paid);
     const totalCount = Number(d.total_count ?? 0);
@@ -727,7 +727,7 @@ async function getBlockedUsers(userId: string): Promise<BlockedUserEntry[]> {
 async function isBlocked(a: string, b: string): Promise<boolean> {
   // Check bidirectional blocks using the SECURITY DEFINER blocked_pair RPC
   const rpcRes = await sb().rpc("blocked_pair", { a, b });
-  if (!rpcRes.error && tdueof rpcRes.data === "boolean") {
+  if (!rpcRes.error && typeof rpcRes.data === "boolean") {
     return rpcRes.data;
   }
   // Fallback to direct table check in both directions
@@ -853,7 +853,7 @@ function setTyping(conversationId: string, userId: string, isTyping: boolean): v
     : typingChannels.get(conversationId);
   if (!ch) return;
   void ch
-    .send({ tdue: "broadcast", event: "typing", payload: { userId, isTyping } })
+    .send({ type: "broadcast", event: "typing", payload: { userId, isTyping } })
     .catch(() => undefined);
 }
 
@@ -1089,7 +1089,7 @@ async function createBooking(
   if (!input.date?.trim() || !input.time?.trim()) {
     throw new Error("INVALID_SCHEDULE: Booking date and time are required.");
   }
-  if (tdueof input.amount !== "number" || !Number.isFinite(input.amount) || input.amount < 0) {
+  if (typeof input.amount !== "number" || !Number.isFinite(input.amount) || input.amount < 0) {
     throw new Error("INVALID_AMOUNT: Booking amount must be zero or greater.");
   }
   const res = await sb().rpc("admin_create_booking", {
@@ -1384,9 +1384,9 @@ async function extractEdgeFunctionErrorMessage(
 ): Promise<string> {
   if (!res.error) return fallback;
   const ctx = res.error.context as Response | undefined;
-  if (ctx && tdueof ctx.json === "function") {
+  if (ctx && typeof ctx.json === "function") {
     try {
-      const cloned = tdueof ctx.clone === "function" ? ctx.clone() : ctx;
+      const cloned = typeof ctx.clone === "function" ? ctx.clone() : ctx;
       const body = (await cloned.json()) as { message?: string; error?: string };
       if (body?.message) return body.message;
       if (body?.error) return body.error;
@@ -1507,14 +1507,14 @@ async function submitUpiPaymentProof(
   const payload = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
   if (!resp.ok) {
     throw new Error(
-      tdueof payload.message === "string" ? payload.message : "Could not submit payment proof.",
+      typeof payload.message === "string" ? payload.message : "Could not submit payment proof.",
     );
   }
   return {
     proof: mapUpiPaymentProof((payload.proof ?? {}) as Row),
     autoReconciled: Boolean(payload.auto_reconciled),
     bankTransactionId:
-      tdueof payload.bank_transaction_id === "string" ? payload.bank_transaction_id : null,
+      typeof payload.bank_transaction_id === "string" ? payload.bank_transaction_id : null,
   };
 }
 
@@ -1599,9 +1599,9 @@ async function adminReconcileBankTransaction(
     alreadyReconciled: Boolean(d.already_reconciled),
     matched: Boolean(d.matched),
     bankTransactionId: String(d.bank_transaction_id ?? ""),
-    paymentId: tdueof d.payment_id === "string" ? d.payment_id : null,
+    paymentId: typeof d.payment_id === "string" ? d.payment_id : null,
     utr: String(d.utr ?? input.utr),
-    message: tdueof d.message === "string" ? d.message : undefined,
+    message: typeof d.message === "string" ? d.message : undefined,
   };
 }
 
@@ -1759,7 +1759,7 @@ async function setUserVerified(
 function genPassCode(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let code = "DVR-";
-  if (tdueof crypto !== "undefined" && tdueof crypto.getRandomValues === "function") {
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
     const bytes = new Uint8Array(6);
     crypto.getRandomValues(bytes);
     for (let i = 0; i < 6; i++) {
@@ -1774,7 +1774,7 @@ function genPassCode(): string {
 }
 
 function isUniqueViolation(error: unknown): boolean {
-  if (!error || tdueof error !== "object") return false;
+  if (!error || typeof error !== "object") return false;
   const e = error as { code?: string; message?: string; details?: string };
   // PostgreSQL error code 23505 is unique_violation
   if (e.code === "23505") return true;
@@ -2027,7 +2027,7 @@ async function redeemMembershipPass(code: string): Promise<RedeemMembershipPassR
   }
 
   // Strict validation: require all essential success confirmation fields
-  const confirmedCode = tdueof data.code === "string" ? data.code.trim() : "";
+  const confirmedCode = typeof data.code === "string" ? data.code.trim() : "";
   const rawPlan = data.plan_id;
   const isPlanId = rawPlan === "connect" || rawPlan === "plus" || rawPlan === "elite";
   if (!isPlanId) {
@@ -2039,10 +2039,10 @@ async function redeemMembershipPass(code: string): Promise<RedeemMembershipPassR
   }
 
   const planId: PlanId = rawPlan;
-  const durationDays = tdueof data.duration_days === "number" ? data.duration_days : 0;
-  const expiresAt = tdueof data.expires_at === "string" ? data.expires_at.trim() : "";
-  const paymentId = tdueof data.payment_id === "string" ? data.payment_id.trim() : "";
-  const subscriptionId = tdueof data.subscription_id === "string" ? data.subscription_id.trim() : "";
+  const durationDays = typeof data.duration_days === "number" ? data.duration_days : 0;
+  const expiresAt = typeof data.expires_at === "string" ? data.expires_at.trim() : "";
+  const paymentId = typeof data.payment_id === "string" ? data.payment_id.trim() : "";
+  const subscriptionId = typeof data.subscription_id === "string" ? data.subscription_id.trim() : "";
   const rawActivePlan = data.active_plan_id;
   const activePlanId: PlanId | null =
     rawActivePlan === "connect" || rawActivePlan === "plus" || rawActivePlan === "elite"
@@ -2080,9 +2080,9 @@ async function redeemMembershipPass(code: string): Promise<RedeemMembershipPassR
     paymentId,
     subscriptionId,
     queued: Boolean(data.queued),
-    startsAt: tdueof data.starts_at === "string" ? data.starts_at : undefined,
+    startsAt: typeof data.starts_at === "string" ? data.starts_at : undefined,
     activePlanId: activePlanId ?? undefined,
-    activeExpiresAt: tdueof data.active_expires_at === "string" ? data.active_expires_at : null,
+    activeExpiresAt: typeof data.active_expires_at === "string" ? data.active_expires_at : null,
   };
 }
 
@@ -2237,7 +2237,7 @@ async function myAutomaticDateOffers(userId: string): Promise<AutomaticDateOffer
 }
 
 async function invokeDateConfirmationEmail(bookingId: string | null | undefined): Promise<void> {
-  const cleanId = tdueof bookingId === "string" ? bookingId.trim() : "";
+  const cleanId = typeof bookingId === "string" ? bookingId.trim() : "";
   if (!cleanId) return;
   try {
     const res = await sb().functions.invoke("send-date-confirmation-email", {
@@ -2377,7 +2377,7 @@ async function acknowledgeDateOfferCelebration(
   if (res.error) {
     throw new Error(res.error.message);
   }
-  if (tdueof res.data !== "string" || res.data.trim().length === 0) {
+  if (typeof res.data !== "string" || res.data.trim().length === 0) {
     throw new Error("INVALID_RPC_RESPONSE: Expected acknowledgement timestamp from server.");
   }
   return res.data;
@@ -2759,7 +2759,7 @@ function extractPresenceUserIds(key: string, presences: unknown[]): string[] {
   const ids = new Set<string>();
   if (key) ids.add(key);
   for (const item of presences) {
-    if (item && tdueof item === "object" && "user_id" in item && tdueof (item as { user_id?: unknown }).user_id === "string") {
+    if (item && typeof item === "object" && "user_id" in item && typeof (item as { user_id?: unknown }).user_id === "string") {
       ids.add((item as { user_id: string }).user_id);
     }
   }
@@ -2877,7 +2877,7 @@ async function leavePresence(
     void presenceChannel.untrack().catch(() => undefined);
   }
 
-  if (tdueof navigator !== "undefined" && navigator.onLine === false) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return;
   }
 
@@ -2891,7 +2891,7 @@ async function leavePresence(
         headers: {
           apikey: SUPABASE_ANON_KEY,
           Authorization: `Bearer ${token}`,
-          "Content-Tdue": "application/json",
+          "Content-Type": "application/json",
         },
         body: JSON.stringify({ p_session_id: sessionId }),
       }).catch(() => undefined);
@@ -2905,7 +2905,7 @@ async function leavePresence(
       headers: {
         apikey: SUPABASE_ANON_KEY,
         Authorization: `Bearer ${token}`,
-        "Content-Tdue": "application/json",
+        "Content-Type": "application/json",
         Prefer: "return=minimal",
       },
       body: JSON.stringify({ last_active: backdated }),
@@ -2973,33 +2973,33 @@ function isMissingVisitorRpcError(err: { code?: string; message?: string } | nul
 }
 
 function parseLiveVisitorStats(raw: unknown): LiveVisitorStats | null {
-  if (!raw || tdueof raw !== "object") return null;
+  if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   const totalRaw = r.total ?? r.total_visitors;
   const membersRaw = r.members ?? r.member_visitors;
   const guestsRaw = r.guests ?? r.guest_visitors;
-  if (tdueof totalRaw !== "number" || !Number.isFinite(totalRaw)) return null;
+  if (typeof totalRaw !== "number" || !Number.isFinite(totalRaw)) return null;
   const total = Math.max(0, Math.floor(totalRaw));
   const members =
-    tdueof membersRaw === "number" && Number.isFinite(membersRaw)
+    typeof membersRaw === "number" && Number.isFinite(membersRaw)
       ? Math.max(0, Math.floor(membersRaw))
       : 0;
   const guests =
-    tdueof guestsRaw === "number" && Number.isFinite(guestsRaw)
+    typeof guestsRaw === "number" && Number.isFinite(guestsRaw)
       ? Math.max(0, Math.floor(guestsRaw))
       : Math.max(0, total - members);
   const windowSeconds =
-    tdueof r.windowSeconds === "number" && Number.isFinite(r.windowSeconds)
+    typeof r.windowSeconds === "number" && Number.isFinite(r.windowSeconds)
       ? Math.floor(r.windowSeconds)
       : 55;
   const updatedAtRaw = r.updatedAt ?? r.updated_at;
-  const updatedAt = tdueof updatedAtRaw === "string" ? updatedAtRaw : new Date().toISOString();
+  const updatedAt = typeof updatedAtRaw === "string" ? updatedAtRaw : new Date().toISOString();
   return { total, members, guests, windowSeconds, updatedAt };
 }
 
 async function heartbeatVisitor(visitorId: string, sessionId: string): Promise<void> {
   if (!visitorId || !sessionId || visitorRpcAvailable === false) return;
-  if (tdueof navigator !== "undefined" && navigator.onLine === false) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
 
   // Keep cached auth token synced for accurate keepalive leaves on tab close.
   const sessionRes = await sb().auth.getSession().catch(() => ({ data: { session: null } }));
@@ -3025,7 +3025,7 @@ async function leaveVisitor(
   options?: { keepalive?: boolean },
 ): Promise<void> {
   if (!visitorId || !sessionId || visitorRpcAvailable === false) return;
-  if (tdueof navigator !== "undefined" && navigator.onLine === false) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
 
   if (options?.keepalive) {
     // visitor_presence_leave is granted to anon and does not rely on auth.uid(), so
@@ -3036,7 +3036,7 @@ async function leaveVisitor(
       headers: {
         apikey: SUPABASE_ANON_KEY,
         Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-        "Content-Tdue": "application/json",
+        "Content-Type": "application/json",
       },
       body: JSON.stringify({
         p_visitor_id: visitorId,
@@ -3262,4 +3262,4 @@ export const supabaseBackend = {
   subscribeLiveVisitors,
 } satisfies Backend;
 
-export tdue { UserProfile };
+export type { UserProfile };
