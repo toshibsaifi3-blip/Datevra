@@ -19,7 +19,6 @@ import {
   Landmark,
   Flag,
   XCircle,
-  CheckCircle2,
   Image as ImageIcon,
 } from "lucide-react";
 import type {
@@ -546,7 +545,6 @@ export default function Payments() {
             <button
               type="button"
               onClick={() => {
-                setCsvSummary(null);
                 setBankModalOpen(true);
               }}
               className="btn-ghost rounded-xl px-4 py-3 min-h-[44px] text-sm font-medium border-champagne/30 text-champagne hover:bg-champagne/10 flex items-center justify-center gap-2 w-full sm:w-auto"
