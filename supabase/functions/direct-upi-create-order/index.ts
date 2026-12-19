@@ -53,6 +53,7 @@ serve(async (req) => {
   }
 
   const row = result.data as Record<string, unknown>;
+  const actualOrderId = String(row.datevra_order_id ?? orderId);
   const amountPaise = Number(row.amount_paise ?? 0);
   const baseAmountPaise = Math.round(Number(row.amount ?? 0) * 100);
   if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
@@ -69,9 +70,9 @@ serve(async (req) => {
   const siteUrl = (Deno.env.get("DATEVRA_PUBLIC_SITE_URL") || "https://www.datevra.com").replace(/\/+$/, "");
   return json({
     paymentId: String(row.id),
-    datevraOrderId: orderId,
+    datevraOrderId: actualOrderId,
     gatewayPaymentId: "",
-    checkoutUrl: `${siteUrl}/membership?direct_upi_order=${encodeURIComponent(orderId)}`,
+    checkoutUrl: `${siteUrl}/membership?direct_upi_order=${encodeURIComponent(actualOrderId)}`,
     upiIntentUri,
     upiId: DATEVRA_UPI_ID,
     payeeName: DATEVRA_UPI_PAYEE_NAME,
