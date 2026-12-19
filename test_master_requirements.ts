@@ -713,7 +713,7 @@ test("T29: Razorpay integration removed cleanly; WebCrypto helpers, 503 disabled
     assert.match(fnSrc, /503/);
     assert.doesNotMatch(fnSrc, /RAZORPAY_|api\.razorpay\.com/);
   }
-  assert.match(membershipTsx, /createYoupiMembershipOrder/);
+  assert.match(membershipTsx, /createDirectUpiMembershipOrder/);
   assert.match(membershipTsx, /Pay using UPI/);
   assert.doesNotMatch(membershipTsx, /checkout\.razorpay\.com|openRazorpayCheckout/);
   assert.match(membershipTsx, /redeemMembershipPass/);
