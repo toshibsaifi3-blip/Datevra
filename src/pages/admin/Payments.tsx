@@ -1775,8 +1775,6 @@ export default function Payments() {
                   </button>
                 </div>
               </div>
-            );
-          })()}
         </Modal>
       )}
     </div>
