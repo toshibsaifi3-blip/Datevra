@@ -24,6 +24,78 @@ import {
 } from "../_shared/upiDirect.ts";
 
 const BUCKET = "payment-proofs";
+const GEMINI_MODEL = Deno.env.get("DATEVRA_PAYMENT_VISION_MODEL")?.trim() || "gemini-3.6-flash";
+
+type ScreenshotAnalysis = {
+  receipt_visible: boolean;
+  utr: string | null;
+  payment_date: string | null;
+  amount_inr: number | null;
+  confidence: number;
+  ai_generated_probability: number;
+  edited_or_composited_probability: number;
+  reasons: string[];
+};
+
+function indiaDate(value: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(value);
+}
+
+function base64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+  }
+  return btoa(binary);
+}
+
+async function analyzeScreenshot(bytes: Uint8Array, mimeType: string): Promise<ScreenshotAnalysis> {
+  const apiKey = Deno.env.get("GEMINI_API_KEY")?.trim();
+  if (!apiKey) throw new Error("SCREENSHOT_ANALYSIS_NOT_CONFIGURED");
+  const raw = new TextDecoder("latin1").decode(bytes).toLowerCase();
+  const editorMarkers = ["midjourney", "stable diffusion", "dall-e", "openai", "gemini", "adobe firefly", "comfyui", "automatic1111"];
+  const metadataMarkers = editorMarkers.filter((marker) => raw.includes(marker));
+  const prompt = `You are a strict payment-receipt OCR and image-forensics checker. Inspect this single UPI payment screenshot.
+Return ONLY JSON with this exact shape:
+{"receipt_visible":boolean,"utr":string|null,"payment_date":"YYYY-MM-DD"|null,"amount_inr":number|null,"confidence":number,"ai_generated_probability":number,"edited_or_composited_probability":number,"reasons":string[]}
+Rules:
+- Transcribe the UTR/reference number exactly as visibly printed. Never infer missing digits.
+- Extract the actual transaction date (not phone status-bar date) as YYYY-MM-DD.
+- Extract the exact paid amount in INR as a decimal number.
+- If any field is not clearly legible, return null for that field and lower confidence.
+- Assess visible signs that this receipt image is AI-generated, synthetically recreated, or composited/edited. These probabilities are heuristic visual-risk estimates, not proof.
+- Do not assume a receipt is genuine merely because it looks realistic.
+- Do not output Markdown or any text outside the JSON.`;
+  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+    body: JSON.stringify({
+      contents: [{ parts: [{ inline_data: { mime_type: mimeType, data: base64(bytes) } }, { text: prompt }] }],
+      generationConfig: { responseMimeType: "application/json", temperature: 0, maxOutputTokens: 512 },
+    }),
+  });
+  if (!response.ok) throw new Error("SCREENSHOT_ANALYSIS_UNAVAILABLE");
+  const payload = await response.json() as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("").trim() ?? "";
+  if (!text) throw new Error("SCREENSHOT_ANALYSIS_UNAVAILABLE");
+  let parsed: ScreenshotAnalysis;
+  try { parsed = JSON.parse(text) as ScreenshotAnalysis; }
+  catch { throw new Error("SCREENSHOT_ANALYSIS_UNREADABLE"); }
+  return {
+    receipt_visible: parsed.receipt_visible === true,
+    utr: typeof parsed.utr === "string" ? parsed.utr.trim() : null,
+    payment_date: typeof parsed.payment_date === "string" ? parsed.payment_date.trim() : null,
+    amount_inr: typeof parsed.amount_inr === "number" && Number.isFinite(parsed.amount_inr) ? parsed.amount_inr : null,
+    confidence: Number(parsed.confidence ?? 0),
+    ai_generated_probability: Number(parsed.ai_generated_probability ?? 1),
+    edited_or_composited_probability: Number(parsed.edited_or_composited_probability ?? 1),
+    reasons: Array.isArray(parsed.reasons) ? parsed.reasons.filter((x): x is string => typeof x === "string").slice(0, 8) : [],
+  };
+}
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return corsPreflight();
@@ -107,9 +179,7 @@ serve(async (req) => {
   let paidAtIso: string | null = null;
   if (paidAtRaw) {
     const parsed = new Date(paidAtRaw);
-    if (!Number.isNaN(parsed.getTime())) {
-      paidAtIso = parsed.toISOString();
-    }
+    if (!Number.isNaN(parsed.getTime())) paidAtIso = parsed.toISOString();
   }
 
   const db = serviceRole();
@@ -117,7 +187,7 @@ serve(async (req) => {
   // Verify caller owns the payment before touching Storage
   const { data: paymentRow, error: payErr } = await db
     .from("payments")
-    .select("id, user_id, status, datevra_order_id")
+    .select("id, user_id, status, datevra_order_id, amount, amount_paise, method")
     .eq("id", paymentId)
     .eq("gateway", "direct_upi")
     .maybeSingle();
@@ -133,6 +203,30 @@ serve(async (req) => {
   }
   if (datevraOrderId && paymentRow.datevra_order_id && paymentRow.datevra_order_id !== datevraOrderId) {
     return json({ error: "ORDER_REFERENCE_MISMATCH", message: "Order reference does not match this payment." }, 400);
+  }
+
+  const analysis: ScreenshotAnalysis = await analyzeScreenshot(bytes, fileCheck.mimeType);
+  const screenshotUtr = validateAndNormalizeUtr(analysis.utr);
+  const paidAtDate = indiaDate(parsedPaidAt);
+  const todayIndia = indiaDate(new Date());
+  const expectedAmountPaise = Number(paymentRow.amount_paise ?? Math.round(Number(paymentRow.amount) * 100));
+  const extractedAmountPaise = analysis.amount_inr === null ? null : Math.round(analysis.amount_inr * 100);
+  const editorMarkers = ["midjourney", "stable diffusion", "dall-e", "openai", "gemini", "adobe firefly", "comfyui", "automatic1111"];
+  const rawImageText = new TextDecoder("latin1").decode(bytes).toLowerCase();
+  const metadataMarkers = editorMarkers.filter((marker) => rawImageText.includes(marker));
+
+  if (!analysis.receipt_visible || analysis.confidence < 0.80 || !screenshotUtr.valid ||
+      screenshotUtr.normalized !== utrCheck.normalized) {
+    return json({ error: "SCREENSHOT_UTR_MISMATCH", message: "The UTR in the screenshot could not be confidently matched with the UTR you entered. Upload the original payment receipt." }, 422);
+  }
+  if (!analysis.payment_date || analysis.payment_date !== todayIndia || analysis.payment_date !== paidAtDate) {
+    return json({ error: "SCREENSHOT_DATE_MISMATCH", message: "The screenshot payment date must match the payment date entered and today's date in India." }, 422);
+  }
+  if (extractedAmountPaise === null || extractedAmountPaise !== expectedAmountPaise) {
+    return json({ error: "SCREENSHOT_AMOUNT_MISMATCH", message: "The amount visible in the screenshot does not match this Datevra order." }, 422);
+  }
+  if (analysis.ai_generated_probability >= 0.65 || analysis.edited_or_composited_probability >= 0.65 || metadataMarkers.length > 0) {
+    return json({ error: "SCREENSHOT_SUSPICIOUS", message: "The screenshot has signs of synthetic generation or editing and cannot be accepted automatically." }, 422);
   }
 
   const sha256 = await computeSha256Hex(bytes);
@@ -183,5 +277,32 @@ serve(async (req) => {
     );
   }
 
-  return json(rpcRes.data, 200);
+  const resultData = rpcRes.data as Record<string, unknown>;
+  const proofData = (resultData.proof && typeof resultData.proof === "object" ? resultData.proof : {}) as Record<string, unknown>;
+  const proofId = typeof proofData.id === "string" ? proofData.id : "";
+  if (proofId) {
+    await db.from("upi_payment_proofs").update({
+      ocr_extracted_utr: screenshotUtr.normalized,
+      ocr_payment_date: analysis.payment_date,
+      ocr_amount_paise: extractedAmountPaise,
+      ocr_confidence: analysis.confidence,
+      ai_generated_suspected: analysis.ai_generated_probability >= 0.65,
+      ai_detection_confidence: analysis.ai_generated_probability,
+      image_analysis: {
+        receipt_visible: analysis.receipt_visible,
+        confidence: analysis.confidence,
+        ai_generated_probability: analysis.ai_generated_probability,
+        edited_or_composited_probability: analysis.edited_or_composited_probability,
+        reasons: analysis.reasons,
+        metadata_markers: metadataMarkers,
+        analyzed_at: new Date().toISOString(),
+        model: GEMINI_MODEL,
+      },
+    }).eq("id", proofId).eq("user_id", userId);
+  }
+  return json({ ...resultData, image_analysis: {
+    ocr_utr_match: true, same_day_match: true, amount_match: true,
+    ai_generated_probability: analysis.ai_generated_probability,
+    edited_or_composited_probability: analysis.edited_or_composited_probability,
+  } }, 200);
 });
