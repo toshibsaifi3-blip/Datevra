@@ -869,8 +869,8 @@ export default function Membership() {
                 <span className="font-display text-lg text-gradient-gold">{checkoutPlan.name}</span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-mist">Authoritative Amount</span>
-                <span className="text-ivory font-semibold">{inr(checkoutPlan.price)} INR</span>
+                <span className="text-mist">{data?.sub && checkoutPlan.priority > activeRank ? "Upgrade difference" : "Membership Amount"}</span>
+                <span className="text-ivory font-semibold">{inr(checkoutPlan.price - (data?.sub && checkoutPlan.priority > activeRank ? (plan?.price ?? 0) : 0))} INR</span>
               </div>
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="text-mist">Billing Cycle</span>
@@ -878,7 +878,7 @@ export default function Membership() {
               </div>
               {data?.sub && checkoutPlan.priority > activeRank && (
                 <p className="text-xs text-champagne pt-1 border-t border-white/10">
-                  Since you have an active {plan?.name} membership, {checkoutPlan.name} is scheduled seamlessly after your current cycle completes.
+                  Your {plan?.name} membership upgrades to {checkoutPlan.name} after payment is verified. You pay only the price difference, and your existing expiry date stays unchanged.
                 </p>
               )}
             </div>
@@ -913,7 +913,7 @@ export default function Membership() {
                     onClick={() => void handleCreateYoupiOrder()}
                     className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm font-medium disabled:opacity-50"
                   >
-                    {creatingOrder ? "Creating UPI Order…" : `Proceed to Pay ${inr(checkoutPlan.price)} using UPI`}
+                    {creatingOrder ? "Creating UPI Order…" : `Proceed to Pay ${inr(checkoutPlan.price - (data?.sub && checkoutPlan.priority > activeRank ? (plan?.price ?? 0) : 0))} using UPI`}
                   </button>
                 </div>
               </>
