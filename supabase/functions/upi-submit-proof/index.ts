@@ -24,7 +24,7 @@ import {
 } from "../_shared/upiDirect.ts";
 
 const BUCKET = "payment-proofs";
-const GEMINI_MODEL = Deno.env.get("DATEVRA_PAYMENT_VISION_MODEL")?.trim() || "gemini-3.6-flash";
+const GEMINI_MODEL = Deno.env.get("DATEVRA_PAYMENT_VISION_MODEL")?.trim() || "gemini-2.5-flash";
 
 type ScreenshotAnalysis = {
   receipt_visible: boolean;
