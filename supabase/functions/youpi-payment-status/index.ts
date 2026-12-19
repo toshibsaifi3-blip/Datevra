@@ -95,14 +95,16 @@ serve(async (req) => {
     }
   }
 
+  const amountPaise = Number(current.amount_paise ?? Number(current.amount ?? 0) * 100);
+
   return json(
     {
       paymentId: current.id,
       datevraOrderId: current.datevra_order_id ?? current.razorpay_order_id ?? null,
       gatewayPaymentId: current.gateway_payment_id ?? null,
       planId: current.plan_id ?? null,
-      amount: current.amount ?? 0,
-      amountPaise: current.amount_paise ?? null,
+      amount: amountPaise / 100,
+      amountPaise,
       currency: current.currency ?? "INR",
       status: current.status,
       gatewayStatus: current.gateway_status ?? null,

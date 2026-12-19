@@ -3,6 +3,7 @@ import {
   SIGNATURE_MONTHLY_DATE_INVITATION_LIMIT,
   SUBSCRIPTION_COMPARISON_ROWS,
 } from "../lib/subscriptionPlans";
+import { formatInrPaise, getMembershipPriceBreakdown } from "../lib/membershipPricing";
 
 function renderCellValue(value: string, isPrive: boolean) {
   if (value === "✓") {
@@ -38,6 +39,33 @@ function renderCellValue(value: string, isPrive: boolean) {
  * champagne / rose-gold glass surface aesthetic.
  */
 export function SubscriptionComparisonTable() {
+  const selectPrice = getMembershipPriceBreakdown(PLANS.find((p) => p.id === "connect")!.price);
+  const signaturePrice = getMembershipPriceBreakdown(PLANS.find((p) => p.id === "plus")!.price);
+  const privePrice = getMembershipPriceBreakdown(PLANS.find((p) => p.id === "elite")!.price);
+  const rows = [
+    {
+      id: "plan-price",
+      feature: "Plan price (excl. GST)",
+      select: formatInrPaise(selectPrice.basePaise),
+      signature: formatInrPaise(signaturePrice.basePaise),
+      prive: formatInrPaise(privePrice.basePaise),
+    },
+    {
+      id: "gst",
+      feature: "GST (18%)",
+      select: formatInrPaise(selectPrice.gstPaise),
+      signature: formatInrPaise(signaturePrice.gstPaise),
+      prive: formatInrPaise(privePrice.gstPaise),
+    },
+    {
+      id: "total-payable",
+      feature: "Total payable (incl. GST)",
+      select: formatInrPaise(selectPrice.totalPaise),
+      signature: formatInrPaise(signaturePrice.totalPaise),
+      prive: formatInrPaise(privePrice.totalPaise),
+    },
+    ...SUBSCRIPTION_COMPARISON_ROWS,
+  ];
   return (
     <div className="space-y-4">
       <div className="glass-strong glow-border rounded-[2rem] overflow-hidden">
@@ -69,7 +97,7 @@ export function SubscriptionComparisonTable() {
                         {p.name}
                       </span>
                       <span className="block text-[0.72rem] text-mist font-normal mt-0.5">
-                        ₹{p.price.toLocaleString("en-IN")}/mo
+                        {formatInrPaise(getMembershipPriceBreakdown(p.price).totalPaise)}/mo incl. GST
                       </span>
                     </th>
                   );
@@ -77,7 +105,7 @@ export function SubscriptionComparisonTable() {
               </tr>
             </thead>
             <tbody>
-              {SUBSCRIPTION_COMPARISON_ROWS.map((row, idx) => (
+              {rows.map((row, idx) => (
                 <tr
                   key={row.id}
                   className={`border-b border-white/5 last:border-0 ${

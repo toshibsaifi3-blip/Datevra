@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { PageHero, Reveal, SectionHead, Badge } from "../../components/ui";
 import { SubscriptionComparisonTable } from "../../components/SubscriptionComparisonTable";
 import { PLANS, MEMBERSHIP_DISCLAIMER } from "../../data/seed";
+import { formatInrPaise, getMembershipPriceBreakdown } from "../../lib/membershipPricing";
 
 export default function MembershipPublic() {
   return (
@@ -31,6 +32,7 @@ export default function MembershipPublic() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-y-7 md:gap-6 items-stretch">
           {PLANS.map((p, i) => {
             const elite = p.id === "elite";
+            const price = getMembershipPriceBreakdown(p.price);
             return (
               <Reveal key={p.id} delay={i * 0.1} className="h-full">
                 <motion.div
@@ -66,10 +68,24 @@ export default function MembershipPublic() {
                     <p className="text-sm text-mist mt-1.5 leading-relaxed">{p.description}</p>
                     <p className="mt-6">
                       <span className="font-display text-4xl sm:text-5xl text-gradient-gold font-semibold">
-                        ₹{p.price.toLocaleString("en-IN")}
+                        {formatInrPaise(price.totalPaise)}
                       </span>
-                      <span className="text-mist text-sm"> /month</span>
+                      <span className="text-mist text-sm"> /month incl. GST</span>
                     </p>
+                    <div className="mt-3 rounded-xl border border-white/10 bg-black/10 px-3 py-2.5 space-y-1.5 text-xs text-mist">
+                      <div className="flex items-center justify-between gap-3">
+                        <span>Plan price (excl. GST)</span>
+                        <span className="text-ivory-dim">{formatInrPaise(price.basePaise)}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-3">
+                        <span>GST (18%)</span>
+                        <span className="text-ivory-dim">{formatInrPaise(price.gstPaise)}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-3 border-t border-white/10 pt-1.5 text-ivory">
+                        <span>Total payable</span>
+                        <span className="font-semibold">{formatInrPaise(price.totalPaise)}</span>
+                      </div>
+                    </div>
                     <p className="mt-2 text-xs text-mist/75">{p.badge}</p>
                     <div className="ornament-divider my-6 max-w-[10rem]">
                       <span className="text-sm">✦</span>
@@ -107,6 +123,9 @@ export default function MembershipPublic() {
         <Reveal className="mt-10 text-center">
           <p className="text-sm text-ivory-dim/80">
             Billed monthly · pay using UPI · cancel anytime
+          </p>
+          <p className="mt-2 text-xs text-mist/70">
+            Plan prices are shown before GST. 18% GST is added to the amount payable.
           </p>
           <p className="mt-4 max-w-3xl mx-auto text-xs text-mist/80 leading-relaxed border border-champagne/20 rounded-2xl px-6 py-4 bg-white/[0.02]">
             {MEMBERSHIP_DISCLAIMER}

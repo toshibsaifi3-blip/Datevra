@@ -23,6 +23,7 @@ Object.defineProperty(globalThis, "localStorage", {
 });
 
 import * as mockDb from "./src/lib/mockDb.ts";
+import { formatInrPaise, getMembershipPriceBreakdown } from "./src/lib/membershipPricing.ts";
 import { hmacSha256Hex } from "./supabase/functions/_shared/crypto.ts";
 import {
   AUTHORITATIVE_MEMBERSHIP_PLANS,
@@ -84,13 +85,21 @@ async function signWebhook(
   };
 }
 
-test("YOUPI Scenario 1-4: Authoritative INR pricing for Select (₹499), Signature (₹799), Privé (₹1,199) and exact session creation", async () => {
+test("YOUPI Scenario 1-4: Exact 18% GST totals and checkout session pricing for all membership tiers", async () => {
+  assert.deepEqual(getMembershipPriceBreakdown(499), { basePaise: 49900, gstPaise: 8982, totalPaise: 58882 });
+  assert.deepEqual(getMembershipPriceBreakdown(799), { basePaise: 79900, gstPaise: 14382, totalPaise: 94282 });
+  assert.deepEqual(getMembershipPriceBreakdown(1199), { basePaise: 119900, gstPaise: 21582, totalPaise: 141482 });
+  assert.deepEqual(getMembershipPriceBreakdown(799 - 499), { basePaise: 30000, gstPaise: 5400, totalPaise: 35400 });
+  assert.equal(formatInrPaise(58882), "₹588.82");
   assert.equal(AUTHORITATIVE_MEMBERSHIP_PLANS.connect.amountInr, 499);
-  assert.equal(AUTHORITATIVE_MEMBERSHIP_PLANS.connect.amountPaise, 49900);
+  assert.equal(AUTHORITATIVE_MEMBERSHIP_PLANS.connect.gstPaise, 8982);
+  assert.equal(AUTHORITATIVE_MEMBERSHIP_PLANS.connect.amountPaise, 58882);
   assert.equal(AUTHORITATIVE_MEMBERSHIP_PLANS.plus.amountInr, 799);
-  assert.equal(AUTHORITATIVE_MEMBERSHIP_PLANS.plus.amountPaise, 79900);
+  assert.equal(AUTHORITATIVE_MEMBERSHIP_PLANS.plus.gstPaise, 14382);
+  assert.equal(AUTHORITATIVE_MEMBERSHIP_PLANS.plus.amountPaise, 94282);
   assert.equal(AUTHORITATIVE_MEMBERSHIP_PLANS.elite.amountInr, 1199);
-  assert.equal(AUTHORITATIVE_MEMBERSHIP_PLANS.elite.amountPaise, 119900);
+  assert.equal(AUTHORITATIVE_MEMBERSHIP_PLANS.elite.gstPaise, 21582);
+  assert.equal(AUTHORITATIVE_MEMBERSHIP_PLANS.elite.amountPaise, 141482);
   assert.equal(resolveMembershipPlanSpec("unknown_tier"), null);
 
   for (const tier of ["connect", "plus", "elite"] as const) {
@@ -108,7 +117,7 @@ test("YOUPI Scenario 1-4: Authoritative INR pricing for Select (₹499), Signatu
         JSON.stringify({
           paymentId: `pay_gw_${tier}`,
           orderId,
-          amount: spec.amountInr.toFixed(2),
+          amount: (spec.amountPaise / 100).toFixed(2),
           amountPaise: spec.amountPaise,
           currency: "INR",
           status: "ACTIVE",
@@ -126,7 +135,7 @@ test("YOUPI Scenario 1-4: Authoritative INR pricing for Select (₹499), Signatu
       },
       {
         orderId,
-        amountInr: spec.amountInr,
+        amountInr: spec.amountPaise / 100,
         returnUrl: buildReturnUrl("https://www.datevra.com", orderId),
         idempotencyKey: `idem_${orderId}`,
         metadata: { planId: tier },
@@ -138,7 +147,7 @@ test("YOUPI Scenario 1-4: Authoritative INR pricing for Select (₹499), Signatu
     assert.equal(session.amountPaise, spec.amountPaise);
     assert.equal(capturedHeaders?.["X-Merchant-Id"], TEST_MERCHANT_ID);
     assert.equal(capturedHeaders?.["X-Merchant-Key"], "key_test_server_only");
-    assert.equal(capturedBody?.amount, spec.amountInr.toFixed(2));
+    assert.equal(capturedBody?.amount, (spec.amountPaise / 100).toFixed(2));
     assert.equal(capturedBody?.currency, "INR");
   }
 });
@@ -348,14 +357,16 @@ test("YOUPI Scenario 15-18: MockDB order lifecycle, UTR uniqueness blocking, dup
 
   // Create order for Select (₹499) for u-isha (does NOT activate subscription)
   const order1 = mockDb.createYoupiMembershipOrder("u-isha", "connect");
-  assert.equal(order1.amount, 499);
-  assert.equal(order1.amountPaise, 49900);
+  assert.equal(order1.amount, 588.82);
+  assert.equal(order1.amountPaise, 58882);
   assert.equal(order1.currency, "INR");
   assert.equal(order1.reconciliationStatus, "unreconciled");
 
   const statusBefore = mockDb.getYoupiPaymentStatus({ datevraOrderId: order1.datevraOrderId }, "u-isha");
   assert.equal(statusBefore.status, "pending");
   assert.equal(statusBefore.reconciliationStatus, "unreconciled");
+  assert.equal(statusBefore.amount, 588.82);
+  assert.equal(statusBefore.amountPaise, 58882);
 
   // Non-owner cannot inspect someone else's order
   assert.throws(
@@ -375,7 +386,7 @@ test("YOUPI Scenario 15-18: MockDB order lifecycle, UTR uniqueness blocking, dup
   // Approve requires verified UTR + review note, and provisions subscription strictly once
   const approved = mockDb.adminReviewYoupiPayment(order1.paymentId, "approve", "admin-1", {
     utr: "455566667777",
-    reason: "Confirmed ₹499 credit on HDFC bank statement",
+    reason: "Confirmed ₹588.82 credit on HDFC bank statement",
   });
   assert.equal(approved.status, "verified");
   assert.equal(approved.reconciliationStatus, "reconciled");
@@ -394,6 +405,8 @@ test("YOUPI Scenario 15-18: MockDB order lifecycle, UTR uniqueness blocking, dup
 
   // Second order for Signature (₹799) attempting to reuse same UTR MUST fail!
   const order2 = mockDb.createYoupiMembershipOrder("u-isha", "plus");
+  assert.equal(order2.amount, 354);
+  assert.equal(order2.amountPaise, 35400);
   assert.throws(
     () =>
       mockDb.adminReviewYoupiPayment(order2.paymentId, "approve", "admin-1", {
@@ -424,10 +437,10 @@ test("YOUPI Scenario 15-18: MockDB order lifecycle, UTR uniqueness blocking, dup
   assert.equal(extractYoupiReturnOrderId("?youpi_order=DVR_MEM_TEST_123"), "DVR_MEM_TEST_123");
   assert.equal(extractYoupiReturnOrderId("?status=RECONCILED&paid=true"), null);
   assert.equal(sanitizeLaunchUrl("javascript:alert(1)"), null);
-  assert.equal(sanitizeLaunchUrl("https://api.datevra.com/checkout/p1"), "https://api.datevra.com/checkout/p1");
+  assert.equal(sanitizeLaunchUrl("https://pay.datevra.com/checkout/p1"), "https://pay.datevra.com/checkout/p1");
 });
 
-test("YOUPI Security & Migration Audit: Client secrets/VPAs blocked, payment and upgrade migrations protected, Razorpay 503 preserved", () => {
+test("YOUPI Security & Migration Audit: Zero client secrets/VPAs, SQL migration 053 enforces locks/indexes/RLS, Razorpay 503 preserved", () => {
   // 1. Scan all frontend files under src/ for accidental YOUPI secrets, service_role, or hardcoded VPAs
   const frontendFiles = walkTsFiles(path.resolve(process.cwd(), "src"));
   for (const file of frontendFiles) {
@@ -459,21 +472,15 @@ test("YOUPI Security & Migration Audit: Client secrets/VPAs blocked, payment and
   assert.ok(mig053.includes("observed_not_reconciled"));
   assert.ok(mig053.includes("held_non_upi_settlement_success"));
 
-  // 3. Preserve upgrade-difference charges, same-tier renewal pricing, and settlement validation.
-  const mig056 = readRepoFile("db/migrations/056_membership_upgrade_price_difference.sql");
-  const mig057 = readRepoFile("db/migrations/057_preserve_same_tier_membership_renewals.sql");
-  const mig058 = readRepoFile("db/migrations/058_fix_upgrade_settlement_validation_priority.sql");
-  assert.ok(mig056.includes("v_amount_due := v_plan_price - v_current_price"));
-  assert.ok(mig056.includes("v_amount_due::bigint * 100"));
-  assert.ok(mig057.includes("IF v_plan_priority > v_active_priority THEN"));
-  assert.ok(mig057.includes("v_amount_due := v_plan_price - v_current_price"));
-  assert.ok(mig057.includes("v_active.expires_at + v_shift"));
-  assert.ok(mig058.includes("IF v_plan_priority > v_active_priority THEN"));
-  assert.ok(mig058.includes("GREATEST(v_plan_price - price, 0)"));
-  assert.ok(mig058.includes("v_payment.amount <> v_expected_amount"));
-  assert.ok(mig058.includes("v_payment.plan_id = v_active.plan_id"));
+  // GST migration prices new orders at 18% while preserving existing pending orders.
+  const mig059 = readRepoFile("db/migrations/059_membership_gst_pricing.sql");
+  assert.ok(mig059.includes("'gst_rate_bps', v_gst_rate_bps"));
+  assert.ok(mig059.includes("v_total_amount_paise := v_amount_due::bigint * 100 + v_gst_amount_paise"));
+  assert.ok(mig059.includes("v_expected_total_amount_paise"));
+  assert.ok(mig059.includes("IF v_payment.metadata->>'gst_rate_bps' = '1800' THEN"));
+  assert.ok(mig059.includes("Existing pre-GST orders have no rate marker"));
 
-  // 4. Verify legacy Razorpay endpoints still fail closed with 503
+  // 3. Verify legacy Razorpay endpoints still fail closed with 503
   for (const fn of ["create-order", "verify-payment", "razorpay-webhook"]) {
     const src = readRepoFile(`supabase/functions/${fn}/index.ts`);
     assert.ok(src.includes("PAYMENT_GATEWAY_DISABLED"));

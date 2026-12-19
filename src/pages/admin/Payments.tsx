@@ -26,6 +26,7 @@ import type {
 } from "../../lib/types";
 import { useAsync, useBackend } from "../../lib/data";
 import { useAuth } from "../../context/AuthContext";
+import { formatInrPaise } from "../../lib/membershipPricing";
 import {
   analyzeDuplicatePaymentsAndUtrs,
   describeYoupiPaymentStatus,
@@ -55,6 +56,15 @@ const ITEMS_PER_PAGE = 10;
 
 type SortField = "createdAt" | "amount";
 type SortOrder = "asc" | "desc";
+
+const capturedAmountInr = (payment: Payment) =>
+  payment.gateway === "youpi_pg" && payment.amountPaise != null
+    ? payment.amountPaise / 100
+    : payment.amount;
+const paymentAmountLabel = (payment: Payment) =>
+  payment.gateway === "youpi_pg" && payment.amountPaise != null
+    ? formatInrPaise(payment.amountPaise)
+    : inr(payment.amount);
 
 export default function Payments() {
   const { session } = useAuth();
@@ -150,12 +160,12 @@ export default function Payments() {
 
     for (const p of paymentsRaw) {
       if (p.status === "verified") {
-        grossCaptured += p.amount;
+        grossCaptured += capturedAmountInr(p);
         netRevenue += p.amount;
         verifiedCount++;
       } else if (p.status === "refunded") {
-        grossCaptured += p.amount; // Captured originally before refund
-        totalRefunds += p.amount;
+        grossCaptured += capturedAmountInr(p); // Captured originally before refund
+        totalRefunds += capturedAmountInr(p);
         refundedCount++;
       } else if (p.status === "pending") {
         pendingCount++;
@@ -352,7 +362,7 @@ export default function Payments() {
       await db.refundPayment(p.id, actor, refundReason.trim());
       refreshPayments();
       toast(
-        `Refund of ${inr(p.amount)} recorded in ledger and entitlements reconciled`,
+        `Refund of ${paymentAmountLabel(p)} recorded in ledger and entitlements reconciled`,
         "gold",
       );
     } catch (e) {
@@ -450,7 +460,7 @@ export default function Payments() {
               <Receipt className="w-4 h-4 text-emerald-400" />
             </div>
             <p className="font-display text-2xl md:text-3xl font-semibold text-ivory mt-2">
-              {inr(financialMetrics.grossCaptured)}
+              {formatInrPaise(Math.round(financialMetrics.grossCaptured * 100))}
             </p>
             <p className="text-[0.68rem] text-emerald-400/80 mt-1">
               {financialMetrics.verifiedCount + financialMetrics.refundedCount} transactions captured
@@ -464,7 +474,7 @@ export default function Payments() {
               <RotateCcw className="w-4 h-4 text-rose-400" />
             </div>
             <p className="font-display text-2xl md:text-3xl font-semibold text-rose-300 mt-2">
-              {inr(financialMetrics.totalRefunds)}
+              {formatInrPaise(Math.round(financialMetrics.totalRefunds * 100))}
             </p>
             <p className="text-[0.68rem] text-rose-300/80 mt-1">
               {financialMetrics.refundedCount} refunded transaction{financialMetrics.refundedCount === 1 ? "" : "s"}
@@ -752,7 +762,7 @@ export default function Payments() {
 
                         {/* Amount */}
                         <td className={`${tdCls} text-champagne font-medium whitespace-nowrap text-base`}>
-                          {inr(p.amount)}
+                          {paymentAmountLabel(p)}
                         </td>
 
                         {/* Gateway Reference */}
@@ -1021,7 +1031,7 @@ export default function Payments() {
               <div className="space-y-5">
                 <p className="text-sm text-ivory-dim leading-relaxed">
                   You are recording a full refund of{" "}
-                  <strong className="text-champagne font-semibold">{inr(refundTarget.amount)}</strong>{" "}
+                  <strong className="text-champagne font-semibold">{paymentAmountLabel(refundTarget)}</strong>{" "}
                   for member{" "}
                   <strong className="text-ivory">{u?.firstName ?? "Unknown Member"}</strong>.
                 </p>
@@ -1129,7 +1139,7 @@ export default function Payments() {
                   <div className="flex items-center gap-2">
                     <span className="text-mist">Amount:</span>
                     <span className="text-base font-semibold text-champagne">
-                      {inr(inspectPayment.amount)}
+                      {paymentAmountLabel(inspectPayment)}
                     </span>
                   </div>
                   <div className="flex items-center gap-2">

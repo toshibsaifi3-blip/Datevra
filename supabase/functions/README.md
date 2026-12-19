@@ -8,7 +8,7 @@ Online membership payments run through **Datevra × YOUPI-PG (Self-Hosted UPI)**
 
 | Function | Route | Status / Purpose |
 |---|---|---|
-| `youpi-create-order` | `POST /functions/v1/youpi-create-order` | **Active** — Authenticated member endpoint. Resolves authoritative tier price (`Select ₹499`, `Signature ₹799`, `Privé ₹1,199`), inserts pending order, creates YOUPI-PG UPI checkout session, returns dynamic `checkoutUrl`. |
+| `youpi-create-order` | `POST /functions/v1/youpi-create-order` | **Active** — Authenticated member endpoint. Resolves the pre-GST plan amount (`Select ₹499`, `Signature ₹799`, `Privé ₹1,199`), adds 18% GST, inserts a pending order for the exact payable total (`₹588.82`, `₹942.82`, `₹1,414.82`), creates the YOUPI-PG UPI checkout session, and returns its dynamic `checkoutUrl`. |
 | `youpi-webhook` | `POST /functions/v1/youpi-webhook` | **Active** — Raw-body HMAC-SHA256 verified YOUPI-PG webhook receiver. Activates memberships **only** on `RECONCILED` + `settlementState === 'RECONCILED'` + `method === 'UPI'` with unique UTR and exact `amountPaise`. |
 | `youpi-payment-status` | `POST /functions/v1/youpi-payment-status` | **Active** — Authenticated owner/admin status lookup. Never activates memberships; syncs non-activating gateway observations (`OBSERVED_SUCCESS`, `FAILED`, `EXPIRED`, `CANCELLED`). |
 | `youpi-admin-review` | `POST /functions/v1/youpi-admin-review` | **Active** — Authenticated admin manual review (`approve` with UTR, `hold`, `reject`). |
@@ -19,7 +19,7 @@ Online membership payments run through **Datevra × YOUPI-PG (Self-Hosted UPI)**
 
 Shared code lives in `_shared/`:
 - `crypto.ts` — Generic WebCrypto HMAC-SHA256 & constant-time comparison helpers.
-- `youpi.ts` — YOUPI-PG webhook raw-body HMAC verification, timestamp/delivery binding, authoritative INR plan pricing, and gateway HTTP helpers.
+- `youpi.ts` — YOUPI-PG webhook raw-body HMAC verification, timestamp/delivery binding, authoritative pre-GST plan pricing, and gateway HTTP helpers.
 - `supabase.ts` — Member-JWT identification, service-role client, and DB activation/reconciliation RPC helpers.
 - `email.ts` — Resend REST API confirmation email sender (`RESEND_API_KEY`, `RESERVATION_EMAIL_FROM`).
 

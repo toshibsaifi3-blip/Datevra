@@ -1,75 +1,65 @@
-# Datevra × YOUPI-PG UPI Deployment
+# Datevra × YOUPI-PG Self-Hosted UPI Deployment Guide
 
-## Components
+## 1. Architecture & Compatibility Assessment (Vercel + Supabase + YOUPI-PG)
 
-| Component | Production location | Role |
+| Component | Recommended Runtime | Reason |
 |---|---|---|
-| Datevra web app | `https://www.datevra.com` | Branded membership checkout and authenticated status view |
-| Datevra payment bridge | Supabase project `buendstsgzdcmzaodurp` | Authenticated order/status/admin functions, HMAC webhook verification, and atomic payment/membership RPCs |
-| YOUPI-PG gateway | Railway project `Datevra YOUPI-PG`, service `youpi-pg` | Hosted UPI session, dynamic QR/intent, merchant admin, and statement reconciliation |
+| **Datevra Web App** (`src/`, `vite`) | **Vercel** (`https://www.datevra.com`) | Static SPA served via existing `/vercel.json`. |
+| **Datevra Payment Bridge** (`youpi-create-order`, `youpi-webhook`, `youpi-payment-status`, `youpi-admin-review`) | **Supabase Edge Functions** (`buendstsgzdcmzaodurp`) | Keeps `YOUPI_MERCHANT_API_KEY`, `YOUPI_WEBHOOK_SECRET`, and `SUPABASE_SERVICE_ROLE_KEY` strictly server-side; executes atomic locked PostgreSQL RPCs (`053_youpi_pg_upi_payments.sql`). |
+| **YOUPI-PG Gateway** (`payment-api`, `checkout-portal`, `merchant-admin`, observers) | **Persistent Node.js 24 host** (Railway, Fly.io, Render Persistent Disk, or Linux VPS at `https://pay.datevra.com`) — **or** Vercel Services *only after* replacing SQLite with PostgreSQL + external workers | Audited upstream `youpi-pg/packages/db/src/database.js` uses `node:sqlite` (`./data/youpi_pg.sqlite`) and `apps/payment-api/src/index.js` runs persistent background intervals (`queueSyncDaemon`, `webhookRetryDaemon`, `ObserverPollerService`) + in-memory SSE streams. Per upstream `youpi-pg/docs/DEPLOYMENT.md`, Vercel Services is beta and ephemeral serverless disks are unsafe for SQLite/background pollers without migrating to PostgreSQL first. |
 
-The gateway uses SQLite and background workers, so it runs on a persistent Railway service with `/app/data` mounted to its persistent volume. The production service listens on port `6100`. The custom domain is `api.datevra.com` and also serves the checkout portal.
+An adapted Vercel Services routing reference is provided in `deploy/youpi-pg/vercel.services.reference.json` for evaluation if/when YOUPI-PG is backed by external PostgreSQL + worker processes.
 
-## Production database and Edge Functions
+---
 
-The production schema already contains the YOUPI-PG payment migration (`053`) and membership upgrade migrations (`056`, `057`, `058`). These migrations are recorded as applied. Inspect the live migration history and schema before changing DDL; do not replay them or the fresh-database setup against production.
+## 2. Database Migration (`buendstsgzdcmzaodurp`)
 
-The following Edge Functions are already deployed and active:
+1. Run the read-only inspection script first:
+   - `db/migrations/053_youpi_pg_read_only_preflight.sql`
+2. Take a restorable database backup / snapshot in Supabase before applying schema changes.
+3. Apply:
+   - `db/migrations/053_youpi_pg_upi_payments.sql`
 
-- `youpi-create-order` — authenticates the member, reads the canonical plan and upgrade amount from the database, creates a pending payment, then requests a gateway checkout session.
-- `youpi-webhook` — accepts requests without a user JWT, but verifies raw-body HMAC, timestamp, delivery, event, merchant, amount, currency and UPI method before processing.
-- `youpi-payment-status` — owner/admin status lookup and non-activating observation sync.
-- `youpi-admin-review` — authenticated admin review. Approval requires a reason and bank-statement confirmation.
+---
 
-The production function entrypoints currently match `supabase/functions/`. Keep the gateway webhook's Supabase `verify_jwt` setting disabled; the HMAC check is its authentication. Keep JWT verification enabled for the member and admin functions.
+## 3. Supabase Edge Function Secrets (`supabase secrets set`)
 
-## Provider setup
-
-Set these as Supabase Edge Function secrets only. Never place them in `VITE_*`, frontend code, a checked-in `.env`, or logs:
-
-```text
-YOUPI_API_URL=https://api.datevra.com
-YOUPI_MERCHANT_ID=<issued during merchant onboarding>
-YOUPI_MERCHANT_API_KEY=<issued during merchant onboarding>
-YOUPI_WEBHOOK_SECRET=<issued during merchant onboarding>
-DATEVRA_PUBLIC_SITE_URL=https://www.datevra.com
-```
-
-Configure the merchant in YOUPI Merchant Admin with the webhook URL:
-
-```text
-https://buendstsgzdcmzaodurp.supabase.co/functions/v1/youpi-webhook
-```
-
-Complete all required provider onboarding/KYC and add the verified UPI receiving account through Merchant Admin. Datevra does not contain a hard-coded VPA or static QR.
-
-## Railway domain status
-
-Railway currently reports the custom domain as unverified because the DNS records are absent. The required records shown for this service on 2026-12-19 are:
-
-| Type | Host | Value |
-|---|---|---|
-| CNAME | `api` | `hvc8pqn8.up.railway.app` |
-| TXT | `_railway-verify.api` | `railway-verify=781b3077c8c25ca8005bde4e6f0d57f68a3b7758a79833014f6cc2cd849955fb` |
-
-Check Railway's domain status for the current values before changing DNS. Do not replace the `datevra.com` apex or `www` records; only configure the `api` subdomain entries. Enable customer checkout only after Railway verifies DNS and its TLS certificate.
-
-## Settlement rules
-
-- `OBSERVED_SUCCESS` means an alert was seen; it does not prove that funds settled.
-- Only a signed `RECONCILED` event with `settlementState: "RECONCILED"`, `method: "UPI"`, matching INR amount and a unique UTR may activate membership automatically.
-- A customer screenshot, SMS, typed UTR, checkout redirect or browser success event is never proof of settlement.
-- An authenticated admin may manually reconcile only after checking the matching bank statement. A typed UTR without that bank-side check must remain pending.
-- YOUPI-PG has no direct bank API. Automatic bank verification is not available unless a trusted bank feed/API is separately configured. Statement import can provide trusted reconciliation when the imported line matches account, amount and UTR.
-- Membership upgrades charge the difference between the current and selected tier and preserve the current expiry. Same-tier renewal charges the full tier price.
-
-## Verification
-
-From the Datevra repository root, run:
+Never expose any of these in Vercel client variables or `VITE_*`:
 
 ```bash
-npx --yes tsx --test test_youpi_upi_integration.ts
-npm run build
+supabase secrets set \
+  YOUPI_API_URL="https://pay.datevra.com" \
+  YOUPI_MERCHANT_ID="<merchant_id_from_youpi>" \
+  YOUPI_MERCHANT_API_KEY="<merchant_api_key_from_youpi>" \
+  YOUPI_WEBHOOK_SECRET="<merchant_webhook_secret_from_youpi>" \
+  DATEVRA_PUBLIC_SITE_URL="https://www.datevra.com"
 ```
 
-These checks do not create live charges. Run a real end-to-end payment only after merchant onboarding, domain verification, receiving-account setup and statement reconciliation are configured. Confirm the resulting bank statement line, signed webhook, payment status and membership activation together.
+Deploy all four Edge Functions (`youpi-create-order`, `youpi-webhook`, `youpi-payment-status`, `youpi-admin-review`). Note that `youpi-webhook` receives gateway HMAC-signed webhooks directly and verifies `X-Gateway-Signature` on the raw request body (`verify_jwt = false` on `youpi-webhook` when deploying via Supabase CLI so gateway webhooks can reach it, while `youpi-create-order`, `youpi-payment-status`, and `youpi-admin-review` enforce Datevra member/admin JWT authentication).
+
+---
+
+## 4. Gateway Hosting & Domain Setup (`pay.datevra.com`)
+
+1. Deploy `https://github.com/youpi-pg/YouPI-PG` on a persistent Node.js 24 service (with persistent volume for `/app/data` or after migrating `packages/db` to PostgreSQL).
+2. Set gateway environment variables:
+   - `BASE_PAYMENT_API_URL=https://pay.datevra.com`
+   - `BASE_CHECKOUT_URL=https://pay.datevra.com`
+   - `YOUPI_ALLOWED_ORIGINS=https://www.datevra.com`
+   - `YOUPI_ALLOWED_RETURN_ORIGINS=https://www.datevra.com`
+   - Strong generated 64-hex `ENCRYPTION_MASTER_KEY`, `JWT_SECRET`, `ADMIN_API_TOKEN`, `INITIAL_ADMIN_EMAIL`, `INITIAL_ADMIN_PASSWORD`.
+3. Configure DNS: point `pay.datevra.com` (`CNAME` / `A`) to your gateway reverse proxy with TLS enabled.
+4. Register the `Datevra` merchant profile & webhook (`https://buendstsgzdcmzaodurp.supabase.co/functions/v1/youpi-webhook`):
+   ```bash
+   YOUPI_API_URL=https://pay.datevra.com YOUPI_ADMIN_TOKEN=<token> node deploy/youpi-pg/merchant-bootstrap.mjs
+   ```
+5. Sign in to **YOUPI Merchant Admin** (`https://pay.datevra.com/admin`):
+   - Add your live **UPI Receiving Account** (UPI ID / VPA + Payee Name). Datevra **never** hardcodes any VPA or static QR in frontend code; `youpi-pg` dynamically generates each QR session from Merchant Admin.
+   - Configure bank-statement reconciliation (CSV/PDF statement import in Merchant Admin / Statement Reconciliation) and/or Android SMS / Gmail observers so settled credits emit **`RECONCILED`** (`settlementState: "RECONCILED"`) webhooks.
+
+---
+
+## 5. Honest Operational Reminders
+
+- Direct bank API auto-verification is **not** available from YOUPI-PG on its own; automatic activation requires either a bank-statement import matching the UTR/amount in YOUPI-PG or an authenticated Datevra Admin confirming the UTR against the bank statement inside **Admin → Payments & Ledger → Details**.
+- Observed payment alerts (`OBSERVED_SUCCESS`) and customer return redirects (`?youpi_order=...`) intentionally **do not** activate memberships.

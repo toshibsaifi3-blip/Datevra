@@ -20,6 +20,7 @@ import {
 import type { UserProfile, Payment, Match, Subscription } from "../../lib/types";
 import { useAsync, useBackend } from "../../lib/data";
 import { useAuth } from "../../context/AuthContext";
+import { formatInrPaise } from "../../lib/membershipPricing";
 import {
   Avatar,
   EmptyState,
@@ -726,7 +727,7 @@ export default function Users() {
                             <p className="text-[0.65rem] text-mist">{fmtDate(p.createdAt)}</p>
                           </div>
                           <div className="text-right">
-                            <p className="font-mono font-medium text-ivory">{inr(p.amount)}</p>
+                            <p className="font-mono font-medium text-ivory">{p.gateway === "youpi_pg" && p.amountPaise != null ? formatInrPaise(p.amountPaise) : inr(p.amount)}</p>
                             <span
                               className={`text-[0.62rem] font-medium ${
                                 p.status === "verified"

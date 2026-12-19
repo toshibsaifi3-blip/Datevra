@@ -20,6 +20,7 @@ import { useAsync, useBackend } from "../../lib/data";
 import type { ActivityLog, Payment, UserProfile, DateApplication, DateBooking } from "../../lib/types";
 import { countActiveOnlineUsers, usePresenceClock } from "../../lib/presence";
 import { useLiveVisitorStats } from "../../lib/useLiveVisitorStats";
+import { formatInrPaise } from "../../lib/membershipPricing";
 import { EmptyState, Skeleton } from "../../components/ui";
 import { fmtDate, inr, rowCls, tdCls, thCls, timeAgo } from "./_util";
 
@@ -712,7 +713,7 @@ export default function Overview() {
                             )}
                           </td>
                           <td className={`${tdCls} whitespace-nowrap text-xs font-mono font-medium text-ivory`}>
-                            {inr(p.amount)}
+                            {p.gateway === "youpi_pg" && p.amountPaise != null ? formatInrPaise(p.amountPaise) : inr(p.amount)}
                           </td>
                           <td className={`${tdCls} whitespace-nowrap`}>
                             <span

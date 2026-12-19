@@ -23,7 +23,6 @@ export interface SubscriptionComparisonRow {
 
 /** Exact 14-row comparison table from the authoritative client specification. */
 export const SUBSCRIPTION_COMPARISON_ROWS: readonly SubscriptionComparisonRow[] = [
-  { id: "monthly-price", feature: "Monthly Price", select: "₹499", signature: "₹799", prive: "₹1,199" },
   { id: "premium-badge", feature: "Premium Badge", select: "✓", signature: "✓", prive: "Exclusive" },
   { id: "daily-super-likes", feature: "Daily Super Likes", select: "5", signature: "10", prive: "15" },
   { id: "monthly-profile-boosts", feature: "Monthly Profile Boosts", select: "3", signature: "6", prive: "12" },
@@ -42,6 +41,7 @@ export const SUBSCRIPTION_COMPARISON_ROWS: readonly SubscriptionComparisonRow[] 
 export interface PlanEntitlementSpec {
   planId: PlanId | "free";
   displayName: string;
+  /** Monthly plan amount before GST, in INR. */
   monthlyPriceInr: number;
   dailySuperLikes: number;
   monthlyProfileBoosts: number;

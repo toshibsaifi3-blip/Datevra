@@ -140,14 +140,19 @@ test("Part 1.1: Exact subscription tiers, prices (₹499/₹799/₹1,199), tagli
   assert.equal(enrichedPrive.features.length, 14);
 });
 
-test("Part 1.2: Exact 14-row SubscriptionComparisonTable renders all authoritative rows cleanly", () => {
-  assert.equal(SUBSCRIPTION_COMPARISON_ROWS.length, 14);
+test("Part 1.2: SubscriptionComparisonTable renders itemized GST pricing and all plan benefits", () => {
+  assert.equal(SUBSCRIPTION_COMPARISON_ROWS.length, 13);
 
   const html = renderToStaticMarkup(React.createElement(SubscriptionComparisonTable));
-  assert.match(html, /Monthly Price/);
+  assert.match(html, /Plan price \(excl\. GST\)/);
+  assert.match(html, /GST \(18%\)/);
+  assert.match(html, /Total payable \(incl\. GST\)/);
   assert.match(html, /₹499/);
   assert.match(html, /₹799/);
   assert.match(html, /₹1,199/);
+  assert.match(html, /₹588\.82/);
+  assert.match(html, /₹942\.82/);
+  assert.match(html, /₹1,414\.82/);
   assert.doesNotMatch(html, /1,499|1499/);
   assert.match(html, /Premium Badge/);
   assert.match(html, /Exclusive/);

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { Subscription, SubscriptionStatus, UserProfile, PlanId } from "../../lib/types";
 import { PLANS } from "../../data/seed";
+import { formatInrPaise, getMembershipPriceBreakdown } from "../../lib/membershipPricing";
 import { useAsync, useBackend } from "../../lib/data";
 import { useAuth } from "../../context/AuthContext";
 import {
@@ -321,7 +322,7 @@ export default function Memberships() {
         <SectionHead
           kicker="Plans & subscriptions"
           title="Memberships"
-          sub="Select ₹499 · Signature ₹799 · Privé ₹1,199. Membership never guarantees a match, date or romantic outcome."
+          sub="Select ₹499 + GST = ₹588.82 · Signature ₹799 + GST = ₹942.82 · Privé ₹1,199 + GST = ₹1,414.82 per month. Membership never guarantees a match, date or romantic outcome."
           align="left"
         />
 
@@ -342,6 +343,7 @@ export default function Memberships() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {plans.map((p) => {
               const count = allUsers.filter((u) => u.plan === p.id).length;
+              const price = getMembershipPriceBreakdown(p.price);
               return (
                 <motion.div
                   key={p.id}
@@ -358,9 +360,13 @@ export default function Memberships() {
                     </div>
 
                     <p className="font-display text-4xl mt-3 text-gradient-gold">
-                      {inr(p.price)}
+                      {formatInrPaise(price.totalPaise)}
                     </p>
-                    <p className="text-xs text-mist mt-1">per month</p>
+                    <p className="text-xs text-mist mt-1">per month, including GST</p>
+                    <div className="mt-2 space-y-1 text-xs text-mist">
+                      <p className="flex justify-between gap-2"><span>Plan price (excl. GST)</span><span>{formatInrPaise(price.basePaise)}</span></p>
+                      <p className="flex justify-between gap-2"><span>GST (18%)</span><span>{formatInrPaise(price.gstPaise)}</span></p>
+                    </div>
                     <p className="text-sm text-ivory-dim mt-3">{p.tagline}</p>
 
                     <ul className="mt-4 space-y-2 text-sm text-ivory-dim">
@@ -527,9 +533,9 @@ export default function Memberships() {
               className="w-full sm:w-auto min-h-[40px] bg-space-dark/80 text-xs text-ivory rounded-xl border hairline px-3 py-2 outline-none focus:border-champagne/40"
             >
               <option value="all">All Tiers</option>
-              <option value="connect">Select (₹499)</option>
-              <option value="plus">Signature (₹799)</option>
-              <option value="elite">Privé (₹1,199)</option>
+              <option value="connect">Select (₹588.82 incl. GST)</option>
+              <option value="plus">Signature (₹942.82 incl. GST)</option>
+              <option value="elite">Privé (₹1,414.82 incl. GST)</option>
             </select>
 
             {/* Sort Toggle Controls */}

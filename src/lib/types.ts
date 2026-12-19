@@ -410,6 +410,7 @@ export interface CreateYoupiOrderResult {
   checkoutUrl: string;
   gatewayStatus: string;
   reconciliationStatus: ReconciliationStatus;
+  /** Complete member payable amount in INR, including GST. */
   amount: number;
   amountPaise: number;
   currency: string;
@@ -422,6 +423,7 @@ export interface YoupiPaymentStatusResult {
   datevraOrderId: string | null;
   gatewayPaymentId: string | null;
   planId: PlanId | null;
+  /** Complete member payable amount in INR, including GST for new orders. */
   amount: number;
   amountPaise: number | null;
   currency: string;
@@ -440,6 +442,7 @@ export interface Payment {
   id: string;
   userId: string;
   kind: PaymentKind;
+  /** Ledger amount in INR; new YOUPI-PG membership rows keep the pre-GST amount here. */
   amount: number;
   planId: PlanId | null;
   experienceId?: string | null;
@@ -459,6 +462,7 @@ export interface Payment {
   gateway?: GatewayKind | string;
   datevraOrderId?: string | null;
   gatewayPaymentId?: string | null;
+  /** Exact charged total in paise for YOUPI-PG orders, including GST. */
   amountPaise?: number | null;
   currency?: string;
   gatewayStatus?: string | null;

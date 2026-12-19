@@ -3,8 +3,8 @@
  *
  * Security guarantees:
  *  - Authenticates caller JWT via `callerUserId(req)` — never trusts browser user_id or prices.
- *  - Resolves authoritative membership tier pricing (Select ₹499, Signature ₹799, Privé ₹1,199)
- *    server-side and validates upgrade/stacking rules inside `service_create_youpi_payment_order`.
+ *  - Resolves authoritative pre-GST membership tier pricing server-side and validates
+ *    upgrade/stacking plus 18% GST totals inside `service_create_youpi_payment_order`.
  *  - Calls YOUPI-PG `POST /api/v1/payments` using server-only secrets (`YOUPI_API_URL`,
  *    `YOUPI_MERCHANT_ID`, `YOUPI_MERCHANT_API_KEY`).
  *  - Attaches the gateway session ID & dynamic checkout URL and never leaks credentials or QR VPAs.
@@ -98,6 +98,14 @@ serve(async (req) => {
 
   const paymentRow = createRpc.data as Record<string, unknown>;
   const paymentId = String(paymentRow.id ?? "");
+  const amountPaise = Number(paymentRow.amount_paise ?? Number(paymentRow.amount) * 100);
+  if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
+    await db.rpc("service_mark_youpi_order_failed", {
+      p_payment_id: paymentId,
+      p_reason: "Invalid membership total amount.",
+    });
+    return json({ error: "INVALID_ORDER_AMOUNT", message: "Could not calculate the membership total." }, 500);
+  }
 
   // 2. Request dynamic UPI payment session from self-hosted YOUPI-PG
   try {
@@ -105,7 +113,7 @@ serve(async (req) => {
       { apiUrl, merchantId, merchantApiKey },
       {
         orderId: datevraOrderId,
-        amountInr: Number(paymentRow.amount),
+        amountInr: amountPaise / 100,
         returnUrl,
         idempotencyKey: paymentId || datevraOrderId,
         metadata: {
@@ -115,6 +123,10 @@ serve(async (req) => {
           userId,
           planId: planSpec.id,
           planName: planSpec.name,
+          priceExGstPaise: Number(paymentRow.amount) * 100,
+          gstRateBps: 1800,
+          gstAmountPaise: amountPaise - Number(paymentRow.amount) * 100,
+          totalAmountPaise: amountPaise,
         },
       },
     );
@@ -138,8 +150,8 @@ serve(async (req) => {
         checkoutUrl: session.checkoutUrl,
         gatewayStatus: session.status || "ACTIVE",
         reconciliationStatus: "unreconciled",
-        amount: Number(paymentRow.amount),
-        amountPaise: Number(paymentRow.amount_paise ?? Number(paymentRow.amount) * 100),
+        amount: amountPaise / 100,
+        amountPaise,
         currency: "INR",
         planId: planSpec.id,
         planName: planSpec.name,

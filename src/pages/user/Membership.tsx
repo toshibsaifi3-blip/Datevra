@@ -18,6 +18,7 @@ import { markSelectKeychainPending } from "../../components/SelectMugKeychain";
 const PassCelebrationOverlay = lazy(() => import("../../components/PassCelebrationOverlay"));
 import { SubscriptionComparisonTable } from "../../components/SubscriptionComparisonTable";
 import { createCelebrationSessionController } from "../../lib/membershipCelebration";
+import { formatInrPaise, getMembershipPriceBreakdown } from "../../lib/membershipPricing";
 import {
   isConfirmedMembershipPassRedemption,
   isVerifiedMembershipPassRedemptionPayment,
@@ -34,7 +35,7 @@ import {
   extractYoupiReturnOrderId,
   sanitizeLaunchUrl,
 } from "../../lib/youpiCheckout";
-import { fmtDate, fmtExpiry, inr, timeAgo, useDbRefresh } from "./shared";
+import { fmtDate, fmtExpiry, timeAgo, useDbRefresh } from "./shared";
 import type {
   CreateYoupiOrderResult,
   MembershipPlan,
@@ -315,6 +316,10 @@ export default function Membership() {
 
   const plan = data?.sub ? PLANS.find((p) => p.id === data.sub?.planId) : undefined;
   const activeRank = plan?.priority ?? 0;
+  const checkoutBaseAmountInr = checkoutPlan
+    ? checkoutPlan.price - (data?.sub && checkoutPlan.priority > activeRank ? (plan?.price ?? 0) : 0)
+    : 0;
+  const checkoutPrice = getMembershipPriceBreakdown(checkoutBaseAmountInr);
 
   const restorePassCursor = (cursor: number) => {
     requestAnimationFrame(() => {
@@ -703,7 +708,7 @@ export default function Membership() {
                   ? `Active on ${plan?.name ?? "higher tier"}`
                   : data?.sub
                     ? `Upgrade to ${p.name} · Pay using UPI`
-                    : `Pay using UPI · ${inr(p.price)}`;
+                    : `Pay using UPI · ${formatInrPaise(getMembershipPriceBreakdown(p.price).totalPaise)}`;
 
               return (
                 <Reveal key={p.id} delay={i * 0.08} className="h-full">
@@ -731,9 +736,13 @@ export default function Membership() {
                       <p className="font-display text-3xl text-gradient-gold mt-1">{p.name}</p>
                       <p className="text-sm text-mist mt-1.5 leading-relaxed">{p.description}</p>
                       <p className="mt-4">
-                        <span className="font-display text-4xl text-gradient-gold font-semibold">{inr(p.price)}</span>
-                        <span className="text-sm text-mist"> /month</span>
+                        <span className="font-display text-4xl text-gradient-gold font-semibold">{formatInrPaise(getMembershipPriceBreakdown(p.price).totalPaise)}</span>
+                        <span className="text-sm text-mist"> /month incl. GST</span>
                       </p>
+                      <div className="mt-2 space-y-1 text-xs text-mist">
+                        <p className="flex justify-between gap-2"><span>Plan price (excl. GST)</span><span>{formatInrPaise(getMembershipPriceBreakdown(p.price).basePaise)}</span></p>
+                        <p className="flex justify-between gap-2"><span>GST (18%)</span><span>{formatInrPaise(getMembershipPriceBreakdown(p.price).gstPaise)}</span></p>
+                      </div>
                       <div className="ornament-divider my-6 max-w-[9rem]">
                         <span className="text-sm">✦</span>
                       </div>
@@ -801,7 +810,7 @@ export default function Membership() {
                         <div key={p.id} className="flex items-center gap-3 hairline pb-3 last:border-0 last:pb-0 min-w-0">
                           <div className="flex-1 min-w-0">
                             <p className="text-ivory text-sm font-medium break-words [overflow-wrap:anywhere]">
-                              {p.planId ? PLANS.find((x) => x.id === p.planId)?.name : "Payment"} · {inr(p.amount)}
+                              {p.planId ? PLANS.find((x) => x.id === p.planId)?.name : "Payment"} · {formatInrPaise(p.gateway === "youpi_pg" ? (p.amountPaise ?? p.amount * 100) : p.amount * 100)}
                             </p>
                             <p className="text-xs text-mist break-words [overflow-wrap:anywhere]">
                               {timeAgo(p.createdAt)} · {p.gateway === "youpi_pg" ? "UPI" : p.method}
@@ -869,8 +878,16 @@ export default function Membership() {
                 <span className="font-display text-lg text-gradient-gold">{checkoutPlan.name}</span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-mist">{data?.sub && checkoutPlan.priority > activeRank ? "Upgrade difference" : "Membership Amount"}</span>
-                <span className="text-ivory font-semibold">{inr(checkoutPlan.price - (data?.sub && checkoutPlan.priority > activeRank ? (plan?.price ?? 0) : 0))} INR</span>
+                <span className="text-mist">{data?.sub && checkoutPlan.priority > activeRank ? "Upgrade difference (excl. GST)" : "Plan price (excl. GST)"}</span>
+                <span className="text-ivory font-semibold">{formatInrPaise(checkoutPrice.basePaise)}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-mist">GST (18%)</span>
+                <span className="text-ivory-dim">{formatInrPaise(checkoutPrice.gstPaise)}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-2">
+                <span className="text-mist font-medium">Total payable</span>
+                <span className="text-ivory font-semibold">{formatInrPaise(checkoutPrice.totalPaise)}</span>
               </div>
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="text-mist">Billing Cycle</span>
@@ -913,7 +930,7 @@ export default function Membership() {
                     onClick={() => void handleCreateYoupiOrder()}
                     className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm font-medium disabled:opacity-50"
                   >
-                    {creatingOrder ? "Creating UPI Order…" : `Proceed to Pay ${inr(checkoutPlan.price - (data?.sub && checkoutPlan.priority > activeRank ? (plan?.price ?? 0) : 0))} using UPI`}
+                    {creatingOrder ? "Creating UPI Order…" : `Proceed to Pay ${formatInrPaise(checkoutPrice.totalPaise)} using UPI`}
                   </button>
                 </div>
               </>
@@ -927,6 +944,10 @@ export default function Membership() {
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-mist">Gateway Session</span>
                     <span className="font-mono text-ivory-dim">{activeOrder.gatewayPaymentId}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-mist">Total payable</span>
+                    <span className="font-semibold text-ivory">{formatInrPaise(activeOrder.amountPaise)}</span>
                   </div>
                   {trackedStatus && (
                     <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">

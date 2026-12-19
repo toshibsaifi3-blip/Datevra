@@ -24,12 +24,12 @@ import { MembershipTierBadge, TierAccentBar } from "../../components/MembershipT
 import MembershipProfileHeroCard from "../../components/MembershipProfileHeroCard";
 import SelectMugKeychain from "../../components/SelectMugKeychain";
 import { resolveMembershipTier } from "../../lib/membershipTier";
+import { formatInrPaise, getMembershipPriceBreakdown } from "../../lib/membershipPricing";
 import { profileCompleteness } from "../../lib/supabase/mappers";
 import {
   APP_STATUS_META,
   excludedIdsFor,
   fmtExpiry,
-  inr,
   timeAgo,
   useDbRefresh,
 } from "./shared";
@@ -490,7 +490,7 @@ export default function Dashboard() {
                         to="/membership"
                         className="btn-ghost rounded-full px-4 py-2 min-h-[40px] inline-flex items-center"
                       >
-                        {p.name} · {inr(p.price)}
+                        {p.name} · {formatInrPaise(getMembershipPriceBreakdown(p.price).totalPaise)} incl. GST
                       </Link>
                     ))}
                   </div>

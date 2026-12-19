@@ -13,7 +13,10 @@ export type MembershipTierId = "connect" | "plus" | "elite";
 export interface AuthoritativePlanSpec {
   id: MembershipTierId;
   name: string;
+  /** Membership plan amount before GST; used to validate the configured plan price. */
   amountInr: number;
+  gstPaise: number;
+  /** Complete amount charged to the member, in paise, including 18% GST. */
   amountPaise: number;
   durationDays: number;
 }
@@ -23,21 +26,24 @@ export const AUTHORITATIVE_MEMBERSHIP_PLANS: Record<MembershipTierId, Authoritat
     id: "connect",
     name: "Select",
     amountInr: 499,
-    amountPaise: 49900,
+    gstPaise: 8982,
+    amountPaise: 58882,
     durationDays: 30,
   },
   plus: {
     id: "plus",
     name: "Signature",
     amountInr: 799,
-    amountPaise: 79900,
+    gstPaise: 14382,
+    amountPaise: 94282,
     durationDays: 30,
   },
   elite: {
     id: "elite",
     name: "Privé",
     amountInr: 1199,
-    amountPaise: 119900,
+    gstPaise: 21582,
+    amountPaise: 141482,
     durationDays: 30,
   },
 };

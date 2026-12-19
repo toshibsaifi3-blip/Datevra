@@ -12,7 +12,7 @@ import { RELATIONSHIP_GOALS } from "./relationshipGoals";
 
 import { derivePublicMemberCode } from "../lib/subscriptionPlans";
 
-/* ---------------- Membership plans (the ONLY plans — no legacy names) ---------------- */
+/* Membership plan prices here are monthly amounts before 18% GST. */
 
 export const PLANS: MembershipPlan[] = [
   {
@@ -407,7 +407,7 @@ export const FAQS: { q: string; a: string; group: string }[] = [
   {
     group: "Membership",
     q: "What membership plans does Datevra offer?",
-    a: "Three plans: Select (₹499/month), Signature (₹799/month), and Privé (₹1,199/month). Higher tiers add matchmaking priority, visibility, discovery privileges, and eligibility for selected exclusive Datevra experiences.",
+    a: "Three plans: Select (₹499 + 18% GST = ₹588.82/month), Signature (₹799 + 18% GST = ₹942.82/month), and Privé (₹1,199 + 18% GST = ₹1,414.82/month). Higher tiers add matchmaking priority, visibility, discovery privileges, and eligibility for selected exclusive Datevra experiences.",
   },
   {
     group: "Membership",

@@ -1,51 +1,95 @@
-# Datevra Production Deployment
+# Datevra — Deployment Guide
 
-## Website
+One complete guide: Supabase setup → environment → deploy → domain → live test.
+Sections marked **[YOU]** need your action. Sections marked **[DONE]** are already finished in this project.
 
-The web app is a static Vite build using `HashRouter`.
+---
 
-- Build: `npm run build`
-- Output: `dist/`
-- Vercel configuration: `vercel.json`
-- Browser environment: `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` only
+## Part 1 — Supabase database [YOU, ~10 min]
 
-Never put service-role keys, merchant credentials, webhook secrets, or bank account details in frontend variables.
+### 1a. For a FRESH database (nothing set up yet)
+1. Open [supabase.com](https://supabase.com) → your project → **SQL Editor** (left sidebar) → **New query**.
+2. Open the file `db/000_full_setup_LATEST_2026-10-04_v2.sql` from this project, copy **everything**, paste into the query box.
+3. Click **Run**. Expect "Success. No rows returned".
+4. This creates all tables, RLS policies, triggers, functions (including the daily-limits system), and realtime setup in one go.
 
-## YOUPI-PG membership payments
+### 1b. For an EXISTING database (v2 setup already run, before 009)
+1. SQL Editor → New query.
+2. Copy/paste **only** `db/migrations/009_daily_limits.sql` → Run.
+3. Verify:
+   ```sql
+   SELECT tgname FROM pg_trigger WHERE tgname = 'trg_enforce_like_limit';
+   ```
+   → must return one row.
 
-The membership flow uses Supabase Edge Functions for order creation, authenticated payment status, signed gateway webhooks, and authenticated admin review. YOUPI-PG runs separately on Railway with a persistent SQLite volume. See [`deploy/youpi-pg/README.md`](deploy/youpi-pg/README.md) for the component setup and payment lifecycle.
-
-### Production state checked on 2026-12-19
-
-- Supabase project `buendstsgzdcmzaodurp` is active. The YOUPI schema migration (`053`) and membership price-difference migrations (`056`–`058`) are already applied. Inspect migration history and the live schema before any future DDL; never rerun an applied migration or the fresh-database schema over production.
-- `youpi-create-order`, `youpi-webhook`, `youpi-payment-status`, and `youpi-admin-review` are active and their deployed entrypoints match this repository. The webhook intentionally allows gateway requests without a Supabase JWT and verifies its HMAC; member and admin functions require authenticated JWTs.
-- Railway service `youpi-pg` is online, has a persistent `/app/data` volume, and routes port `6100` to `api.datevra.com`.
-- The payment service is **not ready for customer checkout**. Railway currently reports the custom domain DNS record missing and ownership unverified. The Supabase project also has no YOUPI merchant ID, merchant API key, or webhook secret configured.
-- No trusted bank API/feed is configured. YOUPI-PG supports reconciliation from a matching bank statement; observed alerts alone are not settlement confirmation.
-
-### Required before enabling real checkout
-
-1. Configure the CNAME and ownership TXT records shown by Railway for `api.datevra.com`, then wait for Railway to verify the domain and certificate.
-2. Complete the payment provider's merchant onboarding and any required KYC/compliance steps. Register Datevra's merchant and its webhook at `https://buendstsgzdcmzaodurp.supabase.co/functions/v1/youpi-webhook`.
-3. Add `YOUPI_API_URL`, `YOUPI_MERCHANT_ID`, `YOUPI_MERCHANT_API_KEY`, `YOUPI_WEBHOOK_SECRET`, and `DATEVRA_PUBLIC_SITE_URL` as Supabase Edge Function secrets. Use `https://api.datevra.com` and `https://www.datevra.com` for the public URLs. Keep all merchant credentials server-side and never print secret values.
-4. Configure and verify the live UPI receiving account inside YOUPI Merchant Admin.
-5. Set up a trusted bank-statement reconciliation process in YOUPI-PG and send a controlled end-to-end transaction only after the preceding steps are verified.
-
-### Settlement and activation rules
-
-- `OBSERVED_SUCCESS`, customer redirects, screenshots, SMS, and customer-submitted UTRs never activate membership.
-- A signed `RECONCILED` webhook activates only when `settlementState` is `RECONCILED`, method is `UPI`, amount and currency match the Datevra order, and the UTR is unique.
-- Manual review may confirm settlement only after an authenticated Datevra administrator checks the matching bank statement. Entering a UTR without bank-side confirmation is not sufficient.
-- A confirmed upgrade charges only the tier price difference and preserves the active membership's expiry. Same-tier purchases remain renewals.
-- Direct bank API verification is unavailable unless a trusted bank feed is separately configured. Do not describe observer alerts as automatic bank verification.
-
-## Verification
-
-Run the focused integration suite and production frontend build from the repository root:
-
-```bash
-npx --yes tsx --test test_youpi_upi_integration.ts
-npm run build
+### 1c. Create the first admin [YOU]
+After signing up with your owner email in the app:
+```sql
+SELECT public.bootstrap_first_admin('your-email@example.com');
 ```
+(Replace with your real owner email. Run once — it permanently disables itself afterwards.)
 
-These checks cover signed webhook verification, non-activating observations and redirects, order/status behavior, duplicate UTR handling, membership pricing, and migration guards. They do not substitute for a real statement-reconciled transaction after merchant onboarding.
+---
+
+## Part 2 — Environment variables [YOU, ~5 min]
+
+1. Copy `.env.example` to `.env` in the project root.
+2. Fill in only:
+   - `VITE_SUPABASE_URL` — Supabase → Project Settings → API → Project URL
+   - `VITE_SUPABASE_ANON_KEY` — same page → `anon` / `publishable` key (**never** the `service_role` key)
+3. Razorpay is intentionally postponed until the Datevra merchant account is created. Leave all Razorpay variables blank for now.
+4. Never commit `.env` to git.
+
+---
+
+## Part 3 — Deploy the website [YOU, ~15 min]
+
+**Option A — Vercel (recommended):**
+1. Push this project to a GitHub repo.
+2. [vercel.com](https://vercel.com) → New Project → import the repo.
+3. Add the same environment variables from `.env` in Vercel → Settings → Environment Variables.
+4. Deploy. You'll get a `*.vercel.app` URL.
+
+**Option B — Netlify:** same flow (New site from Git), build command `npm run build`, publish directory `dist`.
+
+### Connect your domain [YOU]
+- In Vercel/Netlify → Domains → add your domain → copy the DNS records shown.
+- At your domain registrar, add those DNS records. Wait up to 24h for propagation.
+
+---
+
+## Part 4 — Payments (Razorpay) [YOU]
+
+**Current state:** The three Edge Functions (`create-order`, `verify-payment`, `razorpay-webhook`) are deployed and active, but no Razorpay account or credentials exist yet. Payment processing is therefore **not configured and must not be treated as live or testable**.
+
+When Datevra is ready for payment integration:
+1. Create the Datevra merchant account and complete the required activation/KYC.
+2. Generate **Test API keys** first.
+3. Add `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` to Supabase Edge Function Secrets.
+4. Set `VITE_RAZORPAY_KEY_ID` in the website deployment environment and keep `VITE_RAZORPAY_TEST_MODE=true`.
+5. Test successful, failed, duplicate, and webhook payment flows before enabling checkout.
+6. Only after approval, configure Live API keys and webhook secret, set `VITE_RAZORPAY_TEST_MODE=false`, redeploy, and complete a real payment/refund test.
+
+**Do not create a Razorpay account or enter payment credentials as part of the current Datevra work.**
+
+---
+
+## Part 5 — Test the live site [YOU]
+
+1. Register a new account → verify you receive the auth email.
+2. Discover → like someone → check the counter shows "1/20 likes used".
+3. Open a full profile → "1/20 interests used".
+4. Buy a test membership (test mode) → counters disappear (paid = unlimited).
+5. Admin login → check dashboard, cafés, memberships.
+6. On mobile (your iPhone): bottom nav (Home, Discover, Chat, Cafés, Profile), chat send, no horizontal scrolling.
+
+---
+
+## What you must supply yourself (nothing is pre-filled)
+
+- Supabase project URL + anon key
+- Razorpay test/live key id + key secret
+- Your domain + DNS access
+- Owner email for the admin bootstrap step
+
+**[DONE] in this project:** all source code, migrations 002–009, RLS policies, triggers, Edge Function code, daily-limit enforcement (20 likes / 20 interests, IST reset, paid exemption incl. lifetime memberships), performance optimizations, and the full test suite results (see FINAL_REPORT.md).

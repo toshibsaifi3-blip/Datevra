@@ -412,6 +412,7 @@ export function unmapCafe(c: Cafe): Row {
 }
 
 export function mapPayment(r: Row): Payment {
+  const amountPaiseRaw = r.amount_paise == null ? null : Number(r.amount_paise);
   return {
     id: str(r.id),
     // user_id is NULL for payments whose owner deleted their account
@@ -438,7 +439,7 @@ export function mapPayment(r: Row): Payment {
     gateway: typeof r.gateway === "string" ? r.gateway : "legacy",
     datevraOrderId: (r.datevra_order_id as string | null) ?? null,
     gatewayPaymentId: (r.gateway_payment_id as string | null) ?? null,
-    amountPaise: typeof r.amount_paise === "number" ? r.amount_paise : null,
+    amountPaise: amountPaiseRaw !== null && Number.isSafeInteger(amountPaiseRaw) ? amountPaiseRaw : null,
     currency: typeof r.currency === "string" ? r.currency : "INR",
     gatewayStatus: (r.gateway_status as string | null) ?? null,
     reconciliationStatus:
