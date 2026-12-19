@@ -1567,7 +1567,7 @@ async function adminReviewUpiProof(
   reason: string,
   _actorId: string,
 ): Promise<UpiPaymentProof> {
-  const rpcRes = await sb().rpc("admin_review_upi_proof", {
+  const rpcRes = await sb().rpc("admin_review_direct_upi_proof", {
     p_proof_id: proofId,
     p_decision: decision,
     p_reason: reason.trim(),
