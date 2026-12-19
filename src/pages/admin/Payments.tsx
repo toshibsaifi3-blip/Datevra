@@ -1754,6 +1754,8 @@ export default function Payments() {
                         </div>
                       </div>
                     )}
+                    </div>
+                  )}
                     {/* Audit & Legal retention note */}
                 <div className="p-3.5 rounded-2xl bg-white/[0.02] border border-white/5 text-[0.72rem] text-mist leading-relaxed space-y-1">
                   <p>
