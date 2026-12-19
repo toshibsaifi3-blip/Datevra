@@ -7,7 +7,8 @@ import { PLANS } from "../../data/seed";
 import { formatInrPaise, getMembershipPriceBreakdown } from "../../lib/membershipPricing";
 import { UpiQrCode } from "../../components/UpiQrCode";
 import { DATEVRA_UPI_ID, DATEVRA_UPI_PAYEE_NAME, DATEVRA_UPI_BANK, ALLOWED_SCREENSHOT_MIME_TYPES, MAX_SCREENSHOT_BYTES, sanitizeUpiIntentUri, validateAndNormalizeUtr } from "../../lib/upiDirect";
-import type { CreateYoupiOrderResult } from "../../lib/types";\nimport { sanitizeLaunchUrl } from "../../lib/youpiCheckout";
+import type { CreateYoupiOrderResult } from "../../lib/types";
+import { sanitizeLaunchUrl } from "../../lib/youpiCheckout";
 
 export default function MembershipCheckout() {
   const { user } = useAuth();
