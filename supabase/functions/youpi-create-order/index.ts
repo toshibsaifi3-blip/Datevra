@@ -105,7 +105,7 @@ serve(async (req) => {
       { apiUrl, merchantId, merchantApiKey },
       {
         orderId: datevraOrderId,
-        amountInr: planSpec.amountInr,
+        amountInr: Number(paymentRow.amount),
         returnUrl,
         idempotencyKey: paymentId || datevraOrderId,
         metadata: {
@@ -138,8 +138,8 @@ serve(async (req) => {
         checkoutUrl: session.checkoutUrl,
         gatewayStatus: session.status || "ACTIVE",
         reconciliationStatus: "unreconciled",
-        amount: planSpec.amountInr,
-        amountPaise: planSpec.amountPaise,
+        amount: Number(paymentRow.amount),
+        amountPaise: Number(paymentRow.amount_paise ?? Number(paymentRow.amount) * 100),
         currency: "INR",
         planId: planSpec.id,
         planName: planSpec.name,
