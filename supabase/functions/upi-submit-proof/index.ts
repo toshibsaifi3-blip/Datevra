@@ -83,14 +83,20 @@ Rules:
   let parsed: ScreenshotAnalysis;
   try { parsed = JSON.parse(text) as ScreenshotAnalysis; }
   catch { throw new Error("SCREENSHOT_ANALYSIS_UNREADABLE"); }
+  const confidence = Number(parsed.confidence ?? 0);
+  const aiGenerated = Number(parsed.ai_generated_probability ?? 1);
+  const edited = Number(parsed.edited_or_composited_probability ?? 1);
+  if (![confidence, aiGenerated, edited].every((value) => Number.isFinite(value) && value >= 0 && value <= 1)) {
+    throw new Error("SCREENSHOT_ANALYSIS_UNREADABLE");
+  }
   return {
     receipt_visible: parsed.receipt_visible === true,
     utr: typeof parsed.utr === "string" ? parsed.utr.trim() : null,
     payment_date: typeof parsed.payment_date === "string" ? parsed.payment_date.trim() : null,
     amount_inr: typeof parsed.amount_inr === "number" && Number.isFinite(parsed.amount_inr) ? parsed.amount_inr : null,
-    confidence: Number(parsed.confidence ?? 0),
-    ai_generated_probability: Number(parsed.ai_generated_probability ?? 1),
-    edited_or_composited_probability: Number(parsed.edited_or_composited_probability ?? 1),
+    confidence,
+    ai_generated_probability: aiGenerated,
+    edited_or_composited_probability: edited,
     reasons: Array.isArray(parsed.reasons) ? parsed.reasons.filter((x): x is string => typeof x === "string").slice(0, 8) : [],
   };
 }
