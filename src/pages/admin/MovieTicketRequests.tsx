@@ -3,7 +3,7 @@ import {Check,X,RefreshCw,Film,ExternalLink,Save,Send} from "lucide-react";
 import {useAuth} from "../../context/AuthContext";
 import {getSupabase} from "../../lib/supabase";
 import {useToast} from "../../components/ui";
-type Row={id:string;user_id:string;event_title:string;full_name:string;phone:string;email:string;state:string;status:"pending"|"approved"|"rejected"|"ticket_sent";admin_note:string|null;ticket_reference:string|null;ticket_url:string|null;show_date:string|null;show_time:string|null;venue:string|null;created_at:string};
+type Row={id:string;user_id:string;event_title:string;full_name:string;phone:string;email:string;state:string;status:"pending"|"approved"|"rejected"|"ticket_sent";admin_note:string|null;ticket_reference:string|null;ticket_url:string|null;show_date:string|null;show_time:string|null;venue:string|null;approved_at:string|null;approved_by:string|null;ticket_sent_at:string|null;ticket_sent_by:string|null;created_at:string};
 const tone={pending:"text-amber-300 bg-amber-400/10",approved:"text-sky-300 bg-sky-400/10",rejected:"text-rose-300 bg-rose-400/10",ticket_sent:"text-emerald-300 bg-emerald-400/10"};
 export default function MovieTicketRequests(){
  const {session}=useAuth(),sb=getSupabase(),{toast}=useToast();
