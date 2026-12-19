@@ -6,12 +6,12 @@ Datevra is a premium dating and curated date-experience platform: preference-bas
 
 | Layer      | Technology |
 |------------|------------|
-| Frontend   | React 18 + TypeScript + Vite |
+| Frontend   | React 19 + TypeScript + Vite |
 | Styling    | Tailwind CSS v4, custom cinematic theme |
 | Animation  | Framer Motion (+ CSS ambient effects, reduced-motion aware) |
 | Routing    | react-router-dom **HashRouter** (no server rewrites needed) |
 | Backend    | Supabase (Postgres + Auth + Realtime + Storage) |
-| Payments   | Razorpay (test mode until live credentials are configured) |
+| Payments   | YOUPI-PG hosted UPI checkout with trusted settlement reconciliation |
 | Demo mode  | `src/lib/mockDb.ts` — localStorage adapter with the same call shapes as the Supabase queries |
 
 ## Quick start
@@ -33,35 +33,21 @@ Demo mode runs entirely offline in the browser — no real users, no real data. 
 
 Demo mode works with zero configuration — open the app and log in with either account. Reset demo data from Settings → "Reset demo data".
 
-## Supabase setup (going live)
+## Supabase production setup
 
-> **Status: adapter implemented, awaiting credentials.** The app now ships a complete Supabase backend (`src/lib/supabase/`) behind the unified data layer (`src/lib/data.ts`). Every screen calls the async `Backend` interface; with env vars set it talks to Supabase (RLS-enforced, realtime), without them it runs the local demo backend. UI, routing, and animations are identical in both modes.
+The production Supabase project is already provisioned and contains live Datevra data. Its database has the YOUPI-PG payment migration (`053`) and membership-upgrade migrations (`056`–`058`) applied. Do not paste `db/schema.sql` into production or reapply an already recorded migration. Inspect `supabase migration list` and the production schema before any future migration.
 
-1. **Create a project** at [supabase.com](https://supabase.com) and copy the project URL + anon key.
-2. **Run the schema:** open Supabase → SQL Editor → paste the entire contents of `db/schema.sql` → Run. This creates all tables, triggers, RLS policies, storage buckets, and seeds (plans, settings, 6 experiences, 6 cafés).
-3. **Run the migrations in order:** `db/migrations/002_client_parity.sql` (client-needed policies + server-side notification triggers), then `db/migrations/003_discovery_function.sql` (secure member-safe discovery reads — required; the `profiles_public` view cannot bypass RLS on its own), then `db/migrations/004_security_hardening.sql` (block enforcement on likes/messages, privilege-escalation protection, message immutability, elite-experience enforcement), then `db/migrations/005_account_deletion.sql` (`delete_own_account()` erasure function + one-pending-payment-per-plan uniqueness), then `db/migrations/006_match_integrity.sql` (match participants immutable — prevents match hijacking), then `db/migrations/007_admin_bootstrap.sql` (SQL-Editor-only first-admin bootstrap, no client path), then `db/migrations/008_payment_retention.sql` (anonymized financial records on deletion).
-   - **Phone shortcut:** `db/000_full_setup.sql` is all of the above concatenated in order — paste it whole into the SQL editor and run once. Fully re-runnable.
-4. **Enable Realtime:** run `db/realtime_setup.sql` once in the SQL editor (adds chat, matches, notifications, applications, bookings, profiles, conversations, likes to the `supabase_realtime` publication). Typing indicators use Realtime broadcast and need no table setup.
-4. **Enable email auth:** Authentication → Providers → Email (on). Configure the site URL and redirect URLs for your deployment.
-5. **Enable Realtime:** Database → Replication → enable for `messages`, `notifications`, `matches`, `likes`, `conversations`, `date_applications`, `date_bookings`, `profiles` (live chat, typing indicators, and cross-screen refresh).
-6. **Create the first admin** — SQL-Editor-only bootstrap (there is intentionally no client/API path; ordinary users can never self-promote):
-   1. Sign up in the app with the owner account.
-   2. Immediately, as project owner in the SQL Editor, run:
-   ```sql
-   SELECT public.bootstrap_first_admin('you@example.com');
-   ```
-   3. Verify with:
-   ```sql
-   SELECT email, is_admin FROM public.profiles WHERE is_admin;
-   ```
-   The function refuses JWT callers, has no client grants, and is permanently disabled once any admin exists.
-   Afterwards, admins can promote others from the admin panel. Ordinary users can never self-promote: the `protect_profile_fields` trigger blocks every non-admin `is_admin` change.
-7. **Set environment variables** (see `.env.example`):
-   - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_ANON_KEY`
-   - `VITE_RAZORPAY_KEY_ID` (test key for now)
-   - `VITE_RAZORPAY_TEST_MODE=true`
-8. **Verify:** `npm run build` must pass; sign up two accounts, like each other, confirm the mutual-match trigger fires, a conversation appears, and messages arrive live. Admin sign-in → verify a pending payment → confirm the subscription activates.
+The app uses `src/lib/supabase/` through the unified backend in `src/lib/data.ts`. With `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` configured it uses Supabase; without them it uses the local demo backend. Keep service-role and payment-provider credentials in Supabase Edge Function secrets only.
+
+## YOUPI-PG UPI membership payments
+
+The Datevra checkout, database lifecycle and four Supabase Edge Functions are implemented and deployed. The functions deployed in production match the checked-in code. The production gateway service is online in Railway, but checkout is not ready for customer payments yet: Railway reports that `api.datevra.com` DNS is not configured or verified, and the Supabase project has no YOUPI merchant configuration secrets. Do not describe this as a live payment service until those dependencies are in place.
+
+The remaining production setup is documented in [`deploy/youpi-pg/README.md`](deploy/youpi-pg/README.md). It requires the Railway CNAME and ownership TXT records for `api.datevra.com`, plus the merchant ID, API key and webhook secret issued during provider onboarding. Never add these credentials to the frontend or commit them.
+
+Order creation uses server-side plan prices, account ownership and database checks. A customer return URL, screenshot, SMS, observed alert or typed UTR cannot activate a membership. `OBSERVED_SUCCESS` remains pending. Activation requires a signed YOUPI-PG `RECONCILED` event with `settlementState: "RECONCILED"`, `method: "UPI"`, matching INR amount and a unique UTR, or an authenticated Datevra admin confirming the bank statement during manual reconciliation. YOUPI-PG has no direct bank API; automatic bank verification is unavailable unless a trusted bank feed or statement reconciliation is configured.
+
+The integration checks can be run with `npx --yes tsx --test test_youpi_upi_integration.ts`; `npm run build` checks the full frontend and TypeScript build.
 
 ### Storage
 
@@ -69,30 +55,21 @@ The schema creates three public buckets via SQL: `profile-photos` (members write
 
 ### Realtime
 
-Chat uses Postgres changes on `messages` plus broadcast channels for typing indicators. Coarse screen invalidation subscribes to table changes per area (likes, matches, notifications, …). **Not yet integration-tested against a live project** — needs the credentials from step 1.
+Chat uses Postgres changes on `messages` plus broadcast channels for typing indicators. Coarse screen invalidation subscribes to table changes per area (likes, matches, notifications, …). Realtime behavior is separate from the YOUPI-PG payment verification described above.
 
-## Razorpay integration — backend deployed; credentials and end-to-end verification pending
+## Legacy payment endpoints
 
-What exists today: server-side Razorpay order creation, signed checkout verification, webhook signature verification and idempotency ledger, queue-aware membership activation, and payment refund reconciliation. The three payment Edge Functions are deployed. The Membership page is wired to open Razorpay Checkout and only celebrates a server-verified payment.
-
-Required before a real checkout can complete:
-
-- [ ] Configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` in Supabase Edge Function secrets (use test keys first)
-- [ ] Register the webhook URL in the Razorpay dashboard and select `payment.captured`, `payment.failed`, and refund events
-- [ ] Complete an end-to-end test-mode purchase, verification, queued membership, and refund test
-- [ ] Only after successful testing, replace test credentials with live credentials
-
-The app never marks a payment verified from the browser alone.
+Membership checkout now uses YOUPI-PG. The legacy Razorpay Edge Function routes remain deployed as fail-closed `503` responses for compatibility; they do not create or verify payments. The app never marks a payment verified from browser data alone.
 
 ## Membership plans
 
 The only plans — legacy names were permanently removed from code, seeds, pricing, checkout and dashboards:
 
-| Plan    | Price / month | Highlights |
-|---------|---------------|-----------|
-| Connect | ₹499  | Premium badge, priority matchmaking, enhanced visibility |
-| Plus    | ₹799  | Everything in Connect + higher priority, discovery filters, priority support |
-| Elite   | ₹1,199 | Everything in Plus + highest priority, exclusive discovery, eligibility for selected exclusive experiences |
+| Plan | Database ID | Price / 30 days | Highlights |
+|------|-------------|-----------------|------------|
+| Select | `connect` | ₹499 | Premium badge, priority matchmaking, enhanced visibility |
+| Signature | `plus` | ₹799 | Everything in Select + higher priority, discovery filters, priority support |
+| Privé | `elite` | ₹1,199 | Everything in Signature + highest priority, exclusive discovery, eligibility for selected exclusive experiences |
 
 Membership enhances visibility and priority. It never guarantees a match, a relationship, commitment, a date, or any particular romantic outcome.
 
@@ -137,9 +114,9 @@ datevra/
 
 **Working today (demo mode, localStorage):** registration/login, discovery with like/pass/save/report/block, preference-based matching with transparent compatibility scores, mutual-match flow, private chat with typing indicators and delivery states, curated-experience applications, café discovery + saved cafés, membership purchase flow (simulated), notifications centre, full admin console (users, applications, bookings, cafés, payments, investors, CMS, settings, activity logs). Verified by 21 automated runtime smoke tests + `tsc` + production build.
 
-**Supabase mode (adapter implemented, NOT yet tested live):** set `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY`, run `db/schema.sql` + `db/migrations/002_client_parity.sql`, and the same UI talks to the real backend: Supabase Auth (email verification, password recovery), RLS-enforced profiles/likes/matches/chat, realtime messages + typing indicators, server-side notifications, admin writes. The adapter, mappers, and migration are written and typechecked, but no live project credentials exist yet, so this path is **unverified**.
+**Supabase production mode:** the production database, security policies, Edge Functions and membership lifecycle are deployed. The website host uses only the public Supabase URL and anon key; service-role and payment-provider credentials remain server-side. YOUPI-PG checkout remains blocked until its DNS, merchant credentials, receiving account and trusted statement-reconciliation path are configured.
 
-**Pending external dependencies (honestly marked, never faked):** Supabase project credentials (to test/verify); Razorpay live keys + server verification + webhooks (a payments Edge Function is still needed — members can only create *pending* intents); email provider for notification emails (structure prepared, not active); real café photography and venue imagery (seed uses placeholders).
+**Pending external dependencies:** YOUPI-PG merchant onboarding and credentials, Railway DNS verification for `api.datevra.com`, a verified UPI receiving account, and trusted bank-statement reconciliation. No direct bank API is configured. Email delivery and real café photography remain separate dependencies.
 
 ## Quality checklist
 
@@ -156,12 +133,12 @@ datevra/
 - [x] HashRouter: internal routes load directly, refresh never breaks
 - [x] `npm run build` succeeds with no critical errors
 - [x] Supabase adapter implemented (`src/lib/supabase/` + unified `src/lib/data.ts`); all 49 pages on the async backend; demo mode verified by 21 runtime smoke tests
-- [ ] **Supabase live verification — needs your project URL + anon key** (adapter written but untested against a real project)
-- [ ] **Razorpay live verification — needs test-mode keys first** (Edge Functions in `supabase/functions/` are written but **not deployed**; the app currently records pending intents for manual admin verification)
+- [x] YOUPI-PG order, status, signed webhook, admin-review Edge Functions and production database migrations are deployed
+- [ ] Configure the YOUPI-PG merchant credentials and verify the Railway domain and receiving account before accepting payment
 
 ## Security notes
 
-- Service-role keys and `RAZORPAY_KEY_SECRET` are server-side only — never in frontend code, never in `.env` shipped to the browser.
+- Supabase service-role keys and YOUPI-PG merchant credentials are server-side only — never in frontend code or any `VITE_*` variable.
 - Historical financial records are append-only; changes are logged in `activity_logs`. On account deletion, payment/subscription rows are retained with `user_id` anonymized to NULL (migration 008) — the audit trail survives, the person is forgotten.
 - Profile photos use a **public** bucket deliberately: photos are shared with other members in discovery/matching/chat by design, object paths are unguessable UUIDs, and writes/deletes are restricted to the owner's `<user-id>/` folder by RLS. A private bucket would add signed-URL complexity with no real privacy gain.
 - Booking details are visible only to participants and admins.

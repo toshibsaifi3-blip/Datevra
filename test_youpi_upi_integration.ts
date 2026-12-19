@@ -424,10 +424,10 @@ test("YOUPI Scenario 15-18: MockDB order lifecycle, UTR uniqueness blocking, dup
   assert.equal(extractYoupiReturnOrderId("?youpi_order=DVR_MEM_TEST_123"), "DVR_MEM_TEST_123");
   assert.equal(extractYoupiReturnOrderId("?status=RECONCILED&paid=true"), null);
   assert.equal(sanitizeLaunchUrl("javascript:alert(1)"), null);
-  assert.equal(sanitizeLaunchUrl("https://pay.datevra.com/checkout/p1"), "https://pay.datevra.com/checkout/p1");
+  assert.equal(sanitizeLaunchUrl("https://api.datevra.com/checkout/p1"), "https://api.datevra.com/checkout/p1");
 });
 
-test("YOUPI Security & Migration Audit: Zero client secrets/VPAs, SQL migration 053 enforces locks/indexes/RLS, Razorpay 503 preserved", () => {
+test("YOUPI Security & Migration Audit: Client secrets/VPAs blocked, payment and upgrade migrations protected, Razorpay 503 preserved", () => {
   // 1. Scan all frontend files under src/ for accidental YOUPI secrets, service_role, or hardcoded VPAs
   const frontendFiles = walkTsFiles(path.resolve(process.cwd(), "src"));
   for (const file of frontendFiles) {
@@ -459,7 +459,21 @@ test("YOUPI Security & Migration Audit: Zero client secrets/VPAs, SQL migration 
   assert.ok(mig053.includes("observed_not_reconciled"));
   assert.ok(mig053.includes("held_non_upi_settlement_success"));
 
-  // 3. Verify legacy Razorpay endpoints still fail closed with 503
+  // 3. Preserve upgrade-difference charges, same-tier renewal pricing, and settlement validation.
+  const mig056 = readRepoFile("db/migrations/056_membership_upgrade_price_difference.sql");
+  const mig057 = readRepoFile("db/migrations/057_preserve_same_tier_membership_renewals.sql");
+  const mig058 = readRepoFile("db/migrations/058_fix_upgrade_settlement_validation_priority.sql");
+  assert.ok(mig056.includes("v_amount_due := v_plan_price - v_current_price"));
+  assert.ok(mig056.includes("v_amount_due::bigint * 100"));
+  assert.ok(mig057.includes("IF v_plan_priority > v_active_priority THEN"));
+  assert.ok(mig057.includes("v_amount_due := v_plan_price - v_current_price"));
+  assert.ok(mig057.includes("v_active.expires_at + v_shift"));
+  assert.ok(mig058.includes("IF v_plan_priority > v_active_priority THEN"));
+  assert.ok(mig058.includes("GREATEST(v_plan_price - price, 0)"));
+  assert.ok(mig058.includes("v_payment.amount <> v_expected_amount"));
+  assert.ok(mig058.includes("v_payment.plan_id = v_active.plan_id"));
+
+  // 4. Verify legacy Razorpay endpoints still fail closed with 503
   for (const fn of ["create-order", "verify-payment", "razorpay-webhook"]) {
     const src = readRepoFile(`supabase/functions/${fn}/index.ts`);
     assert.ok(src.includes("PAYMENT_GATEWAY_DISABLED"));
