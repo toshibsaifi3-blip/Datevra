@@ -37,6 +37,27 @@ export default function MembershipCheckout() {
     return () => { cancelled = true; };
   }, [user?.id, plan?.id, db]);
 
+  useEffect(() => {
+    if (!user || !order) return;
+    let cancelled = false;
+    const refreshPaymentStatus = async () => {
+      try {
+        const status = await db.getDirectUpiPaymentStatus({ paymentId: order.paymentId }, user.id);
+        if (!cancelled && status.status === "verified") {
+          setMessage("Payment confirmed. Your membership is active.");
+        }
+      } catch {
+        // Keep the pending message until a trusted bank reconciliation is available.
+      }
+    };
+    const unsubscribe = db.subscribe("payments", () => { void refreshPaymentStatus(); });
+    void refreshPaymentStatus();
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [db, order?.paymentId, user?.id]);
+
   if (!user) return null;
   if (!plan) return <div className="max-w-3xl mx-auto p-6 text-ivory">Choose a membership plan first. <button className="underline" onClick={() => navigate("/membership")}>Back to membership</button></div>;
 
