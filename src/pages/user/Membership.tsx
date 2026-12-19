@@ -508,10 +508,7 @@ export default function Membership() {
       toast(`${futureHigherTier.name} is already scheduled. A lower-tier upgrade is unavailable.`, "rose");
       return;
     }
-    setCheckoutPlan(targetPlan);
-    setActiveOrder(null);
-    setStatusError(null);
-    resetProofForm();
+    navigate("/membership/checkout", { state: { planId: targetPlan.id } });
   };
 
   const resumePendingUpiOrder = (pending: YoupiPaymentStatusResult) => {
@@ -955,7 +952,7 @@ export default function Membership() {
                       ? `Active on ${plan?.name ?? "higher tier"}`
                       : data?.sub
                         ? `Upgrade to ${p.name} · Pay using UPI`
-                        : `Pay using UPI · ${formatInrPaise(getMembershipPriceBreakdown(p.price).totalPaise)}`;
+                        : "Continue to checkout";
 
               return (
                 <Reveal key={p.id} delay={i * 0.08} className="h-full">
