@@ -57,6 +57,10 @@ test("database locks UTR globally and activates only through Datevra-native bank
   const consistency = read("db/migrations/077_direct_upi_analysis_consistency.sql");
   assert.match(consistency, /edited_or_composited_probability/);
   assert.match(consistency, /ai_generated_probability/);
+  const finalGate = read("db/migrations/078_direct_upi_final_activation_hardening.sql");
+  assert.match(finalGate, /reconciled_at IS NOT NULL/);
+  assert.match(finalGate, /duplicate_utr_detected IS FALSE/);
+  assert.match(finalGate, /order_ref IS NULL/);
   assert.match(globalUtr, /ux_payments_utr_global/);
   assert.match(webhook, /direct_upi_bank_webhook_deliveries/);
 });
