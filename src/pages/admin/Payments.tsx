@@ -17,7 +17,6 @@ import {
   ShieldAlert,
   Clock,
   Landmark,
-  FileSpreadsheet,
   Flag,
   XCircle,
   CheckCircle2,
@@ -114,7 +113,6 @@ export default function Payments() {
   // Read-only status for the signed automatic bank feed.
   const [bankModalOpen, setBankModalOpen] = useState(false);
 
-  const [reviewUtr, setReviewUtr] = useState("");
   const [reviewNote, setReviewNote] = useState("");
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -399,24 +397,17 @@ export default function Payments() {
     }
   };
 
-  // Admin bank-statement review for Datevra direct UPI UPI payments
+  // Admin can hold or reject suspicious submissions, but cannot activate membership.
   const handleDirectUpiAdminReview = async (decision: AdminReviewDirectUpiDecision) => {
     if (!inspectPayment || reviewSubmitting) return;
     const cleanNote = reviewNote.trim();
-    const cleanUtr = reviewUtr.trim().toUpperCase();
     if (!cleanNote) {
-      toast("Enter a bank statement or review note before submitting.", "rose");
+      toast("Enter a review note before submitting.", "rose");
       return;
     }
-    if (decision === "approve" && !cleanUtr) {
-      toast("Confirmed UTR is required before approving membership activation.", "rose");
-      return;
-    }
-
     setReviewSubmitting(true);
     try {
       const updated = await db.adminReviewDirectUpiPayment(inspectPayment.id, decision, actor, {
-        utr: cleanUtr || undefined,
         reason: cleanNote,
       });
       setInspectPayment(updated);
@@ -424,14 +415,7 @@ export default function Payments() {
       setInspectEvents(evts);
       setReviewNote("");
       refreshPayments();
-      toast(
-        decision === "approve"
-          ? "UPI payment approved & membership provisioned."
-          : decision === "hold"
-            ? "UPI payment held for investigation."
-            : "UPI payment marked rejected.",
-        "gold",
-      );
+      toast(decision === "hold" ? "UPI payment held for investigation." : "UPI payment marked rejected.", "gold");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Could not complete review action", "rose");
     } finally {
@@ -1745,65 +1729,34 @@ export default function Payments() {
                       )}
                     </div>
 
-                    {/* Bank-Statement Manual Review Actions */}
+                    {/* Manual activation is disabled; admins may only hold or reject flagged proof. */}
                     {inspectPayment.status !== "verified" && inspectPayment.status !== "refunded" && (
                       <div className="p-3.5 rounded-xl bg-black/50 border border-white/10 space-y-3">
                         <p className="text-[0.68rem] uppercase tracking-wider text-ivory font-semibold">
-                          Bank-Statement Manual Review
+                          Automated Verification
                         </p>
                         <p className="text-mist leading-relaxed">
-                          Never approve from screenshots alone. Verify the exact INR credit and UTR in your receiving bank statement before approving activation.
+                          Manual membership activation is disabled. Datevra activates membership only after screenshot OCR checks and a matching signed bank transaction.
                         </p>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <Field label="Confirmed UPI UTR (required to approve)">
-                            <input
-                              value={reviewUtr}
-                              onChange={(e) => setReviewUtr(e.target.value)}
-                              placeholder="12-digit UTR reference"
-                              className={inputCls}
-                            />
-                          </Field>
-                          <Field label="Bank Statement / Review Note (required)">
-                            <input
-                              value={reviewNote}
-                              onChange={(e) => setReviewNote(e.target.value)}
-                              placeholder="Confirmed credit in bank statement..."
-                              className={inputCls}
-                            />
-                          </Field>
-                        </div>
+                        <Field label="Review note (required)">
+                          <input
+                            value={reviewNote}
+                            onChange={(e) => setReviewNote(e.target.value)}
+                            placeholder="Reason for holding or rejecting this proof..."
+                            className={inputCls}
+                          />
+                        </Field>
                         <div className="flex flex-wrap items-center gap-2 pt-1">
-                          <button
-                            type="button"
-                            disabled={reviewSubmitting}
-                            onClick={() => void handleDirectUpiAdminReview("approve")}
-                            className="btn-gold rounded-xl px-4 py-2 text-xs font-medium min-h-[40px] disabled:opacity-40"
-                          >
-                            {reviewSubmitting ? "Processing…" : "Approve & Activate"}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={reviewSubmitting}
-                            onClick={() => void handleDirectUpiAdminReview("hold")}
-                            className="btn-ghost rounded-xl px-4 py-2 text-xs text-amber-300 border-amber-500/30 hover:bg-amber-500/10 min-h-[40px] disabled:opacity-40"
-                          >
+                          <button type="button" disabled={reviewSubmitting} onClick={() => void handleDirectUpiAdminReview("hold")} className="btn-ghost rounded-xl px-4 py-2 text-xs text-amber-300 border-amber-500/30 hover:bg-amber-500/10 min-h-[40px] disabled:opacity-40">
                             Hold / Investigate
                           </button>
-                          <button
-                            type="button"
-                            disabled={reviewSubmitting}
-                            onClick={() => void handleDirectUpiAdminReview("reject")}
-                            className="btn-ghost rounded-xl px-4 py-2 text-xs text-rose-300 border-rose-500/30 hover:bg-rose-500/10 min-h-[40px] disabled:opacity-40"
-                          >
+                          <button type="button" disabled={reviewSubmitting} onClick={() => void handleDirectUpiAdminReview("reject")} className="btn-ghost rounded-xl px-4 py-2 text-xs text-rose-300 border-rose-500/30 hover:bg-rose-500/10 min-h-[40px] disabled:opacity-40">
                             Reject Payment
                           </button>
                         </div>
                       </div>
                     )}
-                  </div>
-                )}
-
-                {/* Audit & Legal retention note */}
+                    {/* Audit & Legal retention note */}
                 <div className="p-3.5 rounded-2xl bg-white/[0.02] border border-white/5 text-[0.72rem] text-mist leading-relaxed space-y-1">
                   <p>
                     • <strong>Accounting Retention:</strong> Per Migration 008 (Tax & Audit
