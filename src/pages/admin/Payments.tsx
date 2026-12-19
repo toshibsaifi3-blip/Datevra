@@ -771,7 +771,6 @@ export default function Payments() {
               <AlertTriangle className="w-3 h-3 text-rose-400" />
               <span>Duplicate Screenshot ({financialMetrics.dupScreenshotCount})</span>
             </button>
-          )}
         </div>
 
         {/* Filter, Search & Sort Control Bar */}
