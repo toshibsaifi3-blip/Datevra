@@ -61,6 +61,8 @@ test("database locks UTR globally and activates only through Datevra-native bank
   assert.match(finalGate, /reconciled_at IS NOT NULL/);
   assert.match(finalGate, /duplicate_utr_detected IS FALSE/);
   assert.match(finalGate, /order_ref IS NULL/);
+  const realtime = read("db/migrations/079_enable_payments_realtime.sql");
+  assert.match(realtime, /ALTER PUBLICATION supabase_realtime ADD TABLE public.payments/);
   assert.match(globalUtr, /ux_payments_utr_global/);
   assert.match(webhook, /direct_upi_bank_webhook_deliveries/);
 });
