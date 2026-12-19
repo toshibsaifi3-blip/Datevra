@@ -1214,17 +1214,22 @@ $function$
 ;
 
 CREATE OR REPLACE FUNCTION public.protect_payment_gateway_writes()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'pg_catalog','public','pg_temp'
 AS $function$
 BEGIN
-  IF NEW.gateway = 'direct_upi'
-     AND current_setting('datevra.direct_upi_trusted_rpc', true) IS DISTINCT FROM '1'
+  IF (
+      (NEW.gateway = 'direct_upi' AND current_setting('datevra.direct_upi_trusted_rpc', true) IS DISTINCT FROM '1')
+      OR
+      (NEW.gateway = 'youpi_pg' AND current_setting('datevra.youpi_trusted_rpc', true) IS DISTINCT FROM '1')
+     )
      AND COALESCE(auth.role(), '') <> 'service_role'
-     AND session_user NOT IN ('postgres', 'supabase_admin') THEN
-    RAISE EXCEPTION 'Datevra direct UPI_PAYMENT_SERVER_ONLY: Datevra direct UPI payment records may only be created or updated through trusted server endpoints.';
+     AND session_user NOT IN ('postgres','supabase_admin') THEN
+    RAISE EXCEPTION 'PAYMENT_SERVER_ONLY: payment records may only be written through trusted server functions.';
+  END IF;
+  RETURN NEW;
+END;
+$function$
   END IF;
   RETURN NEW;
 END;
