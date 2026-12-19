@@ -44,14 +44,24 @@ test("database locks UTR globally and activates only through Datevra-native bank
   assert.match(native, /service_submit_direct_upi_payment_proof/);
   assert.match(native, /activate_direct_upi_membership_locked/);
   assert.match(native, /PAYMENT_NOT_SAME_DAY/);
+  const databaseGate = read("db/migrations/073_direct_upi_database_enforced_screenshot_gate.sql");
+  assert.match(databaseGate, /TRUSTED_BANK_AND_SCREENSHOT_VERIFICATION_REQUIRED/);
+  assert.match(databaseGate, /ocr_extracted_utr/);
+  assert.match(databaseGate, /trusted_webhook/);
+  assert.doesNotMatch(databaseGate, /bank_csv_import/);
+  const manualDisabled = read("db/migrations/074_disable_manual_direct_upi_activation.sql");
+  assert.match(manualDisabled, /admin_reconcile_direct_upi_bank_transaction/);
+  assert.match(manualDisabled, /NOT IN/);
+  const adminVerify = read("db/migrations/075_block_manual_direct_upi_admin_verify.sql");
+  assert.match(adminVerify, /DIRECT_UPI_AUTO_VERIFICATION_ONLY/);
   assert.match(globalUtr, /ux_payments_utr_global/);
   assert.match(webhook, /direct_upi_bank_webhook_deliveries/);
 });
 
 test("removed gateway endpoints are retired", () => {
-  for (const name of ["youpi-create-order", "youpi-payment-status", "youpi-admin-review", "youpi-webhook"]) {
+  for (const name of ["youpi-create-order", "youpi-payment-status", "youpi-admin-review", "youpi-webhook", "upi-bank-reconcile"]) {
     const source = read(`supabase/functions/${name}/index.ts`);
     assert.match(source, /status: 410/);
-    assert.match(source, /PAYMENT_ENDPOINT_RETIRED/);
+    assert.match(source, /PAYMENT_ENDPOINT_RETIRED|MANUAL_BANK_RECONCILIATION_DISABLED/);
   }
 });
