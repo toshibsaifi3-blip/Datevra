@@ -1442,7 +1442,7 @@ async function adminReviewDirectUpiPayment(
   paymentId: string,
   decision: AdminReviewDirectUpiDecision,
   _actorId: string,
-  options: { utr?: string; reason: string },
+  options: { reason: string },
 ): Promise<Payment> {
   const rpcRes = await sb().rpc("admin_review_direct_upi_payment", {
     p_payment_id: paymentId,
