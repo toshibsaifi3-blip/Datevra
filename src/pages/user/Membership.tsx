@@ -634,6 +634,10 @@ export default function Membership() {
     e.preventDefault();
     if (!activeOrder || proofSubmitting) return;
     setProofError(null);
+    if (!proofPaidAt) {
+      setProofError("Enter the payment date and time shown on your UPI receipt.");
+      return;
+    }
 
     const utrCheck = validateAndNormalizeUtr(proofUtr);
     if (!utrCheck.valid) {
