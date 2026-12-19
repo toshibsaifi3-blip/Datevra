@@ -254,6 +254,20 @@ serve(async (req) => {
     );
   }
 
+  const imageAnalysis = {
+    receipt_visible: analysis.receipt_visible,
+    utr: screenshotUtr.normalized,
+    payment_date: analysis.payment_date,
+    amount_inr: analysis.amount_inr,
+    confidence: analysis.confidence,
+    ai_generated_probability: analysis.ai_generated_probability,
+    edited_or_composited_probability: analysis.edited_or_composited_probability,
+    reasons: analysis.reasons,
+    metadata_markers: metadataMarkers,
+    analyzed_at: new Date().toISOString(),
+    model: GEMINI_MODEL,
+  };
+
   const rpcRes = await db.rpc("service_submit_direct_upi_payment_proof", {
     p_payment_id: paymentId,
     p_user_id: userId,
@@ -265,6 +279,13 @@ serve(async (req) => {
     p_screenshot_file_size: bytes.byteLength,
     p_paid_at_claimed: paidAtIso,
     p_user_confirmed_paid: true,
+    p_ocr_extracted_utr: screenshotUtr.normalized,
+    p_ocr_payment_date: analysis.payment_date,
+    p_ocr_amount_paise: extractedAmountPaise,
+    p_ocr_confidence: analysis.confidence,
+    p_ai_generated_probability: analysis.ai_generated_probability,
+    p_edited_or_composited_probability: analysis.edited_or_composited_probability,
+    p_image_analysis: imageAnalysis,
   });
 
   if (rpcRes.error || !rpcRes.data) {
@@ -288,28 +309,6 @@ serve(async (req) => {
   }
 
   const resultData = rpcRes.data as Record<string, unknown>;
-  const proofData = (resultData.proof && typeof resultData.proof === "object" ? resultData.proof : {}) as Record<string, unknown>;
-  const proofId = typeof proofData.id === "string" ? proofData.id : "";
-  if (proofId) {
-    await db.from("upi_payment_proofs").update({
-      ocr_extracted_utr: screenshotUtr.normalized,
-      ocr_payment_date: analysis.payment_date,
-      ocr_amount_paise: extractedAmountPaise,
-      ocr_confidence: analysis.confidence,
-      ai_generated_suspected: analysis.ai_generated_probability >= 0.65,
-      ai_detection_confidence: analysis.ai_generated_probability,
-      image_analysis: {
-        receipt_visible: analysis.receipt_visible,
-        confidence: analysis.confidence,
-        ai_generated_probability: analysis.ai_generated_probability,
-        edited_or_composited_probability: analysis.edited_or_composited_probability,
-        reasons: analysis.reasons,
-        metadata_markers: metadataMarkers,
-        analyzed_at: new Date().toISOString(),
-        model: GEMINI_MODEL,
-      },
-    }).eq("id", proofId).eq("user_id", userId);
-  }
   return json({ ...resultData, image_analysis: {
     ocr_utr_match: true, same_day_match: true, amount_match: true,
     ai_generated_probability: analysis.ai_generated_probability,
