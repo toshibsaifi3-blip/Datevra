@@ -54,9 +54,6 @@ function base64(bytes: Uint8Array): string {
 async function analyzeScreenshot(bytes: Uint8Array, mimeType: string): Promise<ScreenshotAnalysis> {
   const apiKey = Deno.env.get("GEMINI_API_KEY")?.trim();
   if (!apiKey) throw new Error("SCREENSHOT_ANALYSIS_NOT_CONFIGURED");
-  const raw = new TextDecoder("latin1").decode(bytes).toLowerCase();
-  const editorMarkers = ["midjourney", "stable diffusion", "dall-e", "openai", "gemini", "adobe firefly", "comfyui", "automatic1111"];
-  const metadataMarkers = editorMarkers.filter((marker) => raw.includes(marker));
   const prompt = `You are a strict payment-receipt OCR and image-forensics checker. Inspect this single UPI payment screenshot.
 Return ONLY JSON with this exact shape:
 {"receipt_visible":boolean,"utr":string|null,"payment_date":"YYYY-MM-DD"|null,"amount_inr":number|null,"confidence":number,"ai_generated_probability":number,"edited_or_composited_probability":number,"reasons":string[]}
@@ -71,6 +68,7 @@ Rules:
   const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+    signal: AbortSignal.timeout(25000),
     body: JSON.stringify({
       contents: [{ parts: [{ inline_data: { mime_type: mimeType, data: base64(bytes) } }, { text: prompt }] }],
       generationConfig: { responseMimeType: "application/json", temperature: 0, maxOutputTokens: 512 },
@@ -205,7 +203,13 @@ serve(async (req) => {
     return json({ error: "ORDER_REFERENCE_MISMATCH", message: "Order reference does not match this payment." }, 400);
   }
 
-  const analysis: ScreenshotAnalysis = await analyzeScreenshot(bytes, fileCheck.mimeType);
+  let analysis: ScreenshotAnalysis;
+  try { analysis = await analyzeScreenshot(bytes, fileCheck.mimeType); }
+  catch (err) {
+    const code = err instanceof Error ? err.message : "SCREENSHOT_ANALYSIS_UNAVAILABLE";
+    const notConfigured = code === "SCREENSHOT_ANALYSIS_NOT_CONFIGURED";
+    return json({ error: code, message: notConfigured ? "Screenshot verification is not configured yet. Please try again later." : "Could not verify this screenshot right now. Please try again." }, notConfigured ? 503 : 502);
+  }
   const screenshotUtr = validateAndNormalizeUtr(analysis.utr);
   const paidAtDate = indiaDate(parsedPaidAt);
   const todayIndia = indiaDate(new Date());
