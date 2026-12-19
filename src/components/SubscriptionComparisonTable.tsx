@@ -97,7 +97,7 @@ export function SubscriptionComparisonTable() {
                         {p.name}
                       </span>
                       <span className="block text-[0.72rem] text-mist font-normal mt-0.5">
-                        {formatInrPaise(getMembershipPriceBreakdown(p.price).totalPaise)}/mo incl. GST
+                        {formatInrPaise(getMembershipPriceBreakdown(p.price).basePaise)}/mo excl. GST
                       </span>
                     </th>
                   );

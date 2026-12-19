@@ -408,14 +408,24 @@ export interface CreateYoupiOrderResult {
   datevraOrderId: string;
   gatewayPaymentId: string;
   checkoutUrl: string;
+  upiIntentUri?: string | null;
+  upiId?: string;
+  payeeName?: string;
+  bankName?: string;
+  checkoutMode?: "direct_upi" | "youpi_gateway";
   gatewayStatus: string;
   reconciliationStatus: ReconciliationStatus;
+  baseAmountPaise?: number;
+  gstRateBps?: number;
+  gstAmountPaise?: number;
   /** Complete member payable amount in INR, including GST. */
   amount: number;
   amountPaise: number;
   currency: string;
   planId: PlanId;
   planName: string;
+  isUpgrade?: boolean;
+  upgradeCreditInr?: number;
 }
 
 export interface YoupiPaymentStatusResult {
@@ -423,6 +433,9 @@ export interface YoupiPaymentStatusResult {
   datevraOrderId: string | null;
   gatewayPaymentId: string | null;
   planId: PlanId | null;
+  baseAmountPaise?: number;
+  gstRateBps?: number;
+  gstAmountPaise?: number;
   /** Complete member payable amount in INR, including GST for new orders. */
   amount: number;
   amountPaise: number | null;
@@ -432,10 +445,100 @@ export interface YoupiPaymentStatusResult {
   reconciliationStatus: ReconciliationStatus;
   utr: string | null;
   checkoutUrl: string | null;
+  upiIntentUri?: string | null;
+  proofSubmittedAt?: string | null;
   observedAt: string | null;
   reconciledAt: string | null;
   verifiedAt: string | null;
   manualReviewReason: string | null;
+}
+
+export type UpiProofVerificationStatus = "pending_review" | "flagged" | "verified" | "rejected";
+export type AdminReviewUpiProofDecision = "flag" | "reject";
+export type BankTransactionSource = "admin_manual" | "bank_csv_import" | "trusted_webhook";
+
+export interface UpiFraudFlag {
+  code: string;
+  severity: "low" | "medium" | "high" | "critical";
+  message: string;
+}
+
+export interface UpiPaymentProof {
+  id: string;
+  paymentId: string;
+  userId: string;
+  datevraOrderId: string;
+  utr: string;
+  screenshotStoragePath: string;
+  screenshotSha256: string;
+  screenshotMimeType: string;
+  screenshotFileSize: number;
+  paidAtClaimed: string | null;
+  userConfirmedPaid: boolean;
+  verificationStatus: UpiProofVerificationStatus;
+  duplicateUtrDetected: boolean;
+  duplicateScreenshotDetected: boolean;
+  fraudFlags: UpiFraudFlag[];
+  fraudRiskScore: number;
+  reviewNote: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  submittedAt: string;
+  updatedAt: string;
+  /** Demo/offline preview URL (never persisted to Supabase). */
+  localPreviewDataUrl?: string | null;
+}
+
+export interface BankTransaction {
+  id: string;
+  utr: string;
+  amountPaise: number;
+  currency: string;
+  orderRef: string | null;
+  beneficiaryUpiId: string;
+  bankName: string;
+  transactionAt: string | null;
+  narration: string;
+  source: BankTransactionSource;
+  sourceBatchId: string | null;
+  matchedPaymentId: string | null;
+  reconciledAt: string | null;
+  recordedBy: string | null;
+  createdAt: string;
+}
+
+export interface SubmitUpiProofInput {
+  paymentId: string;
+  datevraOrderId: string;
+  utr: string;
+  confirmedPaid: boolean;
+  paidAt?: string | null;
+  file: File;
+}
+
+export interface SubmitUpiProofResult {
+  proof: UpiPaymentProof;
+  autoReconciled: boolean;
+  bankTransactionId?: string | null;
+}
+
+export interface BankReconcileInput {
+  utr: string;
+  amountPaise: number;
+  orderRef?: string | null;
+  transactionAt?: string | null;
+  narration?: string;
+  source?: BankTransactionSource;
+  sourceBatchId?: string | null;
+}
+
+export interface BankReconcileResult {
+  alreadyReconciled: boolean;
+  matched: boolean;
+  bankTransactionId: string;
+  paymentId?: string | null;
+  utr: string;
+  message?: string;
 }
 
 export interface Payment {
@@ -469,6 +572,9 @@ export interface Payment {
   reconciliationStatus?: ReconciliationStatus;
   utr?: string | null;
   checkoutUrl?: string | null;
+  upiIntentUri?: string | null;
+  proofSubmittedAt?: string | null;
+  bankTransactionId?: string | null;
   lastDeliveryId?: string | null;
   observedAt?: string | null;
   reconciledAt?: string | null;

@@ -48,12 +48,29 @@ import type {
   VerifyExperiencePaymentResult,
   VerifyTableReservationPaymentResult,
   AdminReviewYoupiDecision,
+  AdminReviewUpiProofDecision,
+  BankReconcileInput,
+  BankReconcileResult,
+  BankTransaction,
   CreateYoupiOrderResult,
+  SubmitUpiProofInput,
+  SubmitUpiProofResult,
+  UpiPaymentProof,
   YoupiPaymentEvent,
   YoupiPaymentStatusResult,
 } from "./types";
 import { DEMO_PROFILES, PLANS, SEED_CAFES, SEED_EXPERIENCES } from "../data/seed";
 import { formatInrPaise, getMembershipPriceBreakdown, MEMBERSHIP_GST_RATE_BPS } from "./membershipPricing";
+import {
+  buildUpiIntentUri,
+  computeSha256Hex,
+  DATEVRA_UPI_BANK,
+  DATEVRA_UPI_ID,
+  DATEVRA_UPI_PAYEE_NAME,
+  evaluateSubmissionFraudSignals,
+  validateAndNormalizeUtr,
+  validateScreenshotFile,
+} from "./upiDirect";
 import { sanitizeRealLocation } from "../data/worldLocations";
 import { isExpiryActive, isValidPlanId, resolveActivePlanId } from "./membershipTier";
 import { derivePublicMemberCode } from "./subscriptionPlans";
@@ -138,6 +155,8 @@ interface DbShape {
   memberDateInvitations: Array<Omit<MemberDateInvitation, "sender" | "recipient" | "reservation">>;
   dateInvitationReservations: DateInvitationReservation[];
   youpiPaymentEvents: YoupiPaymentEvent[];
+  upiPaymentProofs: UpiPaymentProof[];
+  bankTransactions: BankTransaction[];
 }
 
 export interface DailyLimitRow {
@@ -481,6 +500,8 @@ function seed(): DbShape {
     memberDateInvitations: [],
     dateInvitationReservations: [],
     youpiPaymentEvents: [],
+    upiPaymentProofs: [],
+    bankTransactions: [],
     payments: [
       {
         id: "pay-seed-aarav",
@@ -652,6 +673,8 @@ function load(): DbShape {
         if (!Array.isArray(parsed.memberDateInvitations)) parsed.memberDateInvitations = [];
         if (!Array.isArray(parsed.dateInvitationReservations)) parsed.dateInvitationReservations = [];
         if (!Array.isArray(parsed.youpiPaymentEvents)) parsed.youpiPaymentEvents = [];
+        if (!Array.isArray(parsed.upiPaymentProofs)) parsed.upiPaymentProofs = [];
+        if (!Array.isArray(parsed.bankTransactions)) parsed.bankTransactions = [];
         if (parsed.settings && parsed.settings.premiumExperiencesEnabled === undefined) {
           parsed.settings.premiumExperiencesEnabled = false;
         }
@@ -2733,13 +2756,33 @@ export function verifyPayment(paymentId: string, actorId: string): Payment | und
   p.verifiedAt = new Date().toISOString();
   p.razorpayPaymentId = p.razorpayPaymentId || `pay_demo_${Date.now().toString(36)}`;
   if (p.kind === "membership" && p.planId) {
-    // expire old, activate new
+    const planRank: Record<PlanId, number> = { connect: 1, plus: 2, elite: 3 };
+    const now = new Date();
+    const activeSub = db.subscriptions.find(
+      (s) =>
+        s.userId === p.userId &&
+        s.status === "active" &&
+        (!s.expiresAt || new Date(s.expiresAt).getTime() > now.getTime()),
+    );
+    const activeRank = activeSub ? (planRank[activeSub.planId] ?? 0) : 0;
+    const targetRank = planRank[p.planId] ?? 0;
+
+    let start = now;
+    let end: Date;
+    if (activeSub && targetRank > activeRank && activeSub.expiresAt) {
+      // Upgrade: preserve existing expiry date unchanged
+      end = new Date(activeSub.expiresAt);
+    } else if (activeSub && activeSub.planId === p.planId && activeSub.expiresAt) {
+      // Same-tier renewal: extend existing expiry by 30 days
+      start = new Date(activeSub.expiresAt);
+      end = new Date(start.getTime() + 30 * 24 * 60 * 60 * 1000);
+    } else {
+      end = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+    }
+
     db.subscriptions.forEach((s) => {
       if (s.userId === p.userId && s.status === "active") s.status = "expired";
     });
-    const start = new Date();
-    const end = new Date(start);
-    end.setMonth(end.getMonth() + 1);
     db.subscriptions.push({
       id: uid("sub"),
       userId: p.userId,
@@ -2759,11 +2802,11 @@ export function verifyPayment(paymentId: string, actorId: string): Payment | und
       id: uid("n"),
       userId: p.userId,
       kind: "membership",
-      title: "Membership activated",
+      title: activeSub && targetRank > activeRank ? "Membership upgraded" : "Membership activated",
       body: `Your ${p.planId} plan is now active. Enjoy priority matchmaking.`,
       link: "/membership",
       read: false,
-      createdAt: new Date().toISOString(),
+      createdAt: now.toISOString(),
     });
   }
   logActivity(cleanActor, "payment.verify", `Verified payment ${paymentId} (₹${p.amount})`);
@@ -3630,6 +3673,14 @@ export function createYoupiMembershipOrder(
   const gwPayId = `pay_youpi_demo_${Date.now().toString(36)}`;
   const checkoutUrl = `${typeof window !== "undefined" ? window.location.origin : "https://www.datevra.com"}/membership?youpi_order=${encodeURIComponent(orderId)}`;
 
+  const isUpgrade = upgradeCreditInr > 0;
+  const upiIntentUri = buildUpiIntentUri({
+    planId,
+    amountPaise: price.totalPaise,
+    datevraOrderId: orderId,
+    isUpgrade,
+  });
+
   const payment: Payment = {
     id: uid("pay"),
     userId,
@@ -3644,6 +3695,10 @@ export function createYoupiMembershipOrder(
       gst_amount_paise: price.gstPaise,
       total_amount_paise: price.totalPaise,
       upgrade_credit_inr: upgradeCreditInr,
+      upi_id: DATEVRA_UPI_ID,
+      payee_name: DATEVRA_UPI_PAYEE_NAME,
+      bank_name: DATEVRA_UPI_BANK,
+      upi_intent_uri: upiIntentUri,
     },
     currency: "INR",
     planId,
@@ -3654,9 +3709,10 @@ export function createYoupiMembershipOrder(
     gatewayStatus: "ACTIVE",
     reconciliationStatus: "unreconciled",
     checkoutUrl,
+    upiIntentUri,
     razorpayOrderId: orderId,
     razorpayPaymentId: null,
-    method: "youpi_upi",
+    method: "direct_upi",
     createdAt: nowIso,
   };
   db.payments.push(payment);
@@ -3684,13 +3740,23 @@ export function createYoupiMembershipOrder(
     datevraOrderId: orderId,
     gatewayPaymentId: gwPayId,
     checkoutUrl,
+    upiIntentUri,
+    upiId: DATEVRA_UPI_ID,
+    payeeName: DATEVRA_UPI_PAYEE_NAME,
+    bankName: DATEVRA_UPI_BANK,
+    checkoutMode: "direct_upi",
     gatewayStatus: "ACTIVE",
     reconciliationStatus: "unreconciled",
+    baseAmountPaise: price.basePaise,
+    gstRateBps: MEMBERSHIP_GST_RATE_BPS,
+    gstAmountPaise: price.gstPaise,
     amount: price.totalPaise / 100,
     amountPaise: price.totalPaise,
     currency: "INR",
     planId,
     planName: plan.name,
+    isUpgrade,
+    upgradeCreditInr,
   };
 }
 
@@ -3725,6 +3791,11 @@ export function getYoupiPaymentStatus(
     reconciliationStatus: p.reconciliationStatus ?? "unreconciled",
     utr: p.utr ?? null,
     checkoutUrl: p.checkoutUrl ?? null,
+    upiIntentUri: p.upiIntentUri ?? null,
+    proofSubmittedAt: p.proofSubmittedAt ?? null,
+    baseAmountPaise: Math.round(p.amount * 100),
+    gstRateBps: Number(p.metadata?.gst_rate_bps ?? 0),
+    gstAmountPaise: Math.max(0, (p.amountPaise ?? p.amount * 100) - Math.round(p.amount * 100)),
     observedAt: p.observedAt ?? null,
     reconciledAt: p.reconciledAt ?? null,
     verifiedAt: p.verifiedAt ?? null,
@@ -3853,6 +3924,445 @@ export function adminReviewYoupiPayment(
 export function youpiPaymentEventsFor(paymentId: string): YoupiPaymentEvent[] {
   return load()
     .youpiPaymentEvents.filter((e) => e.paymentId === paymentId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function submitUpiPaymentProof(
+  input: SubmitUpiProofInput,
+  userId: string,
+): Promise<SubmitUpiProofResult> {
+  if (!input.confirmedPaid) {
+    throw new Error("CONFIRMATION_REQUIRED: Confirm that you completed the UPI payment.");
+  }
+  const utrCheck = validateAndNormalizeUtr(input.utr);
+  if (!utrCheck.valid) {
+    throw new Error(utrCheck.error ?? "INVALID_UTR");
+  }
+  const bytes = new Uint8Array(await input.file.arrayBuffer());
+  const fileCheck = validateScreenshotFile({
+    mimeType: input.file.type,
+    fileSize: bytes.byteLength,
+    fileName: input.file.name,
+    headerBytes: bytes.subarray(0, 16),
+  });
+  if (!fileCheck.valid || !fileCheck.mimeType || !fileCheck.extension) {
+    throw new Error(fileCheck.error ?? "INVALID_SCREENSHOT");
+  }
+
+  const sha256 = await computeSha256Hex(bytes);
+  const db = load();
+  const payment = db.payments.find((p) => p.id === input.paymentId && p.gateway === "youpi_pg");
+  if (!payment) throw new Error("PAYMENT_NOT_FOUND");
+  if (payment.userId !== userId) throw new Error("PERMISSION_DENIED");
+  if (payment.status === "verified") throw new Error("PAYMENT_ALREADY_VERIFIED");
+  if (payment.status === "refunded") throw new Error("PAYMENT_ALREADY_REFUNDED");
+  if (
+    input.datevraOrderId &&
+    payment.datevraOrderId &&
+    payment.datevraOrderId !== input.datevraOrderId
+  ) {
+    throw new Error("ORDER_REFERENCE_MISMATCH");
+  }
+
+  const dupUtrPay = db.payments.some(
+    (p) =>
+      p.id !== payment.id &&
+      p.status === "verified" &&
+      (p.utr ?? "").trim().toUpperCase() === utrCheck.normalized,
+  );
+  const dupUtrProof = db.upiPaymentProofs.some(
+    (pr) =>
+      pr.verificationStatus !== "rejected" &&
+      pr.utr.trim().toUpperCase() === utrCheck.normalized,
+  );
+  if (dupUtrPay || dupUtrProof) {
+    db.youpiPaymentEvents.push({
+      id: uid("ype"),
+      paymentId: payment.id,
+      datevraOrderId: payment.datevraOrderId ?? null,
+      gatewayPaymentId: payment.gatewayPaymentId ?? null,
+      eventType: "DUPLICATE_UTR_REJECTED",
+      gatewayStatus: payment.gatewayStatus ?? null,
+      reconciliationStatus: "manual_review_required",
+      settlementState: "DUPLICATE_UTR",
+      utr: utrCheck.normalized,
+      deliveryId: null,
+      actorType: "member",
+      actorId: userId,
+      note: "Rejected duplicate UTR submission before activation.",
+      createdAt: new Date().toISOString(),
+    });
+    save(db);
+    throw new Error("DUPLICATE_UTR: This UTR has already been submitted on another payment.");
+  }
+
+  const dupShot = db.upiPaymentProofs.some((pr) => pr.screenshotSha256 === sha256);
+  const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
+  const priorSamePayment = db.upiPaymentProofs.filter((pr) => pr.paymentId === payment.id).length;
+  const recentSameUser = db.upiPaymentProofs.filter(
+    (pr) => pr.userId === userId && nowMs - new Date(pr.submittedAt).getTime() <= 86_400_000,
+  ).length;
+  const expectedPaise = payment.amountPaise ?? Math.round(payment.amount * 100);
+  const fraud = evaluateSubmissionFraudSignals({
+    duplicateUtr: false,
+    duplicateScreenshot: dupShot,
+    expectedAmountPaise: expectedPaise,
+    orderCreatedAtMs: new Date(payment.createdAt).getTime(),
+    submittedAtMs: nowMs,
+    claimedPaidAtMs: input.paidAt ? new Date(input.paidAt).getTime() : null,
+    orderRefMatches: !input.datevraOrderId || payment.datevraOrderId === input.datevraOrderId,
+    priorProofsOnSamePayment: priorSamePayment,
+    recentProofsBySameUser24h: recentSameUser,
+    fileSizeBytes: bytes.byteLength,
+  });
+
+  // Preview URL for demo mode only (small PNG/JPEG/WebP kept out of localStorage if huge)
+  let localPreviewDataUrl: string | null = null;
+  if (bytes.byteLength <= 350_000 && typeof btoa === "function") {
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    localPreviewDataUrl = `data:${fileCheck.mimeType};base64,${btoa(bin)}`;
+  }
+
+  const proof: UpiPaymentProof = {
+    id: uid("prf"),
+    paymentId: payment.id,
+    userId,
+    datevraOrderId: payment.datevraOrderId ?? input.datevraOrderId,
+    utr: utrCheck.normalized,
+    screenshotStoragePath: `${userId}/${payment.id}/${Date.now()}_${sha256.slice(0, 16)}.${fileCheck.extension}`,
+    screenshotSha256: sha256,
+    screenshotMimeType: fileCheck.mimeType,
+    screenshotFileSize: bytes.byteLength,
+    paidAtClaimed: input.paidAt ?? null,
+    userConfirmedPaid: true,
+    verificationStatus: fraud.flagged ? "flagged" : "pending_review",
+    duplicateUtrDetected: false,
+    duplicateScreenshotDetected: dupShot,
+    fraudFlags: fraud.flags,
+    fraudRiskScore: fraud.riskScore,
+    reviewNote: null,
+    reviewedBy: null,
+    reviewedAt: null,
+    submittedAt: nowIso,
+    updatedAt: nowIso,
+    localPreviewDataUrl,
+  };
+
+  db.upiPaymentProofs.push(proof);
+  payment.utr = utrCheck.normalized;
+  if (payment.status === "failed") payment.status = "pending";
+  payment.gatewayStatus = "MANUAL_REVIEW";
+  payment.reconciliationStatus = "manual_review_required";
+  payment.proofSubmittedAt = nowIso;
+  payment.manualReviewReason = dupShot
+    ? "Duplicate screenshot hash flagged; awaiting bank-statement reconciliation."
+    : "UTR and screenshot submitted; awaiting independent bank-statement reconciliation.";
+  db.youpiPaymentEvents.push({
+    id: uid("ype"),
+    paymentId: payment.id,
+    datevraOrderId: payment.datevraOrderId ?? null,
+    gatewayPaymentId: payment.gatewayPaymentId ?? null,
+    eventType: dupShot ? "PROOF_SUBMITTED_FLAGGED" : "PROOF_SUBMITTED",
+    gatewayStatus: "MANUAL_REVIEW",
+    reconciliationStatus: "manual_review_required",
+    settlementState: "AWAITING_BANK_RECONCILIATION",
+    utr: utrCheck.normalized,
+    deliveryId: null,
+    actorType: "member",
+    actorId: userId,
+    note: `Submitted UTR and screenshot proof (risk_score=${fraud.riskScore}). Pending bank verification.`,
+    createdAt: nowIso,
+  });
+
+  // Auto-reconcile ONLY if a trusted bank transaction with matching UTR & exact amount already exists
+  const bankTx = db.bankTransactions.find(
+    (bt) => bt.utr.toUpperCase() === utrCheck.normalized && !bt.matchedPaymentId,
+  );
+  if (
+    bankTx &&
+    bankTx.amountPaise === expectedPaise &&
+    (!bankTx.orderRef ||
+      bankTx.orderRef.toUpperCase() === (payment.datevraOrderId ?? "").toUpperCase()) &&
+    !dupShot
+  ) {
+    bankTx.matchedPaymentId = payment.id;
+    bankTx.reconciledAt = nowIso;
+    proof.verificationStatus = "verified";
+    proof.reviewNote = "Auto-reconciled against pre-imported trusted bank transaction.";
+    proof.reviewedAt = nowIso;
+    payment.bankTransactionId = bankTx.id;
+    payment.gatewayStatus = "RECONCILED";
+    payment.reconciliationStatus = "reconciled";
+    payment.reconciledAt = nowIso;
+    save(db);
+    verifyPayment(payment.id, "admin-1");
+    emit("payments", payment);
+    return { proof, autoReconciled: true, bankTransactionId: bankTx.id };
+  }
+
+  save(db);
+  emit("payments", payment);
+  return { proof, autoReconciled: false };
+}
+
+export function getPaymentProofsFor(paymentId: string): UpiPaymentProof[] {
+  return load()
+    .upiPaymentProofs.filter((pr) => pr.paymentId === paymentId)
+    .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+}
+
+export function allUpiPaymentProofs(): UpiPaymentProof[] {
+  return load()
+    .upiPaymentProofs.slice()
+    .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+}
+
+export function getUpiProofSignedUrl(
+  proofId: string,
+  userId: string,
+): { signedUrl: string; expiresInSeconds: number } {
+  const db = load();
+  const caller = db.users.find((u) => u.id === userId);
+  const proof = db.upiPaymentProofs.find((pr) => pr.id === proofId);
+  if (!proof) throw new Error("PROOF_NOT_FOUND");
+  if (!caller?.isAdmin && userId !== "admin-1" && proof.userId !== userId) {
+    throw new Error("FORBIDDEN: Admin or owner access required.");
+  }
+  return {
+    signedUrl: proof.localPreviewDataUrl ?? "",
+    expiresInSeconds: 120,
+  };
+}
+
+export function adminReviewUpiProof(
+  proofId: string,
+  decision: AdminReviewUpiProofDecision,
+  reason: string,
+  actorId: string,
+): UpiPaymentProof {
+  const db = load();
+  const caller = db.users.find((u) => u.id === actorId);
+  if (!actorId || (!caller?.isAdmin && actorId !== "admin-1")) {
+    throw new Error("PERMISSION_DENIED");
+  }
+  const cleanReason = reason.trim();
+  if (!cleanReason) throw new Error("REVIEW_REASON_REQUIRED");
+  const proof = db.upiPaymentProofs.find((pr) => pr.id === proofId);
+  if (!proof) throw new Error("PROOF_NOT_FOUND");
+  if (proof.verificationStatus === "verified") throw new Error("CANNOT_MODIFY_VERIFIED_PROOF");
+
+  const nowIso = new Date().toISOString();
+  proof.verificationStatus = decision === "flag" ? "flagged" : "rejected";
+  proof.reviewNote = cleanReason;
+  proof.reviewedBy = actorId;
+  proof.reviewedAt = nowIso;
+  proof.updatedAt = nowIso;
+
+  const payment = db.payments.find((p) => p.id === proof.paymentId);
+  if (payment && payment.status !== "verified") {
+    if (decision === "reject") {
+      payment.status = "failed";
+      payment.gatewayStatus = "FAILED";
+      payment.reconciliationStatus = "rejected";
+    } else {
+      payment.gatewayStatus = "MANUAL_REVIEW";
+      payment.reconciliationStatus = "manual_review_required";
+    }
+    payment.manualReviewReason = cleanReason;
+    payment.reviewedBy = actorId;
+    payment.reviewedAt = nowIso;
+  }
+
+  db.youpiPaymentEvents.push({
+    id: uid("ype"),
+    paymentId: proof.paymentId,
+    datevraOrderId: proof.datevraOrderId,
+    gatewayPaymentId: payment?.gatewayPaymentId ?? null,
+    eventType: decision === "flag" ? "PROOF_FLAGGED_SUSPICIOUS" : "PROOF_REJECTED",
+    gatewayStatus: decision === "flag" ? "MANUAL_REVIEW" : "FAILED",
+    reconciliationStatus: decision === "flag" ? "manual_review_required" : "rejected",
+    settlementState: decision === "flag" ? "SUSPICIOUS" : "REJECTED",
+    utr: proof.utr,
+    deliveryId: null,
+    actorType: "admin",
+    actorId,
+    note: cleanReason,
+    createdAt: nowIso,
+  });
+  logActivity(
+    actorId,
+    decision === "flag" ? "payment.proof_flagged" : "payment.proof_rejected",
+    `Proof ${proof.id} (utr=${proof.utr}): ${cleanReason}`,
+  );
+  save(db);
+  emit("payments", payment);
+  return proof;
+}
+
+export function adminReconcileBankTransaction(
+  input: BankReconcileInput,
+  actorId: string,
+): BankReconcileResult {
+  const db = load();
+  const caller = db.users.find((u) => u.id === actorId);
+  if (!actorId || (!caller?.isAdmin && actorId !== "admin-1")) {
+    throw new Error("PERMISSION_DENIED: Admin access required.");
+  }
+  const utrCheck = validateAndNormalizeUtr(input.utr);
+  if (!utrCheck.valid) {
+    throw new Error(utrCheck.error ?? "INVALID_UTR_FORMAT");
+  }
+  const amountPaise = Math.round(input.amountPaise);
+  if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
+    throw new Error("INVALID_AMOUNT");
+  }
+
+  const nowIso = new Date().toISOString();
+  const cleanOrderRef = input.orderRef?.trim().toUpperCase() || null;
+
+  let bankTx = db.bankTransactions.find((bt) => bt.utr.toUpperCase() === utrCheck.normalized);
+  if (!bankTx) {
+    bankTx = {
+      id: uid("btx"),
+      utr: utrCheck.normalized,
+      amountPaise,
+      currency: "INR",
+      orderRef: cleanOrderRef,
+      beneficiaryUpiId: DATEVRA_UPI_ID,
+      bankName: DATEVRA_UPI_BANK,
+      transactionAt: input.transactionAt ?? null,
+      narration: (input.narration ?? "").slice(0, 500),
+      source: input.source ?? "admin_manual",
+      sourceBatchId: input.sourceBatchId ?? null,
+      matchedPaymentId: null,
+      reconciledAt: null,
+      recordedBy: actorId,
+      createdAt: nowIso,
+    };
+    db.bankTransactions.push(bankTx);
+  } else {
+    if (bankTx.matchedPaymentId) {
+      return {
+        alreadyReconciled: true,
+        matched: true,
+        bankTransactionId: bankTx.id,
+        paymentId: bankTx.matchedPaymentId,
+        utr: utrCheck.normalized,
+      };
+    }
+    if (bankTx.amountPaise !== amountPaise) {
+      throw new Error("BANK_TRANSACTION_AMOUNT_CONFLICT");
+    }
+  }
+
+  let payment: Payment | undefined;
+  if (cleanOrderRef) {
+    payment = db.payments.find(
+      (p) => p.gateway === "youpi_pg" && (p.datevraOrderId ?? "").toUpperCase() === cleanOrderRef,
+    );
+  }
+  if (!payment) {
+    const proofPaymentIds = new Set(
+      db.upiPaymentProofs
+        .filter((pr) => pr.verificationStatus !== "rejected" && pr.utr.toUpperCase() === utrCheck.normalized)
+        .map((pr) => pr.paymentId),
+    );
+    payment = db.payments.find(
+      (p) =>
+        p.gateway === "youpi_pg" &&
+        ((p.utr ?? "").toUpperCase() === utrCheck.normalized || proofPaymentIds.has(p.id)),
+    );
+  }
+
+  if (!payment) {
+    save(db);
+    return {
+      alreadyReconciled: false,
+      matched: false,
+      bankTransactionId: bankTx.id,
+      utr: utrCheck.normalized,
+      message: "Bank transaction saved securely. No matching pending order found yet.",
+    };
+  }
+
+  if (payment.status === "verified") {
+    bankTx.matchedPaymentId = payment.id;
+    bankTx.reconciledAt = bankTx.reconciledAt ?? nowIso;
+    save(db);
+    return {
+      alreadyReconciled: true,
+      matched: true,
+      bankTransactionId: bankTx.id,
+      paymentId: payment.id,
+      utr: utrCheck.normalized,
+    };
+  }
+
+  const expectedPaise = payment.amountPaise ?? Math.round(payment.amount * 100);
+  if (expectedPaise !== amountPaise) {
+    throw new Error(
+      `AMOUNT_MISMATCH: Expected ${expectedPaise} paise, bank credit is ${amountPaise} paise.`,
+    );
+  }
+
+  bankTx.matchedPaymentId = payment.id;
+  bankTx.reconciledAt = nowIso;
+  if (payment.status === "failed") payment.status = "pending";
+  payment.utr = utrCheck.normalized;
+  payment.bankTransactionId = bankTx.id;
+  payment.gatewayStatus = "RECONCILED";
+  payment.reconciliationStatus = "reconciled";
+  payment.reconciledAt = nowIso;
+  payment.manualReviewReason = null;
+
+  for (const pr of db.upiPaymentProofs) {
+    if (
+      pr.paymentId === payment.id &&
+      pr.verificationStatus !== "rejected" &&
+      pr.utr.toUpperCase() === utrCheck.normalized
+    ) {
+      pr.verificationStatus = "verified";
+      pr.reviewNote = input.narration?.trim() || `Verified against bank transaction ${utrCheck.normalized}`;
+      pr.reviewedBy = actorId;
+      pr.reviewedAt = nowIso;
+      pr.updatedAt = nowIso;
+    }
+  }
+
+  db.youpiPaymentEvents.push({
+    id: uid("ype"),
+    paymentId: payment.id,
+    datevraOrderId: payment.datevraOrderId ?? null,
+    gatewayPaymentId: payment.gatewayPaymentId ?? null,
+    eventType: "BANK_RECONCILED",
+    gatewayStatus: "RECONCILED",
+    reconciliationStatus: "reconciled",
+    settlementState: "RECONCILED",
+    utr: utrCheck.normalized,
+    deliveryId: null,
+    actorType: "admin",
+    actorId,
+    note: `Matched trusted bank transaction ${bankTx.id} (${input.source ?? "admin_manual"}).`,
+    createdAt: nowIso,
+  });
+
+  save(db);
+  verifyPayment(payment.id, actorId);
+  emit("payments", payment);
+  return {
+    alreadyReconciled: false,
+    matched: true,
+    bankTransactionId: bankTx.id,
+    paymentId: payment.id,
+    utr: utrCheck.normalized,
+  };
+}
+
+export function listBankTransactions(): BankTransaction[] {
+  return load()
+    .bankTransactions.slice()
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 

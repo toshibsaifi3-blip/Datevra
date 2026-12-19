@@ -1,7 +1,19 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { RefreshCw, ExternalLink, ShieldCheck, AlertCircle, Clock } from "lucide-react";
+import {
+  RefreshCw,
+  ExternalLink,
+  ShieldCheck,
+  AlertCircle,
+  Clock,
+  Copy,
+  Check,
+  Upload,
+  Smartphone,
+  CheckCircle2,
+  AlertTriangle,
+} from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useAsync, useBackend } from "../../lib/data";
 import { MEMBERSHIP_DISCLAIMER, PLANS } from "../../data/seed";
@@ -14,6 +26,7 @@ import {
   useToast,
 } from "../../components/ui";
 import { markSelectKeychainPending } from "../../components/SelectMugKeychain";
+import { UpiQrCode } from "../../components/UpiQrCode";
 
 const PassCelebrationOverlay = lazy(() => import("../../components/PassCelebrationOverlay"));
 import { SubscriptionComparisonTable } from "../../components/SubscriptionComparisonTable";
@@ -31,6 +44,15 @@ import {
   validateMembershipPassCode,
 } from "../../lib/membershipPassCode";
 import {
+  ALLOWED_SCREENSHOT_MIME_TYPES,
+  DATEVRA_UPI_BANK,
+  DATEVRA_UPI_ID,
+  DATEVRA_UPI_PAYEE_NAME,
+  MAX_SCREENSHOT_BYTES,
+  sanitizeUpiIntentUri,
+  validateAndNormalizeUtr,
+} from "../../lib/upiDirect";
+import {
   describeYoupiPaymentStatus,
   extractYoupiReturnOrderId,
   sanitizeLaunchUrl,
@@ -42,6 +64,7 @@ import type {
   Payment,
   PlanId,
   Subscription,
+  UpiPaymentProof,
   YoupiPaymentStatusResult,
 } from "../../lib/types";
 
@@ -77,13 +100,24 @@ export default function Membership() {
   const passInputRef = useRef<HTMLInputElement | null>(null);
   const pendingPassCursorRef = useRef<number | null>(null);
 
-  // YOUPI-PG UPI Checkout Modal & Return Tracking State
+  // Direct Amount-Prefilled UPI & YOUPI-PG Checkout Modal & Return Tracking State
   const [checkoutPlan, setCheckoutPlan] = useState<MembershipPlan | null>(null);
   const [creatingOrder, setCreatingOrder] = useState(false);
   const [activeOrder, setActiveOrder] = useState<CreateYoupiOrderResult | null>(null);
   const [trackedStatus, setTrackedStatus] = useState<YoupiPaymentStatusResult | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [pollingStatus, setPollingStatus] = useState(false);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  // Payment proof submission form (UTR + screenshot)
+  const [proofUtr, setProofUtr] = useState("");
+  const [proofPaidAt, setProofPaidAt] = useState("");
+  const [proofFile, setProofFile] = useState<File | null>(null);
+  const [proofConfirmed, setProofConfirmed] = useState(false);
+  const [proofSubmitting, setProofSubmitting] = useState(false);
+  const [proofError, setProofError] = useState<string | null>(null);
+  const [submittedProof, setSubmittedProof] = useState<UpiPaymentProof | null>(null);
+  const [existingProofs, setExistingProofs] = useState<UpiPaymentProof[]>([]);
 
   const [celebrationState, setCelebrationState] = useState<{
     ownerUserId: string;
@@ -443,16 +477,82 @@ export default function Membership() {
     }
   };
 
+  const resetProofForm = () => {
+    setProofUtr("");
+    setProofPaidAt("");
+    setProofFile(null);
+    setProofConfirmed(false);
+    setProofError(null);
+    setSubmittedProof(null);
+    setExistingProofs([]);
+  };
+
   const openUpiCheckoutModal = (targetPlan: MembershipPlan) => {
     setCheckoutPlan(targetPlan);
     setActiveOrder(null);
     setStatusError(null);
+    resetProofForm();
+  };
+
+  const resumePendingUpiOrder = (pending: YoupiPaymentStatusResult) => {
+    const targetPlan = pending.planId ? PLANS.find((p) => p.id === pending.planId) : undefined;
+    if (!targetPlan) return;
+    const inferredBreakdown =
+      pending.baseAmountPaise != null && pending.gstAmountPaise != null
+        ? {
+            basePaise: pending.baseAmountPaise,
+            gstPaise: pending.gstAmountPaise,
+            totalPaise: pending.amountPaise ?? Math.round(pending.amount * 100),
+          }
+        : getMembershipPriceBreakdown(pending.amount);
+    setCheckoutPlan(targetPlan);
+    setStatusError(null);
+    resetProofForm();
+    setActiveOrder({
+      paymentId: pending.paymentId,
+      datevraOrderId: pending.datevraOrderId ?? "",
+      gatewayPaymentId: pending.gatewayPaymentId ?? "",
+      checkoutUrl: pending.checkoutUrl ?? "",
+      upiIntentUri: pending.upiIntentUri ?? null,
+      upiId: DATEVRA_UPI_ID,
+      payeeName: DATEVRA_UPI_PAYEE_NAME,
+      bankName: DATEVRA_UPI_BANK,
+      checkoutMode: "direct_upi",
+      gatewayStatus: pending.gatewayStatus ?? "CREATED",
+      reconciliationStatus: pending.reconciliationStatus,
+      baseAmountPaise: inferredBreakdown.basePaise,
+      gstRateBps: pending.gstRateBps ?? 1800,
+      gstAmountPaise: inferredBreakdown.gstPaise,
+      amount: pending.amount,
+      amountPaise: pending.amountPaise ?? inferredBreakdown.totalPaise,
+      currency: pending.currency,
+      planId: targetPlan.id,
+      planName: targetPlan.name,
+    });
+    setTrackedStatus(pending);
+    void db
+      .getPaymentProofsFor(pending.paymentId)
+      .then((rows) => {
+        if (mountedRef.current) setExistingProofs(rows);
+      })
+      .catch(() => undefined);
+  };
+
+  const copyText = (value: string, fieldKey: string, label: string) => {
+    if (!value) return;
+    void navigator.clipboard?.writeText(value);
+    setCopiedField(fieldKey);
+    toast(`${label} copied`, "gold");
+    window.setTimeout(() => {
+      if (mountedRef.current) setCopiedField((prev) => (prev === fieldKey ? null : prev));
+    }, 2000);
   };
 
   const handleCreateYoupiOrder = async () => {
     if (!checkoutPlan || creatingOrder) return;
     setCreatingOrder(true);
     setStatusError(null);
+    resetProofForm();
     try {
       const order = await db.createYoupiMembershipOrder(me.id, checkoutPlan.id);
       if (!mountedRef.current) return;
@@ -462,6 +562,9 @@ export default function Membership() {
         datevraOrderId: order.datevraOrderId,
         gatewayPaymentId: order.gatewayPaymentId,
         planId: order.planId,
+        baseAmountPaise: order.baseAmountPaise,
+        gstRateBps: order.gstRateBps,
+        gstAmountPaise: order.gstAmountPaise,
         amount: order.amount,
         amountPaise: order.amountPaise,
         currency: order.currency,
@@ -470,6 +573,8 @@ export default function Membership() {
         reconciliationStatus: order.reconciliationStatus,
         utr: null,
         checkoutUrl: order.checkoutUrl,
+        upiIntentUri: order.upiIntentUri ?? null,
+        proofSubmittedAt: null,
         observedAt: null,
         reconciledAt: null,
         verifiedAt: null,
@@ -482,6 +587,88 @@ export default function Membership() {
       toast(msg, "rose");
     } finally {
       if (mountedRef.current) setCreatingOrder(false);
+    }
+  };
+
+  const handleProofFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setProofError(null);
+    const file = e.target.files?.[0] ?? null;
+    if (!file) {
+      setProofFile(null);
+      return;
+    }
+    if (
+      !ALLOWED_SCREENSHOT_MIME_TYPES.includes(
+        file.type as (typeof ALLOWED_SCREENSHOT_MIME_TYPES)[number],
+      )
+    ) {
+      setProofFile(null);
+      setProofError("Upload a PNG, JPEG, or WebP screenshot only.");
+      return;
+    }
+    if (file.size <= 0 || file.size > MAX_SCREENSHOT_BYTES) {
+      setProofFile(null);
+      setProofError("Screenshot must be non-empty and under 5 MB.");
+      return;
+    }
+    setProofFile(file);
+  };
+
+  const handleSubmitProof = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeOrder || proofSubmitting) return;
+    setProofError(null);
+
+    const utrCheck = validateAndNormalizeUtr(proofUtr);
+    if (!utrCheck.valid) {
+      setProofError(utrCheck.error ?? "Enter a valid UPI UTR / reference number.");
+      return;
+    }
+    if (!proofFile) {
+      setProofError("Please upload your payment screenshot (PNG, JPEG, or WebP).");
+      return;
+    }
+    if (!proofConfirmed) {
+      setProofError("Please confirm that you have completed this UPI transfer.");
+      return;
+    }
+
+    setProofSubmitting(true);
+    try {
+      const result = await db.submitUpiPaymentProof(
+        {
+          paymentId: activeOrder.paymentId,
+          datevraOrderId: activeOrder.datevraOrderId,
+          utr: utrCheck.normalized,
+          confirmedPaid: true,
+          paidAt: proofPaidAt ? new Date(proofPaidAt).toISOString() : null,
+          file: proofFile,
+        },
+        me.id,
+      );
+      if (!mountedRef.current) return;
+      setSubmittedProof(result.proof);
+      setExistingProofs((prev) => [result.proof, ...prev.filter((p) => p.id !== result.proof.id)]);
+      setProofFile(null);
+      setProofUtr("");
+      setProofPaidAt("");
+      setProofConfirmed(false);
+      await fetchYoupiStatus({ paymentId: activeOrder.paymentId }, true);
+      refreshData();
+
+      if (result.autoReconciled) {
+        toast("Payment matched against bank records and your membership is active!", "gold");
+      } else if (result.proof.duplicateScreenshotDetected || result.proof.verificationStatus === "flagged") {
+        toast("Proof received and flagged for additional verification review.", "rose");
+      } else {
+        toast("Payment proof submitted. Awaiting bank verification.", "gold");
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not submit payment proof.";
+      setProofError(msg);
+      toast(msg, "rose");
+    } finally {
+      if (mountedRef.current) setProofSubmitting(false);
     }
   };
 
@@ -502,6 +689,8 @@ export default function Membership() {
           reconciliationStatus: latestYoupiPayment.reconciliationStatus ?? "unreconciled",
           utr: latestYoupiPayment.utr ?? null,
           checkoutUrl: latestYoupiPayment.checkoutUrl ?? null,
+          upiIntentUri: latestYoupiPayment.upiIntentUri ?? null,
+          proofSubmittedAt: latestYoupiPayment.proofSubmittedAt ?? null,
           observedAt: latestYoupiPayment.observedAt ?? null,
           reconciledAt: latestYoupiPayment.reconciledAt ?? null,
           verifiedAt: latestYoupiPayment.verifiedAt ?? null,
@@ -510,6 +699,16 @@ export default function Membership() {
       : null;
   const bannerPresentation = bannerStatus ? describeYoupiPaymentStatus(bannerStatus) : null;
   const safeLaunchUrl = sanitizeLaunchUrl(activeOrder?.checkoutUrl ?? trackedStatus?.checkoutUrl);
+  const safeUpiUri = sanitizeUpiIntentUri(
+    activeOrder?.upiIntentUri ?? trackedStatus?.upiIntentUri,
+  );
+  const activeOrderBreakdown = activeOrder
+    ? {
+        basePaise: activeOrder.baseAmountPaise ?? checkoutPrice.basePaise,
+        gstPaise: activeOrder.gstAmountPaise ?? checkoutPrice.gstPaise,
+        totalPaise: activeOrder.amountPaise,
+      }
+    : checkoutPrice;
 
   return (
     <div className="relative max-w-6xl mx-auto px-4 sm:px-5 py-8 sm:py-10 overflow-x-clip">
@@ -668,16 +867,30 @@ export default function Membership() {
                         <span>{pollingStatus ? "Checking…" : "Refresh Status"}</span>
                       </button>
                     )}
-                    {!bannerPresentation.isFinal && sanitizeLaunchUrl(bannerStatus.checkoutUrl) && (
-                      <a
-                        href={sanitizeLaunchUrl(bannerStatus.checkoutUrl)!}
-                        rel="noopener noreferrer"
+                    {!bannerPresentation.isFinal && bannerStatus.upiIntentUri && (
+                      <button
+                        type="button"
+                        onClick={() => resumePendingUpiOrder(bannerStatus)}
                         className="btn-gold rounded-full px-5 py-2.5 min-h-[44px] text-xs font-medium inline-flex items-center gap-1.5"
                       >
-                        <span>Open UPI Checkout</span>
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>
+                          {bannerStatus.proofSubmittedAt ? "View Proof / QR" : "Open QR & Submit Proof"}
+                        </span>
+                      </button>
                     )}
+                    {!bannerPresentation.isFinal &&
+                      !bannerStatus.upiIntentUri &&
+                      sanitizeLaunchUrl(bannerStatus.checkoutUrl) && (
+                        <a
+                          href={sanitizeLaunchUrl(bannerStatus.checkoutUrl)!}
+                          rel="noopener noreferrer"
+                          className="btn-gold rounded-full px-5 py-2.5 min-h-[44px] text-xs font-medium inline-flex items-center gap-1.5"
+                        >
+                          <span>Open UPI Checkout</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
                     {bannerPresentation.canRetry && bannerStatus.planId && (
                       <button
                         type="button"
@@ -736,12 +949,27 @@ export default function Membership() {
                       <p className="font-display text-3xl text-gradient-gold mt-1">{p.name}</p>
                       <p className="text-sm text-mist mt-1.5 leading-relaxed">{p.description}</p>
                       <p className="mt-4">
-                        <span className="font-display text-4xl text-gradient-gold font-semibold">{formatInrPaise(getMembershipPriceBreakdown(p.price).totalPaise)}</span>
-                        <span className="text-sm text-mist"> /month incl. GST</span>
+                        <span className="font-display text-4xl text-gradient-gold font-semibold">
+                          {formatInrPaise(getMembershipPriceBreakdown(p.price).basePaise)}
+                        </span>
+                        <span className="text-sm text-mist"> /month excl. GST</span>
                       </p>
+                      <p className="mt-1 text-xs text-champagne/90">+ 18% GST at checkout</p>
                       <div className="mt-2 space-y-1 text-xs text-mist">
-                        <p className="flex justify-between gap-2"><span>Plan price (excl. GST)</span><span>{formatInrPaise(getMembershipPriceBreakdown(p.price).basePaise)}</span></p>
-                        <p className="flex justify-between gap-2"><span>GST (18%)</span><span>{formatInrPaise(getMembershipPriceBreakdown(p.price).gstPaise)}</span></p>
+                        <p className="flex justify-between gap-2">
+                          <span>Plan price (excl. GST)</span>
+                          <span>{formatInrPaise(getMembershipPriceBreakdown(p.price).basePaise)}</span>
+                        </p>
+                        <p className="flex justify-between gap-2">
+                          <span>GST (18%)</span>
+                          <span>{formatInrPaise(getMembershipPriceBreakdown(p.price).gstPaise)}</span>
+                        </p>
+                        <p className="flex justify-between gap-2 border-t border-white/10 pt-1 text-ivory">
+                          <span>Total payable</span>
+                          <span className="font-medium">
+                            {formatInrPaise(getMembershipPriceBreakdown(p.price).totalPaise)}
+                          </span>
+                        </p>
                       </div>
                       <div className="ornament-divider my-6 max-w-[9rem]">
                         <span className="text-sm">✦</span>
@@ -869,29 +1097,41 @@ export default function Membership() {
           setStatusError(null);
         }}
         title={checkoutPlan ? `Pay using UPI · ${checkoutPlan.name}` : "Pay using UPI"}
+        wide={Boolean(activeOrder)}
       >
         {checkoutPlan && (
           <div className="space-y-5">
+            {/* Exact Pricing & GST Summary */}
             <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2.5 text-sm">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-mist">Membership Tier</span>
                 <span className="font-display text-lg text-gradient-gold">{checkoutPlan.name}</span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-mist">{data?.sub && checkoutPlan.priority > activeRank ? "Upgrade difference (excl. GST)" : "Plan price (excl. GST)"}</span>
-                <span className="text-ivory font-semibold">{formatInrPaise(checkoutPrice.basePaise)}</span>
+                <span className="text-mist">
+                  {data?.sub && checkoutPlan.priority > activeRank
+                    ? "Upgrade difference (excl. GST)"
+                    : "Membership price (excl. GST)"}
+                </span>
+                <span className="text-ivory font-semibold">
+                  {formatInrPaise(activeOrderBreakdown.basePaise)}
+                </span>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-mist">GST (18%)</span>
-                <span className="text-ivory-dim">{formatInrPaise(checkoutPrice.gstPaise)}</span>
+                <span className="text-ivory-dim">
+                  {formatInrPaise(activeOrderBreakdown.gstPaise)}
+                </span>
               </div>
               <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-2">
-                <span className="text-mist font-medium">Total payable</span>
-                <span className="text-ivory font-semibold">{formatInrPaise(checkoutPrice.totalPaise)}</span>
+                <span className="text-mist font-medium">Final payable amount</span>
+                <span className="text-champagne font-semibold text-base">
+                  {formatInrPaise(activeOrderBreakdown.totalPaise)}
+                </span>
               </div>
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="text-mist">Billing Cycle</span>
-                <span className="text-ivory-dim">30 days · no automatic card charge</span>
+                <span className="text-ivory-dim">30 days · one-time UPI transfer</span>
               </div>
               {data?.sub && checkoutPlan.priority > activeRank && (
                 <p className="text-xs text-champagne pt-1 border-t border-white/10">
@@ -905,7 +1145,10 @@ export default function Membership() {
                 <div className="p-3.5 rounded-xl bg-champagne/5 border border-champagne/20 text-xs text-mist leading-relaxed flex gap-2.5">
                   <ShieldCheck className="w-4 h-4 text-champagne shrink-0 mt-0.5" />
                   <span>
-                    You&apos;ll be directed to Datevra&apos;s UPI QR checkout page. Your membership activates automatically once the settled bank transaction is reconciled (`RECONCILED`).
+                    Generate your exact amount-prefilled UPI QR code &amp; payment link for{" "}
+                    <strong className="text-ivory">{DATEVRA_UPI_PAYEE_NAME}</strong> (
+                    <span className="font-mono text-champagne">{DATEVRA_UPI_ID}</span>). Your membership
+                    activates only after bank credit verification.
                   </span>
                 </div>
 
@@ -930,65 +1173,328 @@ export default function Membership() {
                     onClick={() => void handleCreateYoupiOrder()}
                     className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm font-medium disabled:opacity-50"
                   >
-                    {creatingOrder ? "Creating UPI Order…" : `Proceed to Pay ${formatInrPaise(checkoutPrice.totalPaise)} using UPI`}
+                    {creatingOrder
+                      ? "Generating UPI QR…"
+                      : `Generate UPI QR · ${formatInrPaise(checkoutPrice.totalPaise)}`}
                   </button>
                 </div>
               </>
             ) : (
-              <div className="space-y-4">
-                <div className="p-4 rounded-2xl bg-black/40 border border-white/10 space-y-2 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-mist">Datevra Order ID</span>
-                    <span className="font-mono text-ivory">{activeOrder.datevraOrderId}</span>
+              <div className="space-y-5">
+                {/* QR + Payee Info Grid */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+                  <div className="flex flex-col items-center justify-center p-4 rounded-2xl bg-black/35 border border-white/10">
+                    {safeUpiUri ? (
+                      <UpiQrCode
+                        intentUri={safeUpiUri}
+                        downloadFileName={`datevra-${checkoutPlan.id}-${activeOrder.datevraOrderId}.png`}
+                        size={260}
+                      />
+                    ) : (
+                      <p className="text-xs text-mist text-center py-8">
+                        UPI QR is available on direct UPI orders. Use the checkout link below to pay.
+                      </p>
+                    )}
+                    <p className="text-[0.7rem] text-mist text-center mt-2">
+                      Scan with PhonePe, Google Pay, Paytm, BHIM, or any UPI app
+                    </p>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-mist">Gateway Session</span>
-                    <span className="font-mono text-ivory-dim">{activeOrder.gatewayPaymentId}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-mist">Total payable</span>
-                    <span className="font-semibold text-ivory">{formatInrPaise(activeOrder.amountPaise)}</span>
-                  </div>
-                  {trackedStatus && (
-                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
-                      <span className="text-mist">Verification Status</span>
-                      <Badge tone={describeYoupiPaymentStatus(trackedStatus).tone}>
-                        {describeYoupiPaymentStatus(trackedStatus).label}
-                      </Badge>
+
+                  <div className="space-y-3">
+                    <div className="p-4 rounded-2xl bg-black/40 border border-white/10 space-y-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-mist">Beneficiary</span>
+                        <span className="text-ivory font-medium text-right">
+                          {activeOrder.payeeName ?? DATEVRA_UPI_PAYEE_NAME}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-mist">Bank</span>
+                        <span className="text-ivory-dim text-right">
+                          {activeOrder.bankName ?? DATEVRA_UPI_BANK}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-mist">UPI ID</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            copyText(activeOrder.upiId ?? DATEVRA_UPI_ID, "upi_id", "UPI ID")
+                          }
+                          className="font-mono text-champagne inline-flex items-center gap-1.5 hover:underline"
+                        >
+                          <span>{activeOrder.upiId ?? DATEVRA_UPI_ID}</span>
+                          {copiedField === "upi_id" ? (
+                            <Check className="w-3.5 h-3.5" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-mist">Payment Reference</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            copyText(activeOrder.datevraOrderId, "order_ref", "Payment reference")
+                          }
+                          className="font-mono text-ivory inline-flex items-center gap-1.5 hover:text-champagne"
+                        >
+                          <span>{activeOrder.datevraOrderId}</span>
+                          {copiedField === "order_ref" ? (
+                            <Check className="w-3.5 h-3.5 text-champagne" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
+                        <span className="text-mist">Exact Amount</span>
+                        <span className="font-semibold text-ivory">
+                          {formatInrPaise(activeOrder.amountPaise)}
+                        </span>
+                      </div>
+                      {trackedStatus && (
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
+                          <span className="text-mist">Verification Status</span>
+                          <Badge tone={describeYoupiPaymentStatus(trackedStatus).tone}>
+                            {describeYoupiPaymentStatus(trackedStatus).label}
+                          </Badge>
+                        </div>
+                      )}
                     </div>
-                  )}
+
+                    {/* Action buttons */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {safeUpiUri ? (
+                        <a
+                          href={safeUpiUri}
+                          className="btn-gold rounded-full px-5 py-2.5 min-h-[44px] text-sm font-medium inline-flex items-center justify-center gap-2 flex-1"
+                        >
+                          <Smartphone className="w-4 h-4" />
+                          <span>Pay using UPI</span>
+                        </a>
+                      ) : safeLaunchUrl ? (
+                        <a
+                          href={safeLaunchUrl}
+                          rel="noopener noreferrer"
+                          className="btn-gold rounded-full px-5 py-2.5 min-h-[44px] text-sm font-medium inline-flex items-center justify-center gap-2 flex-1"
+                        >
+                          <span>Pay using UPI</span>
+                          <ExternalLink className="w-4 h-4" />
+                        </a>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyText(activeOrder.upiId ?? DATEVRA_UPI_ID, "upi_btn", "UPI ID")
+                        }
+                        className="btn-ghost rounded-full px-4 py-2.5 min-h-[44px] text-xs inline-flex items-center gap-1.5"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy UPI ID</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyText(activeOrder.datevraOrderId, "ref_btn", "Payment reference")
+                        }
+                        className="btn-ghost rounded-full px-4 py-2.5 min-h-[44px] text-xs inline-flex items-center gap-1.5"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy Ref</span>
+                      </button>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[0.72rem] text-amber-100/90 leading-relaxed flex gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                      <span>
+                        <strong>Important:</strong> Opening the UPI app or scanning this QR does{" "}
+                        <strong>not</strong> confirm payment. Complete the exact transfer, then
+                        submit your UTR and screenshot below. Membership activates only after bank
+                        verification.
+                      </span>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/10 text-xs text-mist leading-relaxed flex gap-2.5">
-                  <Clock className="w-4 h-4 text-rosegold shrink-0 mt-0.5" />
-                  <span>
-                    {trackedStatus
-                      ? describeYoupiPaymentStatus(trackedStatus).detail
-                      : "Complete your UPI scan or intent on the checkout page, then return here. Verification status updates automatically."}
-                  </span>
+                {/* Clear Instructions */}
+                <div className="p-3.5 rounded-2xl bg-white/[0.02] border border-white/10 text-xs text-mist space-y-1.5">
+                  <p className="text-[0.68rem] uppercase tracking-wider text-champagne font-semibold">
+                    How to complete your payment
+                  </p>
+                  <ol className="list-decimal list-inside space-y-1 leading-relaxed">
+                    <li>
+                      Tap <strong className="text-ivory">Pay using UPI</strong> or scan the QR code
+                      to pay <strong className="text-ivory">{formatInrPaise(activeOrder.amountPaise)}</strong>{" "}
+                      to <strong className="text-ivory">{DATEVRA_UPI_PAYEE_NAME}</strong>.
+                    </li>
+                    <li>Confirm the payment note includes your reference ({activeOrder.datevraOrderId}).</li>
+                    <li>Copy the 12-digit UTR / UPI reference number from your payment receipt.</li>
+                    <li>Submit your UTR and screenshot below for verification.</li>
+                  </ol>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-3">
-                  <button
-                    type="button"
-                    disabled={pollingStatus}
-                    onClick={() => void fetchYoupiStatus({ paymentId: activeOrder.paymentId })}
-                    className="btn-ghost rounded-full px-4 py-2.5 min-h-[44px] text-xs inline-flex items-center gap-1.5"
+                {/* UTR + Screenshot Submission Form */}
+                {trackedStatus?.status === "verified" ? (
+                  <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-sm text-emerald-200 flex items-center gap-2.5">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                    <span>
+                      Bank payment verified! Your {checkoutPlan.name} membership is active.
+                    </span>
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={(e) => void handleSubmitProof(e)}
+                    className="p-4 rounded-2xl bg-black/45 border border-champagne/25 space-y-4"
                   >
-                    <RefreshCw className={`w-3.5 h-3.5 ${pollingStatus ? "animate-spin" : ""}`} />
-                    <span>{pollingStatus ? "Checking…" : "Check Status"}</span>
-                  </button>
-                  {safeLaunchUrl && (
-                    <a
-                      href={safeLaunchUrl}
-                      rel="noopener noreferrer"
-                      className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm font-medium inline-flex items-center gap-2"
-                    >
-                      <span>Pay using UPI</span>
-                      <ExternalLink className="w-4 h-4" />
-                    </a>
-                  )}
-                </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[0.7rem] uppercase tracking-[0.2em] text-rosegold font-semibold">
+                          Submit Payment Proof
+                        </p>
+                        <p className="text-xs text-mist mt-0.5">
+                          Upload your UPI receipt screenshot and UTR after completing the transfer.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={pollingStatus}
+                        onClick={() => void fetchYoupiStatus({ paymentId: activeOrder.paymentId })}
+                        className="btn-ghost rounded-full px-3.5 py-1.5 text-[0.72rem] inline-flex items-center gap-1.5"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${pollingStatus ? "animate-spin" : ""}`} />
+                        <span>{pollingStatus ? "Checking…" : "Refresh Status"}</span>
+                      </button>
+                    </div>
+
+                    {submittedProof && (
+                      <div
+                        className={`p-3 rounded-xl text-xs border flex gap-2 ${
+                          submittedProof.verificationStatus === "verified"
+                            ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-200"
+                            : submittedProof.verificationStatus === "flagged"
+                              ? "bg-amber-500/10 border-amber-500/30 text-amber-200"
+                              : "bg-champagne/10 border-champagne/30 text-ivory"
+                        }`}
+                      >
+                        <Clock className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span>
+                          Proof submitted for UTR <strong className="font-mono">{submittedProof.utr}</strong>.{" "}
+                          {submittedProof.verificationStatus === "verified"
+                            ? "Automatically matched against bank records!"
+                            : submittedProof.duplicateScreenshotDetected
+                              ? "Warning: this screenshot matched an earlier submission and has been flagged for manual review."
+                              : "Awaiting verification against our bank statement."}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className="block space-y-1.5 text-xs">
+                        <span className="text-mist">UTR / UPI Reference Number *</span>
+                        <input
+                          type="text"
+                          value={proofUtr}
+                          onChange={(e) => setProofUtr(e.target.value.toUpperCase())}
+                          placeholder="e.g. 412345678901"
+                          maxLength={32}
+                          className="w-full rounded-xl bg-black/50 border border-white/15 focus:border-champagne/60 px-3.5 py-2.5 text-sm font-mono text-ivory outline-none"
+                        />
+                      </label>
+
+                      <label className="block space-y-1.5 text-xs">
+                        <span className="text-mist">Payment Time (optional)</span>
+                        <input
+                          type="datetime-local"
+                          value={proofPaidAt}
+                          onChange={(e) => setProofPaidAt(e.target.value)}
+                          className="w-full rounded-xl bg-black/50 border border-white/15 focus:border-champagne/60 px-3.5 py-2.5 text-sm text-ivory outline-none"
+                        />
+                      </label>
+                    </div>
+
+                    <label className="block space-y-1.5 text-xs">
+                      <span className="text-mist">Payment Screenshot (PNG, JPEG, WebP · max 5 MB) *</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={handleProofFileChange}
+                        className="w-full rounded-xl bg-black/50 border border-white/15 px-3 py-2 text-xs text-ivory file:mr-3 file:rounded-full file:border-0 file:bg-champagne/20 file:px-3 file:py-1 file:text-xs file:font-medium file:text-champagne hover:file:bg-champagne/30"
+                      />
+                      {proofFile && (
+                        <span className="text-[0.7rem] text-emerald-300 block">
+                          Selected: {proofFile.name} ({Math.round(proofFile.size / 1024)} KB)
+                        </span>
+                      )}
+                    </label>
+
+                    <label className="flex items-start gap-2.5 text-xs text-ivory-dim cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={proofConfirmed}
+                        onChange={(e) => setProofConfirmed(e.target.checked)}
+                        className="mt-0.5 accent-champagne"
+                      />
+                      <span>
+                        I confirm I transferred exactly{" "}
+                        <strong className="text-ivory">
+                          {formatInrPaise(activeOrder.amountPaise)}
+                        </strong>{" "}
+                        to {DATEVRA_UPI_PAYEE_NAME} ({DATEVRA_UPI_ID}) and understand my membership
+                        activates only after bank verification.
+                      </span>
+                    </label>
+
+                    {proofError && (
+                      <p className="text-xs text-rose-300 flex items-center gap-1.5">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>{proofError}</span>
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <span className="text-[0.7rem] text-mist">
+                        Screenshots are stored privately and reviewed strictly by authorized admins.
+                      </span>
+                      <button
+                        type="submit"
+                        disabled={proofSubmitting}
+                        className="btn-gold rounded-full px-6 py-2.5 min-h-[42px] text-xs font-semibold inline-flex items-center gap-2 disabled:opacity-50"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{proofSubmitting ? "Submitting Proof…" : "Submit Payment Proof"}</span>
+                      </button>
+                    </div>
+
+                    {existingProofs.length > 0 && (
+                      <div className="pt-3 border-t border-white/10 space-y-1.5 text-xs">
+                        <p className="text-[0.68rem] uppercase tracking-wider text-mist font-semibold">
+                          Submitted proofs for this order
+                        </p>
+                        {existingProofs.map((pr) => (
+                          <div
+                            key={pr.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-black/40 border border-white/5 px-3 py-2"
+                          >
+                            <span className="font-mono text-ivory">UTR {pr.utr}</span>
+                            <Badge
+                              tone={
+                                pr.verificationStatus === "verified"
+                                  ? "green"
+                                  : pr.verificationStatus === "rejected"
+                                    ? "rose"
+                                    : "gold"
+                              }
+                            >
+                              {pr.verificationStatus.replace("_", " ")}
+                            </Badge>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </form>
+                )}
               </div>
             )}
           </div>

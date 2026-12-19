@@ -95,7 +95,14 @@ serve(async (req) => {
     }
   }
 
-  const amountPaise = Number(current.amount_paise ?? Number(current.amount ?? 0) * 100);
+  const baseAmountPaise = Math.round(Number(current.amount ?? 0) * 100);
+  const amountPaise = Number(current.amount_paise ?? baseAmountPaise);
+  const meta =
+    current.metadata && typeof current.metadata === "object"
+      ? (current.metadata as Record<string, unknown>)
+      : {};
+  const gstRateBps = Number(meta.gst_rate_bps ?? 0);
+  const gstAmountPaise = Math.max(0, amountPaise - baseAmountPaise);
 
   return json(
     {
@@ -103,6 +110,9 @@ serve(async (req) => {
       datevraOrderId: current.datevra_order_id ?? current.razorpay_order_id ?? null,
       gatewayPaymentId: current.gateway_payment_id ?? null,
       planId: current.plan_id ?? null,
+      baseAmountPaise,
+      gstRateBps,
+      gstAmountPaise,
       amount: amountPaise / 100,
       amountPaise,
       currency: current.currency ?? "INR",
@@ -111,6 +121,13 @@ serve(async (req) => {
       reconciliationStatus: current.reconciliation_status ?? "unreconciled",
       utr: current.utr ?? null,
       checkoutUrl: current.checkout_url ?? null,
+      upiIntentUri:
+        typeof current.upi_intent_uri === "string"
+          ? current.upi_intent_uri
+          : typeof meta.upi_intent_uri === "string"
+            ? meta.upi_intent_uri
+            : null,
+      proofSubmittedAt: current.proof_submitted_at ?? null,
       observedAt: current.observed_at ?? null,
       reconciledAt: current.reconciled_at ?? null,
       verifiedAt: current.verified_at ?? null,

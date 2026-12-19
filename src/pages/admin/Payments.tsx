@@ -16,17 +16,27 @@ import {
   Plus,
   ShieldAlert,
   Clock,
+  Landmark,
+  FileSpreadsheet,
+  Flag,
+  XCircle,
+  CheckCircle2,
+  Image as ImageIcon,
 } from "lucide-react";
 import type {
+  AdminReviewUpiProofDecision,
   AdminReviewYoupiDecision,
+  BankTransaction,
   Payment,
   PaymentStatus,
+  UpiPaymentProof,
   UserProfile,
   YoupiPaymentEvent,
 } from "../../lib/types";
 import { useAsync, useBackend } from "../../lib/data";
 import { useAuth } from "../../context/AuthContext";
-import { formatInrPaise } from "../../lib/membershipPricing";
+import { formatInrPaise, getMembershipPriceBreakdown } from "../../lib/membershipPricing";
+import { DATEVRA_UPI_BANK, DATEVRA_UPI_ID, parseBankStatementCsv } from "../../lib/upiDirect";
 import {
   analyzeDuplicatePaymentsAndUtrs,
   describeYoupiPaymentStatus,
@@ -91,6 +101,32 @@ export default function Payments() {
   const [inspectPayment, setInspectPayment] = useState<Payment | null>(null);
   const [inspectEvents, setInspectEvents] = useState<YoupiPaymentEvent[]>([]);
   const [inspectEventsLoading, setInspectEventsLoading] = useState(false);
+  const [inspectProofs, setInspectProofs] = useState<UpiPaymentProof[]>([]);
+  const [inspectProofsLoading, setInspectProofsLoading] = useState(false);
+  const [signedPreview, setSignedPreview] = useState<{
+    proofId: string;
+    url: string;
+    expiresInSeconds: number;
+  } | null>(null);
+  const [proofActionNote, setProofActionNote] = useState("");
+  const [proofActionSubmitting, setProofActionSubmitting] = useState(false);
+
+  // Bank Reconciliation Modal (manual entry + CSV import)
+  const [bankModalOpen, setBankModalOpen] = useState(false);
+  const [bankModalTab, setBankModalTab] = useState<"single" | "csv">("single");
+  const [bankUtr, setBankUtr] = useState("");
+  const [bankAmountInr, setBankAmountInr] = useState("");
+  const [bankOrderRef, setBankOrderRef] = useState("");
+  const [bankNarration, setBankNarration] = useState("");
+  const [bankSubmitting, setBankSubmitting] = useState(false);
+  const [csvText, setCsvText] = useState("");
+  const [csvSummary, setCsvSummary] = useState<{
+    matched: number;
+    alreadyReconciled: number;
+    unmatched: number;
+    errors: string[];
+  } | null>(null);
+
   const [reviewUtr, setReviewUtr] = useState("");
   const [reviewNote, setReviewNote] = useState("");
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
@@ -100,30 +136,50 @@ export default function Payments() {
   const [submittingIds, setSubmittingIds] = useState<Set<string>>(new Set());
   const [cashSubmitting, setCashSubmitting] = useState(false);
 
-  // Load raw payments and users
+  // Load raw payments, proofs, bank transactions, and users
   const { data: paymentsRaw, loading, error, refresh: refreshPayments } = useAsync(
     (b) => b.allPayments(),
     [db],
     [] as Payment[],
   );
+  const { data: proofsRaw, refresh: refreshProofs } = useAsync(
+    (b) => b.allUpiPaymentProofs(),
+    [db],
+    [] as UpiPaymentProof[],
+  );
+  const { data: bankTxRaw, refresh: refreshBankTx } = useAsync(
+    (b) => b.listBankTransactions(),
+    [db],
+    [] as BankTransaction[],
+  );
   const { data: all } = useAsync((b) => b.allUsers(), [db], [] as UserProfile[]);
 
   useEffect(() => {
-    const unsub = db.subscribe("payments", refreshPayments);
+    const unsub = db.subscribe("payments", () => {
+      refreshPayments();
+      refreshProofs();
+      refreshBankTx();
+    });
     return () => unsub();
-  }, [db, refreshPayments]);
+  }, [db, refreshPayments, refreshProofs, refreshBankTx]);
 
   useEffect(() => {
     if (!inspectPayment) {
       setInspectEvents([]);
+      setInspectProofs([]);
+      setSignedPreview(null);
+      setProofActionNote("");
       setReviewUtr("");
       setReviewNote("");
       return;
     }
     setReviewUtr(inspectPayment.utr ?? "");
     setReviewNote("");
+    setProofActionNote("");
+    setSignedPreview(null);
     let cancelled = false;
     setInspectEventsLoading(true);
+    setInspectProofsLoading(true);
     db.youpiPaymentEventsFor(inspectPayment.id)
       .then((evts) => {
         if (!cancelled) setInspectEvents(evts);
@@ -134,6 +190,16 @@ export default function Payments() {
       .finally(() => {
         if (!cancelled) setInspectEventsLoading(false);
       });
+    db.getPaymentProofsFor(inspectPayment.id)
+      .then((rows) => {
+        if (!cancelled) setInspectProofs(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setInspectProofs([]);
+      })
+      .finally(() => {
+        if (!cancelled) setInspectProofsLoading(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -143,6 +209,22 @@ export default function Payments() {
     () => analyzeDuplicatePaymentsAndUtrs(paymentsRaw),
     [paymentsRaw],
   );
+
+  const proofFlagsByPayment = useMemo(() => {
+    const hasProof = new Set<string>();
+    const hasFlagged = new Set<string>();
+    const hasDupScreenshot = new Set<string>();
+    for (const pr of proofsRaw) {
+      hasProof.add(pr.paymentId);
+      if (pr.verificationStatus === "flagged" || pr.fraudRiskScore >= 40) {
+        hasFlagged.add(pr.paymentId);
+      }
+      if (pr.duplicateScreenshotDetected) {
+        hasDupScreenshot.add(pr.paymentId);
+      }
+    }
+    return { hasProof, hasFlagged, hasDupScreenshot };
+  }, [proofsRaw]);
 
   const userMap = useMemo(() => new Map(all.map((u) => [u.id, u])), [all]);
 
@@ -188,8 +270,11 @@ export default function Payments() {
       observedCount,
       manualReviewCount,
       duplicateUtrCount: duplicateSummary.duplicateUtrPaymentIds.size,
+      proofSubmittedCount: proofFlagsByPayment.hasProof.size,
+      flaggedProofCount: proofFlagsByPayment.hasFlagged.size,
+      dupScreenshotCount: proofFlagsByPayment.hasDupScreenshot.size,
     };
-  }, [paymentsRaw, duplicateSummary]);
+  }, [paymentsRaw, duplicateSummary, proofFlagsByPayment]);
 
   // Filter, search, and sort logic
   const filteredPayments = useMemo(() => {
@@ -204,6 +289,12 @@ export default function Payments() {
           if (!isYoupiManualReviewPayment(p)) return false;
         } else if (statusFilter === "duplicate_utr") {
           if (!duplicateSummary.duplicateUtrPaymentIds.has(p.id)) return false;
+        } else if (statusFilter === "proof_submitted") {
+          if (!proofFlagsByPayment.hasProof.has(p.id)) return false;
+        } else if (statusFilter === "flagged_suspicious") {
+          if (!proofFlagsByPayment.hasFlagged.has(p.id)) return false;
+        } else if (statusFilter === "duplicate_screenshot") {
+          if (!proofFlagsByPayment.hasDupScreenshot.has(p.id)) return false;
         } else if (statusFilter !== "all" && p.status !== statusFilter) {
           return false;
         }
@@ -252,7 +343,17 @@ export default function Payments() {
         }
         return sortOrder === "asc" ? diff : -diff;
       });
-  }, [paymentsRaw, statusFilter, kindFilter, searchQuery, sortField, sortOrder, userMap, duplicateSummary]);
+  }, [
+    paymentsRaw,
+    statusFilter,
+    kindFilter,
+    searchQuery,
+    sortField,
+    sortOrder,
+    userMap,
+    duplicateSummary,
+    proofFlagsByPayment,
+  ]);
 
   // Pagination calculation
   const totalPages = Math.max(1, Math.ceil(filteredPayments.length / ITEMS_PER_PAGE));
@@ -351,6 +452,188 @@ export default function Payments() {
     }
   };
 
+  // Open short-lived signed screenshot URL (120s expiry)
+  const handleViewProofScreenshot = async (proofId: string) => {
+    try {
+      const res = await db.getUpiProofSignedUrl(proofId, actor);
+      if (!res.signedUrl) {
+        toast("Screenshot preview unavailable in this session.", "rose");
+        return;
+      }
+      setSignedPreview({ proofId, url: res.signedUrl, expiresInSeconds: res.expiresInSeconds });
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not generate signed screenshot link.", "rose");
+    }
+  };
+
+  // Flag suspicious or reject a submitted proof
+  const handleProofReview = async (proofId: string, decision: AdminReviewUpiProofDecision) => {
+    if (!inspectPayment || proofActionSubmitting) return;
+    const cleanNote = proofActionNote.trim();
+    if (!cleanNote) {
+      toast("Enter a review note before flagging or rejecting this proof.", "rose");
+      return;
+    }
+    setProofActionSubmitting(true);
+    try {
+      await db.adminReviewUpiProof(proofId, decision, cleanNote, actor);
+      setProofActionNote("");
+      const [rows, evts, refreshedPayments] = await Promise.all([
+        db.getPaymentProofsFor(inspectPayment.id).catch(() => []),
+        db.youpiPaymentEventsFor(inspectPayment.id).catch(() => []),
+        db.allPayments().catch(() => []),
+      ]);
+      setInspectProofs(rows);
+      setInspectEvents(evts);
+      const updated = refreshedPayments.find((x) => x.id === inspectPayment.id);
+      if (updated) setInspectPayment(updated);
+      refreshPayments();
+      refreshProofs();
+      toast(
+        decision === "flag" ? "Submission flagged as suspicious." : "Submission rejected.",
+        "gold",
+      );
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not update proof status.", "rose");
+    } finally {
+      setProofActionSubmitting(false);
+    }
+  };
+
+  // Reconcile a single verified bank transaction (auto-activates membership when matched)
+  const handleReconcileBankTx = async (params?: {
+    utr: string;
+    amountPaise: number;
+    orderRef?: string | null;
+    narration?: string;
+  }) => {
+    if (bankSubmitting) return;
+    const utrVal = (params?.utr ?? bankUtr).trim().toUpperCase();
+    const amountPaiseVal =
+      params?.amountPaise ?? Math.round(Number.parseFloat(bankAmountInr) * 100);
+    const orderRefVal = (params?.orderRef ?? bankOrderRef).trim().toUpperCase() || null;
+    const narrationVal = (params?.narration ?? bankNarration).trim();
+
+    if (!utrVal) {
+      toast("Enter the exact bank UTR reference.", "rose");
+      return;
+    }
+    if (!Number.isSafeInteger(amountPaiseVal) || amountPaiseVal <= 0) {
+      toast("Enter a valid positive INR credit amount.", "rose");
+      return;
+    }
+
+    setBankSubmitting(true);
+    try {
+      const res = await db.adminReconcileBankTransaction(
+        {
+          utr: utrVal,
+          amountPaise: amountPaiseVal,
+          orderRef: orderRefVal,
+          narration: narrationVal || `Verified bank credit for ${DATEVRA_UPI_BANK}`,
+          source: "admin_manual",
+        },
+        actor,
+      );
+      refreshPayments();
+      refreshProofs();
+      refreshBankTx();
+      if (inspectPayment && res.paymentId === inspectPayment.id) {
+        const [rows, evts, refreshedPayments] = await Promise.all([
+          db.getPaymentProofsFor(inspectPayment.id).catch(() => []),
+          db.youpiPaymentEventsFor(inspectPayment.id).catch(() => []),
+          db.allPayments().catch(() => []),
+        ]);
+        setInspectProofs(rows);
+        setInspectEvents(evts);
+        const updated = refreshedPayments.find((x) => x.id === inspectPayment.id);
+        if (updated) setInspectPayment(updated);
+      }
+      if (!params) {
+        setBankUtr("");
+        setBankAmountInr("");
+        setBankOrderRef("");
+        setBankNarration("");
+      }
+      toast(
+        res.alreadyReconciled
+          ? `UTR ${res.utr} was already reconciled.`
+          : res.matched
+            ? `Bank credit matched (${res.utr}) and membership activated automatically!`
+            : `Bank transaction saved (${res.utr}). Will auto-match when order/proof arrives.`,
+        "gold",
+      );
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Bank reconciliation failed.", "rose");
+    } finally {
+      setBankSubmitting(false);
+    }
+  };
+
+  // Batch import bank statement CSV
+  const handleCsvFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    setCsvText(text);
+    setCsvSummary(null);
+  };
+
+  const handleImportCsv = async () => {
+    if (bankSubmitting || !csvText.trim()) return;
+    const { rows: parsed, errors: parseErrors } = parseBankStatementCsv(csvText);
+    if (parsed.length === 0) {
+      toast(
+        parseErrors[0] ?? "No valid credit rows found in CSV (need UTR and Amount columns).",
+        "rose",
+      );
+      return;
+    }
+
+    setBankSubmitting(true);
+    let matched = 0;
+    let alreadyReconciled = 0;
+    let unmatched = 0;
+    const errors: string[] = [...parseErrors];
+    const batchId = `csv_${Date.now().toString(36)}`;
+
+    try {
+      for (const row of parsed) {
+        try {
+          const res = await db.adminReconcileBankTransaction(
+            {
+              utr: row.utr,
+              amountPaise: row.amountPaise,
+              orderRef: row.orderRef,
+              transactionAt: row.transactionAt,
+              narration: row.narration,
+              source: "bank_csv_import",
+              sourceBatchId: batchId,
+            },
+            actor,
+          );
+          if (res.alreadyReconciled) alreadyReconciled++;
+          else if (res.matched) matched++;
+          else unmatched++;
+        } catch (err) {
+          errors.push(
+            `UTR ${row.utr}: ${err instanceof Error ? err.message : "Reconciliation error"}`,
+          );
+        }
+      }
+      setCsvSummary({ matched, alreadyReconciled, unmatched, errors });
+      refreshPayments();
+      refreshProofs();
+      refreshBankTx();
+      toast(
+        `CSV imported: ${matched} matched, ${alreadyReconciled} duplicate, ${unmatched} unmatched.`,
+        errors.length > 0 ? "rose" : "gold",
+      );
+    } finally {
+      setBankSubmitting(false);
+    }
+  };
+
   // Administrative Refund Execution with in-flight guard
   const handleExecuteRefund = async () => {
     if (!refundTarget || submittingIds.has(refundTarget.id)) return;
@@ -420,14 +703,27 @@ export default function Payments() {
             sub="Verify online payments, record cash receipts, and reconcile administrative refunds. History is permanent and immutable."
             align="left"
           />
-          <button
-            type="button"
-            onClick={() => setCashOpen(true)}
-            className="btn-gold rounded-xl px-5 py-3 min-h-[44px] text-sm font-medium flex items-center justify-center gap-2 shrink-0 sm:self-start mt-2 sm:mt-0 w-full sm:w-auto"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Record Cash Payment</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0 sm:self-start mt-2 sm:mt-0 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => {
+                setCsvSummary(null);
+                setBankModalOpen(true);
+              }}
+              className="btn-ghost rounded-xl px-4 py-3 min-h-[44px] text-sm font-medium border-champagne/30 text-champagne hover:bg-champagne/10 flex items-center justify-center gap-2 w-full sm:w-auto"
+            >
+              <Landmark className="w-4 h-4" />
+              <span>Bank Reconciliation</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCashOpen(true)}
+              className="btn-gold rounded-xl px-5 py-3 min-h-[44px] text-sm font-medium flex items-center justify-center gap-2 w-full sm:w-auto"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Record Cash Payment</span>
+            </button>
+          </div>
         </div>
 
         {error && (
@@ -593,6 +889,46 @@ export default function Payments() {
             >
               <AlertTriangle className="w-3 h-3 text-rose-400" />
               <span>Duplicate UTR ({financialMetrics.duplicateUtrCount})</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => handleStatusFilter("proof_submitted")}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 ${
+              statusFilter === "proof_submitted"
+                ? "bg-champagne/25 text-champagne border border-champagne/40"
+                : "text-mist hover:text-champagne bg-white/5 border border-white/5"
+            }`}
+          >
+            <ImageIcon className="w-3 h-3 text-champagne" />
+            <span>Proofs ({financialMetrics.proofSubmittedCount})</span>
+          </button>
+          {financialMetrics.flaggedProofCount > 0 && (
+            <button
+              type="button"
+              onClick={() => handleStatusFilter("flagged_suspicious")}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 ${
+                statusFilter === "flagged_suspicious"
+                  ? "bg-amber-500/25 text-amber-300 border border-amber-500/40"
+                  : "text-mist hover:text-amber-300 bg-white/5 border border-white/5"
+              }`}
+            >
+              <Flag className="w-3 h-3 text-amber-400" />
+              <span>Flagged ({financialMetrics.flaggedProofCount})</span>
+            </button>
+          )}
+          {financialMetrics.dupScreenshotCount > 0 && (
+            <button
+              type="button"
+              onClick={() => handleStatusFilter("duplicate_screenshot")}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 ${
+                statusFilter === "duplicate_screenshot"
+                  ? "bg-rose-500/25 text-rose-300 border border-rose-500/40"
+                  : "text-mist hover:text-rose-300 bg-white/5 border border-white/5"
+              }`}
+            >
+              <AlertTriangle className="w-3 h-3 text-rose-400" />
+              <span>Duplicate Screenshot ({financialMetrics.dupScreenshotCount})</span>
             </button>
           )}
         </div>
@@ -762,7 +1098,13 @@ export default function Payments() {
 
                         {/* Amount */}
                         <td className={`${tdCls} text-champagne font-medium whitespace-nowrap text-base`}>
-                          {paymentAmountLabel(p)}
+                          <span>{paymentAmountLabel(p)}</span>
+                          {p.gateway === "youpi_pg" && p.amountPaise != null && (
+                            <span className="block text-[0.65rem] text-mist font-normal">
+                              Base {formatInrPaise(getMembershipPriceBreakdown(p.amount).basePaise)} + GST{" "}
+                              {formatInrPaise(Math.max(0, p.amountPaise - getMembershipPriceBreakdown(p.amount).basePaise))}
+                            </span>
+                          )}
                         </td>
 
                         {/* Gateway Reference */}
@@ -828,6 +1170,24 @@ export default function Payments() {
                               <span className="block text-[0.65rem] text-mist">
                                 {describeYoupiPaymentStatus(p).label}
                               </span>
+                            )}
+                            {proofFlagsByPayment.hasProof.has(p.id) && (
+                              <div className="flex flex-wrap gap-1 pt-0.5">
+                                <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[0.62rem] bg-white/5 text-ivory-dim border border-white/10">
+                                  <ImageIcon className="w-2.5 h-2.5 text-champagne" />
+                                  Proof
+                                </span>
+                                {proofFlagsByPayment.hasDupScreenshot.has(p.id) && (
+                                  <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[0.62rem] bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                                    Dup Img
+                                  </span>
+                                )}
+                                {proofFlagsByPayment.hasFlagged.has(p.id) && (
+                                  <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[0.62rem] bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                    Risk
+                                  </span>
+                                )}
+                              </div>
                             )}
                           </div>
                         </td>
@@ -963,6 +1323,195 @@ export default function Payments() {
           )}
         </div>
       </div>
+
+      {/* Bank Reconciliation Modal (Single Transaction + CSV Import) */}
+      <AnimatePresence>
+        {bankModalOpen && (
+          <Modal
+            open
+            onClose={() => setBankModalOpen(false)}
+            title="Bank Reconciliation"
+            wide={true}
+          >
+            <div className="space-y-4 text-xs">
+              <div className="p-3.5 rounded-xl bg-champagne/5 border border-champagne/20 text-mist leading-relaxed">
+                Authorized receiving account: <strong className="text-ivory">{DATEVRA_UPI_BANK}</strong>{" "}
+                · UPI ID <span className="font-mono text-champagne">{DATEVRA_UPI_ID}</span>. Only
+                trusted bank credits recorded here or imported from your bank statement CSV can
+                activate a pending membership.
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBankModalTab("single")}
+                  className={`rounded-full px-4 py-2 text-xs font-medium inline-flex items-center gap-1.5 ${
+                    bankModalTab === "single"
+                      ? "bg-champagne/20 text-champagne border border-champagne/40"
+                      : "bg-white/5 text-mist border border-white/10"
+                  }`}
+                >
+                  <Landmark className="w-3.5 h-3.5" />
+                  <span>Record Verified Transaction</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBankModalTab("csv")}
+                  className={`rounded-full px-4 py-2 text-xs font-medium inline-flex items-center gap-1.5 ${
+                    bankModalTab === "csv"
+                      ? "bg-champagne/20 text-champagne border border-champagne/40"
+                      : "bg-white/5 text-mist border border-white/10"
+                  }`}
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Import Bank Statement CSV</span>
+                </button>
+              </div>
+
+              {bankModalTab === "single" ? (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Field label="Exact Bank UTR *">
+                      <input
+                        value={bankUtr}
+                        onChange={(e) => setBankUtr(e.target.value.toUpperCase())}
+                        placeholder="e.g. 412345678901"
+                        className={inputCls}
+                      />
+                    </Field>
+                    <Field label="Credited Amount (INR) *">
+                      <input
+                        value={bankAmountInr}
+                        onChange={(e) => setBankAmountInr(e.target.value)}
+                        placeholder="e.g. 588.82"
+                        inputMode="decimal"
+                        className={inputCls}
+                      />
+                    </Field>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Field label="Datevra Order Reference (optional)">
+                      <input
+                        value={bankOrderRef}
+                        onChange={(e) => setBankOrderRef(e.target.value.toUpperCase())}
+                        placeholder="DTV-..."
+                        className={inputCls}
+                      />
+                    </Field>
+                    <Field label="Bank Narration / Note">
+                      <input
+                        value={bankNarration}
+                        onChange={(e) => setBankNarration(e.target.value)}
+                        placeholder="Verified in Indian Overseas Bank statement"
+                        className={inputCls}
+                      />
+                    </Field>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setBankModalOpen(false)}
+                      className="btn-ghost px-4 py-2 rounded-xl text-xs min-h-[40px]"
+                    >
+                      Close
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bankSubmitting}
+                      onClick={() => void handleReconcileBankTx()}
+                      className="btn-gold px-5 py-2 rounded-xl text-xs font-medium min-h-[40px] disabled:opacity-50"
+                    >
+                      {bankSubmitting ? "Reconciling…" : "Record & Auto-Match"}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <p className="text-mist leading-relaxed">
+                    Upload or paste a bank statement CSV containing <code className="text-champagne">UTR</code>{" "}
+                    and <code className="text-champagne">Amount</code> (plus optional{" "}
+                    <code className="text-champagne">Date</code>, <code className="text-champagne">Narration</code>,{" "}
+                    and <code className="text-champagne">OrderRef</code> columns).
+                  </p>
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={(e) => void handleCsvFileChange(e)}
+                    className="w-full rounded-xl bg-black/50 border border-white/15 px-3 py-2 text-xs text-ivory file:mr-3 file:rounded-full file:border-0 file:bg-champagne/20 file:px-3 file:py-1 file:text-xs file:text-champagne"
+                  />
+                  <textarea
+                    value={csvText}
+                    onChange={(e) => setCsvText(e.target.value)}
+                    rows={5}
+                    placeholder={"UTR,Amount,Date,Narration,OrderRef\n412345678901,588.82,2026-12-19,UPI/NEW RUBBER TYRES,DTV-..."}
+                    className="w-full rounded-xl bg-black/50 border border-white/15 px-3.5 py-2.5 font-mono text-[0.72rem] text-ivory outline-none"
+                  />
+                  {csvSummary && (
+                    <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10 space-y-1.5">
+                      <p className="text-ivory font-medium">
+                        Import Summary: <span className="text-emerald-300">{csvSummary.matched} matched</span> ·{" "}
+                        <span className="text-mist">{csvSummary.alreadyReconciled} already reconciled</span> ·{" "}
+                        <span className="text-amber-300">{csvSummary.unmatched} unmatched</span>
+                      </p>
+                      {csvSummary.errors.length > 0 && (
+                        <ul className="list-disc list-inside text-rose-300 space-y-0.5 max-h-24 overflow-y-auto">
+                          {csvSummary.errors.map((errMsg, idx) => (
+                            <li key={idx}>{errMsg}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setBankModalOpen(false)}
+                      className="btn-ghost px-4 py-2 rounded-xl text-xs min-h-[40px]"
+                    >
+                      Close
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bankSubmitting || !csvText.trim()}
+                      onClick={() => void handleImportCsv()}
+                      className="btn-gold px-5 py-2 rounded-xl text-xs font-medium min-h-[40px] disabled:opacity-50"
+                    >
+                      {bankSubmitting ? "Importing…" : "Import & Reconcile CSV"}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {bankTxRaw.length > 0 && (
+                <div className="pt-3 border-t border-white/10 space-y-2">
+                  <p className="text-[0.68rem] uppercase tracking-wider text-mist font-semibold">
+                    Recent Verified Bank Transactions ({bankTxRaw.length})
+                  </p>
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                    {bankTxRaw.slice(0, 12).map((bt) => (
+                      <div
+                        key={bt.id}
+                        className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-xl bg-black/40 border border-white/5"
+                      >
+                        <div className="font-mono text-ivory">
+                          {bt.utr}{" "}
+                          <span className="text-champagne">{formatInrPaise(bt.amountPaise)}</span>
+                        </div>
+                        <div className="flex items-center gap-2 text-[0.68rem]">
+                          <span className="text-mist">{bt.source}</span>
+                          <Badge tone={bt.matchedPaymentId ? "green" : "gold"}>
+                            {bt.matchedPaymentId ? "matched" : "unmatched"}
+                          </Badge>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </Modal>
+        )}
+      </AnimatePresence>
 
       {/* Record Cash Payment Modal */}
       <AnimatePresence>
@@ -1252,6 +1801,24 @@ export default function Payments() {
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <div className="p-2.5 rounded-xl bg-black/40 border border-white/5">
+                        <span className="text-mist block">Base Price (excl. GST)</span>
+                        <span className="text-ivory font-medium">
+                          {formatInrPaise(getMembershipPriceBreakdown(inspectPayment.amount).basePaise)}
+                        </span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-black/40 border border-white/5">
+                        <span className="text-mist block">GST (18%)</span>
+                        <span className="text-ivory font-medium">
+                          {formatInrPaise(
+                            Math.max(
+                              0,
+                              (inspectPayment.amountPaise ?? Math.round(inspectPayment.amount * 100)) -
+                                getMembershipPriceBreakdown(inspectPayment.amount).basePaise,
+                            ),
+                          )}
+                        </span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-black/40 border border-white/5">
                         <span className="text-mist block">Datevra Order ID</span>
                         <span className="font-mono text-ivory break-all">{inspectPayment.datevraOrderId ?? "—"}</span>
                       </div>
@@ -1264,14 +1831,16 @@ export default function Payments() {
                         <span className="font-mono text-champagne break-all">{inspectPayment.utr ?? "Not yet captured"}</span>
                       </div>
                       <div className="p-2.5 rounded-xl bg-black/40 border border-white/5">
-                        <span className="text-mist block">Gateway / Reconciliation State</span>
+                        <span className="text-mist block">Bank Reconciliation State</span>
                         <span className="font-mono text-ivory break-all">
                           {inspectPayment.gatewayStatus ?? "—"} / {inspectPayment.reconciliationStatus ?? "unreconciled"}
                         </span>
                       </div>
                       <div className="p-2.5 rounded-xl bg-black/40 border border-white/5">
-                        <span className="text-mist block">Observed At</span>
-                        <span className="text-ivory">{fmtDate(inspectPayment.observedAt ?? null)}</span>
+                        <span className="text-mist block">Bank Transaction ID</span>
+                        <span className="font-mono text-ivory break-all">
+                          {inspectPayment.bankTransactionId ?? "Not yet matched"}
+                        </span>
                       </div>
                       <div className="p-2.5 rounded-xl bg-black/40 border border-white/5">
                         <span className="text-mist block">Reconciled At</span>
@@ -1284,6 +1853,164 @@ export default function Payments() {
                         <strong>Reason / Note:</strong> {inspectPayment.manualReviewReason}
                       </div>
                     )}
+
+                    {/* Submitted UPI Payment Proofs (Screenshots + Fraud Signals) */}
+                    <div className="space-y-2 pt-1">
+                      <p className="text-[0.68rem] uppercase tracking-wider text-champagne font-semibold flex items-center gap-1.5">
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        <span>Submitted Payment Proofs ({inspectProofs.length})</span>
+                      </p>
+                      {inspectProofsLoading ? (
+                        <Skeleton className="h-14" />
+                      ) : inspectProofs.length === 0 ? (
+                        <p className="text-mist/80 italic">No customer UTR/screenshot proofs submitted yet.</p>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {inspectProofs.map((pr) => (
+                            <div
+                              key={pr.id}
+                              className="p-3 rounded-xl bg-black/45 border border-white/10 space-y-2"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-mono text-champagne font-semibold">
+                                    UTR: {pr.utr}
+                                  </span>
+                                  <Badge
+                                    tone={
+                                      pr.verificationStatus === "verified"
+                                        ? "green"
+                                        : pr.verificationStatus === "rejected"
+                                          ? "rose"
+                                          : pr.verificationStatus === "flagged"
+                                            ? "gold"
+                                            : "muted"
+                                    }
+                                  >
+                                    {pr.verificationStatus.replace("_", " ")}
+                                  </Badge>
+                                  <span className="text-[0.68rem] text-mist">
+                                    Risk Score: <strong className={pr.fraudRiskScore >= 40 ? "text-rose-300" : "text-ivory"}>{pr.fraudRiskScore}</strong>
+                                  </span>
+                                </div>
+                                <span className="text-[0.68rem] text-mist">{fmtDate(pr.submittedAt)}</span>
+                              </div>
+
+                              <div className="flex flex-wrap gap-1.5 text-[0.66rem]">
+                                <span className="rounded px-2 py-0.5 bg-white/5 text-mist font-mono">
+                                  SHA256: {pr.screenshotSha256.slice(0, 12)}…
+                                </span>
+                                {pr.duplicateUtrDetected && (
+                                  <span className="rounded px-2 py-0.5 bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                                    Duplicate UTR
+                                  </span>
+                                )}
+                                {pr.duplicateScreenshotDetected && (
+                                  <span className="rounded px-2 py-0.5 bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                                    Duplicate Screenshot
+                                  </span>
+                                )}
+                                {pr.fraudFlags.map((fl, idx) => (
+                                  <span
+                                    key={`${pr.id}-fl-${idx}`}
+                                    className="rounded px-2 py-0.5 bg-amber-500/15 text-amber-200 border border-amber-500/25"
+                                    title={fl.message}
+                                  >
+                                    {fl.code}
+                                  </span>
+                                ))}
+                              </div>
+
+                              {pr.reviewNote && (
+                                <p className="text-[0.7rem] text-ivory-dim">
+                                  <strong>Review note:</strong> {pr.reviewNote}
+                                </p>
+                              )}
+
+                              <div className="flex flex-wrap items-center gap-2 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleViewProofScreenshot(pr.id)}
+                                  className="btn-ghost rounded-lg px-3 py-1.5 text-[0.7rem] text-champagne border-champagne/30 inline-flex items-center gap-1.5"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  <span>View Screenshot (2 min signed link)</span>
+                                </button>
+                                {inspectPayment.status !== "verified" && pr.verificationStatus !== "verified" && (
+                                  <button
+                                    type="button"
+                                    disabled={bankSubmitting}
+                                    onClick={() =>
+                                      void handleReconcileBankTx({
+                                        utr: pr.utr,
+                                        amountPaise:
+                                          inspectPayment.amountPaise ??
+                                          Math.round(inspectPayment.amount * 100),
+                                        orderRef: inspectPayment.datevraOrderId,
+                                        narration: `Matched verified bank credit against proof ${pr.id}`,
+                                      })
+                                    }
+                                    className="btn-gold rounded-lg px-3 py-1.5 text-[0.7rem] font-medium inline-flex items-center gap-1.5 disabled:opacity-40"
+                                  >
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    <span>Record Verified Bank Transaction</span>
+                                  </button>
+                                )}
+                              </div>
+
+                              {signedPreview?.proofId === pr.id && (
+                                <div className="mt-2 p-2.5 rounded-xl bg-black/60 border border-champagne/25 space-y-2">
+                                  <div className="flex items-center justify-between text-[0.68rem] text-mist">
+                                    <span>Private screenshot preview (expires in {signedPreview.expiresInSeconds}s)</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => setSignedPreview(null)}
+                                      className="text-champagne hover:underline"
+                                    >
+                                      Hide
+                                    </button>
+                                  </div>
+                                  <img
+                                    src={signedPreview.url}
+                                    alt={`Payment proof screenshot for UTR ${pr.utr}`}
+                                    className="max-h-72 w-auto rounded-lg border border-white/10 object-contain"
+                                  />
+                                </div>
+                              )}
+
+                              {pr.verificationStatus !== "verified" && pr.verificationStatus !== "rejected" && (
+                                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/5">
+                                  <input
+                                    value={proofActionNote}
+                                    onChange={(e) => setProofActionNote(e.target.value)}
+                                    placeholder="Required note to flag or reject proof..."
+                                    className="flex-1 min-w-[180px] rounded-lg bg-black/50 border border-white/15 px-3 py-1.5 text-[0.72rem] text-ivory outline-none"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={proofActionSubmitting}
+                                    onClick={() => void handleProofReview(pr.id, "flag")}
+                                    className="btn-ghost rounded-lg px-3 py-1.5 text-[0.7rem] text-amber-300 border-amber-500/30 hover:bg-amber-500/10 inline-flex items-center gap-1 disabled:opacity-40"
+                                  >
+                                    <Flag className="w-3 h-3" />
+                                    <span>Flag Suspicious</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={proofActionSubmitting}
+                                    onClick={() => void handleProofReview(pr.id, "reject")}
+                                    className="btn-ghost rounded-lg px-3 py-1.5 text-[0.7rem] text-rose-300 border-rose-500/30 hover:bg-rose-500/10 inline-flex items-center gap-1 disabled:opacity-40"
+                                  >
+                                    <XCircle className="w-3 h-3" />
+                                    <span>Reject Submission</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
 
                     {/* Verification & Webhook History */}
                     <div className="space-y-2 pt-1">

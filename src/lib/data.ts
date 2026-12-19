@@ -59,7 +59,14 @@ import type {
   VerifyExperiencePaymentResult,
   VerifyTableReservationPaymentResult,
   AdminReviewYoupiDecision,
+  AdminReviewUpiProofDecision,
+  BankReconcileInput,
+  BankReconcileResult,
+  BankTransaction,
   CreateYoupiOrderResult,
+  SubmitUpiProofInput,
+  SubmitUpiProofResult,
+  UpiPaymentProof,
   YoupiPaymentEvent,
   YoupiPaymentStatusResult,
 } from "./types";
@@ -215,6 +222,21 @@ export interface Backend {
     options: { utr?: string; reason: string },
   ): Promise<Payment>;
   youpiPaymentEventsFor(paymentId: string): Promise<YoupiPaymentEvent[]>;
+  submitUpiPaymentProof(input: SubmitUpiProofInput, userId: string): Promise<SubmitUpiProofResult>;
+  getPaymentProofsFor(paymentId: string): Promise<UpiPaymentProof[]>;
+  allUpiPaymentProofs(): Promise<UpiPaymentProof[]>;
+  getUpiProofSignedUrl(proofId: string, userId: string): Promise<{ signedUrl: string; expiresInSeconds: number }>;
+  adminReviewUpiProof(
+    proofId: string,
+    decision: AdminReviewUpiProofDecision,
+    reason: string,
+    actorId: string,
+  ): Promise<UpiPaymentProof>;
+  adminReconcileBankTransaction(
+    input: BankReconcileInput,
+    actorId: string,
+  ): Promise<BankReconcileResult>;
+  listBankTransactions(): Promise<BankTransaction[]>;
   paymentsFor(userId: string): Promise<Payment[]>;
   allPayments(): Promise<Payment[]>;
   listInvestors(): Promise<InvestorRecord[]>;
@@ -437,6 +459,15 @@ export const demoBackend: Backend = {
   getYoupiPaymentStatus: (lookup, u) => Promise.resolve(mock.getYoupiPaymentStatus(lookup, u)),
   adminReviewYoupiPayment: (id, d, a, o) => Promise.resolve(mock.adminReviewYoupiPayment(id, d, a, o)),
   youpiPaymentEventsFor: (id) => Promise.resolve(mock.youpiPaymentEventsFor(id)),
+  submitUpiPaymentProof: (input, userId) => mock.submitUpiPaymentProof(input, userId),
+  getPaymentProofsFor: (paymentId) => Promise.resolve(mock.getPaymentProofsFor(paymentId)),
+  allUpiPaymentProofs: () => Promise.resolve(mock.allUpiPaymentProofs()),
+  getUpiProofSignedUrl: (proofId, userId) => Promise.resolve(mock.getUpiProofSignedUrl(proofId, userId)),
+  adminReviewUpiProof: (proofId, decision, reason, actorId) =>
+    Promise.resolve(mock.adminReviewUpiProof(proofId, decision, reason, actorId)),
+  adminReconcileBankTransaction: (input, actorId) =>
+    Promise.resolve(mock.adminReconcileBankTransaction(input, actorId)),
+  listBankTransactions: () => Promise.resolve(mock.listBankTransactions()),
   paymentsFor: (u) => Promise.resolve(mock.paymentsFor(u)),
   allPayments: () => Promise.resolve(mock.allPayments()),
   listInvestors: () => Promise.resolve(mock.listInvestors()),

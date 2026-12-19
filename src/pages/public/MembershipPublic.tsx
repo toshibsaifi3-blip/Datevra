@@ -68,10 +68,11 @@ export default function MembershipPublic() {
                     <p className="text-sm text-mist mt-1.5 leading-relaxed">{p.description}</p>
                     <p className="mt-6">
                       <span className="font-display text-4xl sm:text-5xl text-gradient-gold font-semibold">
-                        {formatInrPaise(price.totalPaise)}
+                        {formatInrPaise(price.basePaise)}
                       </span>
-                      <span className="text-mist text-sm"> /month incl. GST</span>
+                      <span className="text-mist text-sm"> /month excl. GST</span>
                     </p>
+                    <p className="mt-1 text-xs text-champagne/90">+ 18% GST at checkout</p>
                     <div className="mt-3 rounded-xl border border-white/10 bg-black/10 px-3 py-2.5 space-y-1.5 text-xs text-mist">
                       <div className="flex items-center justify-between gap-3">
                         <span>Plan price (excl. GST)</span>

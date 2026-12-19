@@ -62,7 +62,14 @@ import type {
   VerifyExperiencePaymentResult,
   VerifyTableReservationPaymentResult,
   AdminReviewYoupiDecision,
+  AdminReviewUpiProofDecision,
+  BankReconcileInput,
+  BankReconcileResult,
+  BankTransaction,
   CreateYoupiOrderResult,
+  SubmitUpiProofInput,
+  SubmitUpiProofResult,
+  UpiPaymentProof,
   YoupiPaymentEvent,
   YoupiPaymentStatusResult,
 } from "../types";
@@ -102,6 +109,8 @@ import {
   mapReport,
   mapSettings,
   mapSubscription,
+  mapBankTransaction,
+  mapUpiPaymentProof,
   mapYoupiPaymentEvent,
   profileCompleteness,
   type Row,
@@ -1461,6 +1470,145 @@ async function youpiPaymentEventsFor(paymentId: string): Promise<YoupiPaymentEve
     throw new Error(`Could not load UPI payment audit trail: ${res.error.message}`);
   }
   return ((res.data ?? []) as Row[]).map(mapYoupiPaymentEvent);
+}
+
+async function submitUpiPaymentProof(
+  input: SubmitUpiProofInput,
+  _userId: string,
+): Promise<SubmitUpiProofResult> {
+  const form = new FormData();
+  form.append("paymentId", input.paymentId);
+  form.append("datevraOrderId", input.datevraOrderId);
+  form.append("utr", input.utr);
+  form.append("confirmedPaid", input.confirmedPaid ? "true" : "false");
+  if (input.paidAt) form.append("paidAt", input.paidAt);
+  form.append("screenshot", input.file);
+
+  const sessionRes = await sb().auth.getSession();
+  const token = sessionRes.data.session?.access_token;
+  if (!token) throw new Error("Sign in to submit your payment proof.");
+
+  const resp = await fetch(`${SUPABASE_URL}/functions/v1/upi-submit-proof`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      apikey: SUPABASE_ANON_KEY,
+    },
+    body: form,
+  });
+
+  const payload = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!resp.ok) {
+    throw new Error(
+      typeof payload.message === "string" ? payload.message : "Could not submit payment proof.",
+    );
+  }
+  return {
+    proof: mapUpiPaymentProof((payload.proof ?? {}) as Row),
+    autoReconciled: Boolean(payload.auto_reconciled),
+    bankTransactionId:
+      typeof payload.bank_transaction_id === "string" ? payload.bank_transaction_id : null,
+  };
+}
+
+async function getPaymentProofsFor(paymentId: string): Promise<UpiPaymentProof[]> {
+  const res = await sb()
+    .from("upi_payment_proofs")
+    .select("*")
+    .eq("payment_id", paymentId)
+    .order("submitted_at", { ascending: false });
+  if (res.error) {
+    if (res.error.code === "PGRST205" || res.error.message.includes("schema cache")) return [];
+    throw new Error(`Could not load payment proofs: ${res.error.message}`);
+  }
+  return ((res.data ?? []) as Row[]).map(mapUpiPaymentProof);
+}
+
+async function allUpiPaymentProofs(): Promise<UpiPaymentProof[]> {
+  const res = await sb()
+    .from("upi_payment_proofs")
+    .select("*")
+    .order("submitted_at", { ascending: false })
+    .limit(500);
+  if (res.error) {
+    if (res.error.code === "PGRST205" || res.error.message.includes("schema cache")) return [];
+    throw new Error(`Could not load payment proofs: ${res.error.message}`);
+  }
+  return ((res.data ?? []) as Row[]).map(mapUpiPaymentProof);
+}
+
+async function getUpiProofSignedUrl(
+  proofId: string,
+  _userId: string,
+): Promise<{ signedUrl: string; expiresInSeconds: number }> {
+  const res = await sb().functions.invoke("upi-proof-signed-url", {
+    body: { proofId },
+  });
+  if (res.error || !res.data) {
+    const msg = await extractEdgeFunctionErrorMessage(
+      res as { error: { message?: string; context?: unknown } | null },
+      "Could not generate secure screenshot link.",
+    );
+    throw new Error(msg);
+  }
+  return res.data as { signedUrl: string; expiresInSeconds: number };
+}
+
+async function adminReviewUpiProof(
+  proofId: string,
+  decision: AdminReviewUpiProofDecision,
+  reason: string,
+  _actorId: string,
+): Promise<UpiPaymentProof> {
+  const rpcRes = await sb().rpc("admin_review_upi_proof", {
+    p_proof_id: proofId,
+    p_decision: decision,
+    p_reason: reason.trim(),
+  });
+  if (rpcRes.error || !rpcRes.data) {
+    throw new Error(rpcRes.error?.message || "Could not review payment proof.");
+  }
+  return mapUpiPaymentProof(rpcRes.data as Row);
+}
+
+async function adminReconcileBankTransaction(
+  input: BankReconcileInput,
+  _actorId: string,
+): Promise<BankReconcileResult> {
+  const rpcRes = await sb().rpc("admin_reconcile_bank_transaction", {
+    p_utr: input.utr,
+    p_amount_paise: Math.round(input.amountPaise),
+    p_order_ref: input.orderRef ?? null,
+    p_transaction_at: input.transactionAt ?? null,
+    p_narration: input.narration ?? "",
+    p_source: input.source ?? "admin_manual",
+    p_source_batch_id: input.sourceBatchId ?? null,
+  });
+  if (rpcRes.error || !rpcRes.data) {
+    throw new Error(rpcRes.error?.message || "Could not reconcile bank transaction.");
+  }
+  const d = rpcRes.data as Record<string, unknown>;
+  return {
+    alreadyReconciled: Boolean(d.already_reconciled),
+    matched: Boolean(d.matched),
+    bankTransactionId: String(d.bank_transaction_id ?? ""),
+    paymentId: typeof d.payment_id === "string" ? d.payment_id : null,
+    utr: String(d.utr ?? input.utr),
+    message: typeof d.message === "string" ? d.message : undefined,
+  };
+}
+
+async function listBankTransactions(): Promise<BankTransaction[]> {
+  const res = await sb()
+    .from("bank_transactions")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (res.error) {
+    if (res.error.code === "PGRST205" || res.error.message.includes("schema cache")) return [];
+    throw new Error(`Could not load bank transactions: ${res.error.message}`);
+  }
+  return ((res.data ?? []) as Row[]).map(mapBankTransaction);
 }
 
 async function paymentsFor(userId: string): Promise<Payment[]> {
@@ -3034,6 +3182,13 @@ export const supabaseBackend = {
   getYoupiPaymentStatus,
   adminReviewYoupiPayment,
   youpiPaymentEventsFor,
+  submitUpiPaymentProof,
+  getPaymentProofsFor,
+  allUpiPaymentProofs,
+  getUpiProofSignedUrl,
+  adminReviewUpiProof,
+  adminReconcileBankTransaction,
+  listBankTransactions,
   paymentsFor,
   allPayments,
   listInvestors,

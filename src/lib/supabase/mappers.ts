@@ -34,6 +34,11 @@ import type {
   Subscription,
   UserProfile,
   VerificationStatus,
+  BankTransaction,
+  BankTransactionSource,
+  UpiFraudFlag,
+  UpiPaymentProof,
+  UpiProofVerificationStatus,
   YoupiPaymentEvent,
 } from "../types";
 import { PLANS } from "../../data/seed";
@@ -448,12 +453,62 @@ export function mapPayment(r: Row): Payment {
         : undefined,
     utr: (r.utr as string | null) ?? null,
     checkoutUrl: (r.checkout_url as string | null) ?? null,
+    upiIntentUri: (r.upi_intent_uri as string | null) ?? null,
+    proofSubmittedAt: isoNull(r.proof_submitted_at),
+    bankTransactionId: (r.bank_transaction_id as string | null) ?? null,
     lastDeliveryId: (r.last_delivery_id as string | null) ?? null,
     observedAt: isoNull(r.observed_at),
     reconciledAt: isoNull(r.reconciled_at),
     manualReviewReason: (r.manual_review_reason as string | null) ?? null,
     reviewedBy: (r.reviewed_by as string | null) ?? null,
     reviewedAt: isoNull(r.reviewed_at),
+  };
+}
+
+export function mapUpiPaymentProof(r: Row): UpiPaymentProof {
+  const rawFlags = Array.isArray(r.fraud_flags) ? (r.fraud_flags as UpiFraudFlag[]) : [];
+  return {
+    id: str(r.id),
+    paymentId: str(r.payment_id),
+    userId: str(r.user_id),
+    datevraOrderId: str(r.datevra_order_id),
+    utr: str(r.utr),
+    screenshotStoragePath: str(r.screenshot_storage_path),
+    screenshotSha256: str(r.screenshot_sha256),
+    screenshotMimeType: str(r.screenshot_mime_type),
+    screenshotFileSize: num(r.screenshot_file_size, 0),
+    paidAtClaimed: isoNull(r.paid_at_claimed),
+    userConfirmedPaid: bool(r.user_confirmed_paid),
+    verificationStatus: str(r.verification_status, "pending_review") as UpiProofVerificationStatus,
+    duplicateUtrDetected: bool(r.duplicate_utr_detected),
+    duplicateScreenshotDetected: bool(r.duplicate_screenshot_detected),
+    fraudFlags: rawFlags,
+    fraudRiskScore: num(r.fraud_risk_score, 0),
+    reviewNote: (r.review_note as string | null) ?? null,
+    reviewedBy: (r.reviewed_by as string | null) ?? null,
+    reviewedAt: isoNull(r.reviewed_at),
+    submittedAt: iso(r.submitted_at),
+    updatedAt: iso(r.updated_at),
+  };
+}
+
+export function mapBankTransaction(r: Row): BankTransaction {
+  return {
+    id: str(r.id),
+    utr: str(r.utr),
+    amountPaise: Number(r.amount_paise ?? 0),
+    currency: str(r.currency, "INR"),
+    orderRef: (r.order_ref as string | null) ?? null,
+    beneficiaryUpiId: str(r.beneficiary_upi_id, "9971480701-1@nyes"),
+    bankName: str(r.bank_name, "Indian Overseas Bank"),
+    transactionAt: isoNull(r.transaction_at),
+    narration: str(r.narration),
+    source: str(r.source, "admin_manual") as BankTransactionSource,
+    sourceBatchId: (r.source_batch_id as string | null) ?? null,
+    matchedPaymentId: (r.matched_payment_id as string | null) ?? null,
+    reconciledAt: isoNull(r.reconciled_at),
+    recordedBy: (r.recorded_by as string | null) ?? null,
+    createdAt: iso(r.created_at),
   };
 }
 
