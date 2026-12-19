@@ -219,7 +219,7 @@ export interface Backend {
     paymentId: string,
     decision: AdminReviewDirectUpiDecision,
     actorId: string,
-    options: { utr?: string; reason: string },
+    options: { reason: string },
   ): Promise<Payment>;
   directUpiPaymentEventsFor(paymentId: string): Promise<DirectUpiPaymentEvent[]>;
   submitUpiPaymentProof(input: SubmitUpiProofInput, userId: string): Promise<SubmitUpiProofResult>;
