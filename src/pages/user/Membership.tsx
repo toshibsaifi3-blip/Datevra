@@ -53,19 +53,19 @@ import {
   validateAndNormalizeUtr,
 } from "../../lib/upiDirect";
 import {
-  describeYoupiPaymentStatus,
-  extractYoupiReturnOrderId,
+  describeDirectUpiPaymentStatus,
+  extractDirectUpiReturnOrderId,
   sanitizeLaunchUrl,
-} from "../../lib/youpiCheckout";
+} from "../../lib/directUpiCheckout";
 import { fmtDate, fmtExpiry, timeAgo, useDbRefresh } from "./shared";
 import type {
-  CreateYoupiOrderResult,
+  CreateDirectUpiOrderResult,
   MembershipPlan,
   Payment,
   PlanId,
   Subscription,
   UpiPaymentProof,
-  YoupiPaymentStatusResult,
+  DirectUpiPaymentStatusResult,
 } from "../../lib/types";
 
 const PAY_TONE: Record<Payment["status"], "gold" | "rose" | "muted" | "green"> = {
@@ -100,11 +100,11 @@ export default function Membership() {
   const passInputRef = useRef<HTMLInputElement | null>(null);
   const pendingPassCursorRef = useRef<number | null>(null);
 
-  // Direct Amount-Prefilled UPI & YOUPI-PG Checkout Modal & Return Tracking State
+  // Direct Amount-Prefilled UPI & Direct UPI-PG Checkout Modal & Return Tracking State
   const [checkoutPlan, setCheckoutPlan] = useState<MembershipPlan | null>(null);
   const [creatingOrder, setCreatingOrder] = useState(false);
-  const [activeOrder, setActiveOrder] = useState<CreateYoupiOrderResult | null>(null);
-  const [trackedStatus, setTrackedStatus] = useState<YoupiPaymentStatusResult | null>(null);
+  const [activeOrder, setActiveOrder] = useState<CreateDirectUpiOrderResult | null>(null);
+  const [trackedStatus, setTrackedStatus] = useState<DirectUpiPaymentStatusResult | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [pollingStatus, setPollingStatus] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -174,13 +174,13 @@ export default function Membership() {
   );
 
   // Return-URL tracking: reads `?youpi_order=` purely to query backend status — NEVER activates client-side!
-  const fetchYoupiStatus = useCallback(
+  const fetchDirectUpiStatus = useCallback(
     async (lookup: { paymentId?: string; datevraOrderId?: string }, silent = false) => {
       if (!user) return;
       if (!silent) setPollingStatus(true);
       setStatusError(null);
       try {
-        const res = await db.getYoupiPaymentStatus(lookup, user.id);
+        const res = await db.getDirectUpiPaymentStatus(lookup, user.id);
         if (!mountedRef.current) return;
         setTrackedStatus(res);
         if (res.status === "verified") {
@@ -199,21 +199,21 @@ export default function Membership() {
 
   useEffect(() => {
     if (!user) return;
-    const returnOrderId = extractYoupiReturnOrderId(location.search);
+    const returnOrderId = extractDirectUpiReturnOrderId(location.search);
     if (!returnOrderId) return;
-    void fetchYoupiStatus({ datevraOrderId: returnOrderId });
-  }, [user, location.search, fetchYoupiStatus]);
+    void fetchDirectUpiStatus({ datevraOrderId: returnOrderId });
+  }, [user, location.search, fetchDirectUpiStatus]);
 
   // Auto-poll pending UPI payment every 5s while user is inspecting a live order
   useEffect(() => {
     if (!user || !trackedStatus) return;
-    const presentation = describeYoupiPaymentStatus(trackedStatus);
+    const presentation = describeDirectUpiPaymentStatus(trackedStatus);
     if (presentation.isFinal) return;
     const timer = window.setInterval(() => {
-      void fetchYoupiStatus({ paymentId: trackedStatus.paymentId }, true);
+      void fetchDirectUpiStatus({ paymentId: trackedStatus.paymentId }, true);
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [user, trackedStatus, fetchYoupiStatus]);
+  }, [user, trackedStatus, fetchDirectUpiStatus]);
 
   // Event 1 — Pass Purchase Celebration (server-synced verification / reconciled UPI / admin verify):
   useEffect(() => {
@@ -511,7 +511,7 @@ export default function Membership() {
     navigate("/membership/checkout", { state: { planId: targetPlan.id } });
   };
 
-  const resumePendingUpiOrder = (pending: YoupiPaymentStatusResult) => {
+  const resumePendingUpiOrder = (pending: DirectUpiPaymentStatusResult) => {
     const targetPlan = pending.planId ? PLANS.find((p) => p.id === pending.planId) : undefined;
     if (!targetPlan) return;
     const inferredBreakdown =
@@ -565,13 +565,13 @@ export default function Membership() {
     }, 2000);
   };
 
-  const handleCreateYoupiOrder = async () => {
+  const handleCreateDirectUpiOrder = async () => {
     if (!checkoutPlan || creatingOrder) return;
     setCreatingOrder(true);
     setStatusError(null);
     resetProofForm();
     try {
-      const order = await db.createYoupiMembershipOrder(me.id, checkoutPlan.id);
+      const order = await db.createDirectUpiMembershipOrder(me.id, checkoutPlan.id);
       if (!mountedRef.current) return;
       setActiveOrder(order);
       setTrackedStatus({
@@ -670,7 +670,7 @@ export default function Membership() {
       setProofUtr("");
       setProofPaidAt("");
       setProofConfirmed(false);
-      await fetchYoupiStatus({ paymentId: activeOrder.paymentId }, true);
+      await fetchDirectUpiStatus({ paymentId: activeOrder.paymentId }, true);
       refreshData();
 
       if (result.autoReconciled) {
@@ -689,32 +689,32 @@ export default function Membership() {
     }
   };
 
-  const latestYoupiPayment = data?.payments.find((p) => p.gateway === "youpi_pg");
+  const latestDirectUpiPayment = data?.payments.find((p) => p.gateway === "direct_upi");
   const bannerStatus = trackedStatus
     ? trackedStatus
-    : latestYoupiPayment && latestYoupiPayment.status === "pending"
+    : latestDirectUpiPayment && latestDirectUpiPayment.status === "pending"
       ? {
-          paymentId: latestYoupiPayment.id,
-          datevraOrderId: latestYoupiPayment.datevraOrderId ?? latestYoupiPayment.razorpayOrderId,
-          gatewayPaymentId: latestYoupiPayment.gatewayPaymentId ?? null,
-          planId: latestYoupiPayment.planId,
-          amount: latestYoupiPayment.amount,
-          amountPaise: latestYoupiPayment.amountPaise ?? null,
-          currency: latestYoupiPayment.currency ?? "INR",
-          status: latestYoupiPayment.status,
-          gatewayStatus: latestYoupiPayment.gatewayStatus ?? null,
-          reconciliationStatus: latestYoupiPayment.reconciliationStatus ?? "unreconciled",
-          utr: latestYoupiPayment.utr ?? null,
-          checkoutUrl: latestYoupiPayment.checkoutUrl ?? null,
-          upiIntentUri: latestYoupiPayment.upiIntentUri ?? null,
-          proofSubmittedAt: latestYoupiPayment.proofSubmittedAt ?? null,
-          observedAt: latestYoupiPayment.observedAt ?? null,
-          reconciledAt: latestYoupiPayment.reconciledAt ?? null,
-          verifiedAt: latestYoupiPayment.verifiedAt ?? null,
-          manualReviewReason: latestYoupiPayment.manualReviewReason ?? null,
+          paymentId: latestDirectUpiPayment.id,
+          datevraOrderId: latestDirectUpiPayment.datevraOrderId ?? latestDirectUpiPayment.razorpayOrderId,
+          gatewayPaymentId: latestDirectUpiPayment.gatewayPaymentId ?? null,
+          planId: latestDirectUpiPayment.planId,
+          amount: latestDirectUpiPayment.amount,
+          amountPaise: latestDirectUpiPayment.amountPaise ?? null,
+          currency: latestDirectUpiPayment.currency ?? "INR",
+          status: latestDirectUpiPayment.status,
+          gatewayStatus: latestDirectUpiPayment.gatewayStatus ?? null,
+          reconciliationStatus: latestDirectUpiPayment.reconciliationStatus ?? "unreconciled",
+          utr: latestDirectUpiPayment.utr ?? null,
+          checkoutUrl: latestDirectUpiPayment.checkoutUrl ?? null,
+          upiIntentUri: latestDirectUpiPayment.upiIntentUri ?? null,
+          proofSubmittedAt: latestDirectUpiPayment.proofSubmittedAt ?? null,
+          observedAt: latestDirectUpiPayment.observedAt ?? null,
+          reconciledAt: latestDirectUpiPayment.reconciledAt ?? null,
+          verifiedAt: latestDirectUpiPayment.verifiedAt ?? null,
+          manualReviewReason: latestDirectUpiPayment.manualReviewReason ?? null,
         }
       : null;
-  const bannerPresentation = bannerStatus ? describeYoupiPaymentStatus(bannerStatus) : null;
+  const bannerPresentation = bannerStatus ? describeDirectUpiPaymentStatus(bannerStatus) : null;
   const safeLaunchUrl = sanitizeLaunchUrl(activeOrder?.checkoutUrl ?? trackedStatus?.checkoutUrl);
   const safeUpiUri = sanitizeUpiIntentUri(
     activeOrder?.upiIntentUri ?? trackedStatus?.upiIntentUri,
@@ -877,7 +877,7 @@ export default function Membership() {
                       <button
                         type="button"
                         disabled={pollingStatus}
-                        onClick={() => void fetchYoupiStatus({ paymentId: bannerStatus.paymentId })}
+                        onClick={() => void fetchDirectUpiStatus({ paymentId: bannerStatus.paymentId })}
                         className="btn-ghost rounded-full px-4 py-2.5 min-h-[44px] text-xs font-medium inline-flex items-center gap-1.5"
                       >
                         <RefreshCw className={`w-3.5 h-3.5 ${pollingStatus ? "animate-spin" : ""}`} />
@@ -1047,15 +1047,15 @@ export default function Membership() {
                   <div className="space-y-3 relative">
                     {data?.payments.map((p) => {
                       const statusMeta =
-                        p.gateway === "youpi_pg" ? describeYoupiPaymentStatus(p) : null;
+                        p.gateway === "direct_upi" ? describeDirectUpiPaymentStatus(p) : null;
                       return (
                         <div key={p.id} className="flex items-center gap-3 hairline pb-3 last:border-0 last:pb-0 min-w-0">
                           <div className="flex-1 min-w-0">
                             <p className="text-ivory text-sm font-medium break-words [overflow-wrap:anywhere]">
-                              {p.planId ? PLANS.find((x) => x.id === p.planId)?.name : "Payment"} · {formatInrPaise(p.gateway === "youpi_pg" ? (p.amountPaise ?? p.amount * 100) : p.amount * 100)}
+                              {p.planId ? PLANS.find((x) => x.id === p.planId)?.name : "Payment"} · {formatInrPaise(p.gateway === "direct_upi" ? (p.amountPaise ?? p.amount * 100) : p.amount * 100)}
                             </p>
                             <p className="text-xs text-mist break-words [overflow-wrap:anywhere]">
-                              {timeAgo(p.createdAt)} · {p.gateway === "youpi_pg" ? "UPI" : p.method}
+                              {timeAgo(p.createdAt)} · {p.gateway === "direct_upi" ? "UPI" : p.method}
                               {p.utr ? ` · UTR ${p.utr}` : ""}
                             </p>
                           </div>
@@ -1184,7 +1184,7 @@ export default function Membership() {
                   <button
                     type="button"
                     disabled={creatingOrder}
-                    onClick={() => void handleCreateYoupiOrder()}
+                    onClick={() => void handleCreateDirectUpiOrder()}
                     className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm font-medium disabled:opacity-50"
                   >
                     {creatingOrder
@@ -1271,8 +1271,8 @@ export default function Membership() {
                       {trackedStatus && (
                         <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
                           <span className="text-mist">Verification Status</span>
-                          <Badge tone={describeYoupiPaymentStatus(trackedStatus).tone}>
-                            {describeYoupiPaymentStatus(trackedStatus).label}
+                          <Badge tone={describeDirectUpiPaymentStatus(trackedStatus).tone}>
+                            {describeDirectUpiPaymentStatus(trackedStatus).label}
                           </Badge>
                         </div>
                       )}
@@ -1374,7 +1374,7 @@ export default function Membership() {
                       <button
                         type="button"
                         disabled={pollingStatus}
-                        onClick={() => void fetchYoupiStatus({ paymentId: activeOrder.paymentId })}
+                        onClick={() => void fetchDirectUpiStatus({ paymentId: activeOrder.paymentId })}
                         className="btn-ghost rounded-full px-3.5 py-1.5 text-[0.72rem] inline-flex items-center gap-1.5"
                       >
                         <RefreshCw className={`w-3 h-3 ${pollingStatus ? "animate-spin" : ""}`} />
