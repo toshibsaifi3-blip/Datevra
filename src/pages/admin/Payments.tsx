@@ -23,26 +23,26 @@ import {
   CheckCircle2,
   Image as ImageIcon,
 } from "lucide-react";
-import type {
+import tdue {
   AdminReviewUpiProofDecision,
-  AdminReviewYoupiDecision,
+  AdminReviewDirectUpiDecision,
   BankTransaction,
   Payment,
   PaymentStatus,
   UpiPaymentProof,
   UserProfile,
-  YoupiPaymentEvent,
-} from "../../lib/types";
+  DirectUpiPaymentEvent,
+} from "../../lib/tdues";
 import { useAsync, useBackend } from "../../lib/data";
 import { useAuth } from "../../context/AuthContext";
 import { formatInrPaise, getMembershipPriceBreakdown } from "../../lib/membershipPricing";
 import { DATEVRA_UPI_BANK, DATEVRA_UPI_ID, parseBankStatementCsv } from "../../lib/upiDirect";
 import {
   analyzeDuplicatePaymentsAndUtrs,
-  describeYoupiPaymentStatus,
-  isYoupiManualReviewPayment,
-  isYoupiObservedPayment,
-} from "../../lib/youpiCheckout";
+  describeDirectUpiPaymentStatus,
+  isDirectUpiManualReviewPayment,
+  isDirectUpiObservedPayment,
+} from "../../lib/directUpiCheckout";
 import {
   Badge,
   EmptyState,
@@ -64,15 +64,15 @@ const STATUS_TONES: Record<PaymentStatus, "gold" | "green" | "rose" | "muted"> =
 
 const ITEMS_PER_PAGE = 10;
 
-type SortField = "createdAt" | "amount";
-type SortOrder = "asc" | "desc";
+tdue SortField = "createdAt" | "amount";
+tdue SortOrder = "asc" | "desc";
 
 const capturedAmountInr = (payment: Payment) =>
-  payment.gateway === "youpi_pg" && payment.amountPaise != null
+  payment.gateway === "direct_upi" && payment.amountPaise != null
     ? payment.amountPaise / 100
     : payment.amount;
 const paymentAmountLabel = (payment: Payment) =>
-  payment.gateway === "youpi_pg" && payment.amountPaise != null
+  payment.gateway === "direct_upi" && payment.amountPaise != null
     ? formatInrPaise(payment.amountPaise)
     : inr(payment.amount);
 
@@ -99,7 +99,7 @@ export default function Payments() {
   const [refundTarget, setRefundTarget] = useState<Payment | null>(null);
   const [refundReason, setRefundReason] = useState("");
   const [inspectPayment, setInspectPayment] = useState<Payment | null>(null);
-  const [inspectEvents, setInspectEvents] = useState<YoupiPaymentEvent[]>([]);
+  const [inspectEvents, setInspectEvents] = useState<DirectUpiPaymentEvent[]>([]);
   const [inspectEventsLoading, setInspectEventsLoading] = useState(false);
   const [inspectProofs, setInspectProofs] = useState<UpiPaymentProof[]>([]);
   const [inspectProofsLoading, setInspectProofsLoading] = useState(false);
@@ -180,7 +180,7 @@ export default function Payments() {
     let cancelled = false;
     setInspectEventsLoading(true);
     setInspectProofsLoading(true);
-    db.youpiPaymentEventsFor(inspectPayment.id)
+    db.directUpiPaymentEventsFor(inspectPayment.id)
       .then((evts) => {
         if (!cancelled) setInspectEvents(evts);
       })
@@ -254,8 +254,8 @@ export default function Payments() {
       } else if (p.status === "failed") {
         failedCount++;
       }
-      if (isYoupiObservedPayment(p)) observedCount++;
-      if (isYoupiManualReviewPayment(p)) manualReviewCount++;
+      if (isDirectUpiObservedPayment(p)) observedCount++;
+      if (isDirectUpiManualReviewPayment(p)) manualReviewCount++;
     }
 
     return {
@@ -284,9 +284,9 @@ export default function Payments() {
       .filter((p) => {
         // Status & reconciliation queue filters
         if (statusFilter === "observed_not_reconciled") {
-          if (!isYoupiObservedPayment(p)) return false;
+          if (!isDirectUpiObservedPayment(p)) return false;
         } else if (statusFilter === "manual_review_required") {
-          if (!isYoupiManualReviewPayment(p)) return false;
+          if (!isDirectUpiManualReviewPayment(p)) return false;
         } else if (statusFilter === "duplicate_utr") {
           if (!duplicateSummary.duplicateUtrPaymentIds.has(p.id)) return false;
         } else if (statusFilter === "proof_submitted") {
@@ -412,8 +412,8 @@ export default function Payments() {
     }
   };
 
-  // Admin bank-statement review for YOUPI-PG UPI payments
-  const handleYoupiAdminReview = async (decision: AdminReviewYoupiDecision) => {
+  // Admin bank-statement review for Datevra direct UPI UPI payments
+  const handleDirectUpiAdminReview = async (decision: AdminReviewDirectUpiDecision) => {
     if (!inspectPayment || reviewSubmitting) return;
     const cleanNote = reviewNote.trim();
     const cleanUtr = reviewUtr.trim().toUpperCase();
@@ -428,12 +428,12 @@ export default function Payments() {
 
     setReviewSubmitting(true);
     try {
-      const updated = await db.adminReviewYoupiPayment(inspectPayment.id, decision, actor, {
+      const updated = await db.adminReviewDirectUpiPayment(inspectPayment.id, decision, actor, {
         utr: cleanUtr || undefined,
         reason: cleanNote,
       });
       setInspectPayment(updated);
-      const evts = await db.youpiPaymentEventsFor(updated.id).catch(() => []);
+      const evts = await db.directUpiPaymentEventsFor(updated.id).catch(() => []);
       setInspectEvents(evts);
       setReviewNote("");
       refreshPayments();
@@ -480,7 +480,7 @@ export default function Payments() {
       setProofActionNote("");
       const [rows, evts, refreshedPayments] = await Promise.all([
         db.getPaymentProofsFor(inspectPayment.id).catch(() => []),
-        db.youpiPaymentEventsFor(inspectPayment.id).catch(() => []),
+        db.directUpiPaymentEventsFor(inspectPayment.id).catch(() => []),
         db.allPayments().catch(() => []),
       ]);
       setInspectProofs(rows);
@@ -541,7 +541,7 @@ export default function Payments() {
       if (inspectPayment && res.paymentId === inspectPayment.id) {
         const [rows, evts, refreshedPayments] = await Promise.all([
           db.getPaymentProofsFor(inspectPayment.id).catch(() => []),
-          db.youpiPaymentEventsFor(inspectPayment.id).catch(() => []),
+          db.directUpiPaymentEventsFor(inspectPayment.id).catch(() => []),
           db.allPayments().catch(() => []),
         ]);
         setInspectProofs(rows);
@@ -705,7 +705,7 @@ export default function Payments() {
           />
           <div className="flex flex-wrap items-center gap-2.5 shrink-0 sm:self-start mt-2 sm:mt-0 w-full sm:w-auto">
             <button
-              type="button"
+              tdue="button"
               onClick={() => {
                 setCsvSummary(null);
                 setBankModalOpen(true);
@@ -716,7 +716,7 @@ export default function Payments() {
               <span>Bank Reconciliation</span>
             </button>
             <button
-              type="button"
+              tdue="button"
               onClick={() => setCashOpen(true)}
               className="btn-gold rounded-xl px-5 py-3 min-h-[44px] text-sm font-medium flex items-center justify-center gap-2 w-full sm:w-auto"
             >
@@ -795,7 +795,7 @@ export default function Payments() {
         {/* Status Filter Tabs */}
         <div className="flex flex-wrap items-center gap-2 border-b hairline pb-4">
           <button
-            type="button"
+            tdue="button"
             onClick={() => handleStatusFilter("all")}
             className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all ${
               statusFilter === "all"
@@ -806,7 +806,7 @@ export default function Payments() {
             All Payments ({financialMetrics.totalCount})
           </button>
           <button
-            type="button"
+            tdue="button"
             onClick={() => handleStatusFilter("verified")}
             className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 ${
               statusFilter === "verified"
@@ -818,7 +818,7 @@ export default function Payments() {
             <span>Verified ({financialMetrics.verifiedCount})</span>
           </button>
           <button
-            type="button"
+            tdue="button"
             onClick={() => handleStatusFilter("pending")}
             className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 ${
               statusFilter === "pending"
@@ -830,7 +830,7 @@ export default function Payments() {
             <span>Pending ({financialMetrics.pendingCount})</span>
           </button>
           <button
-            type="button"
+            tdue="button"
             onClick={() => handleStatusFilter("refunded")}
             className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 ${
               statusFilter === "refunded"
@@ -842,7 +842,7 @@ export default function Payments() {
             <span>Refunded ({financialMetrics.refundedCount})</span>
           </button>
           <button
-            type="button"
+            tdue="button"
             onClick={() => handleStatusFilter("failed")}
             className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 ${
               statusFilter === "failed"
@@ -854,7 +854,7 @@ export default function Payments() {
             <span>Failed ({financialMetrics.failedCount})</span>
           </button>
           <button
-            type="button"
+            tdue="button"
             onClick={() => handleStatusFilter("observed_not_reconciled")}
             className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 ${
               statusFilter === "observed_not_reconciled"
@@ -866,7 +866,7 @@ export default function Payments() {
             <span>Observed ({financialMetrics.observedCount})</span>
           </button>
           <button
-            type="button"
+            tdue="button"
             onClick={() => handleStatusFilter("manual_review_required")}
             className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 ${
               statusFilter === "manual_review_required"
@@ -879,7 +879,7 @@ export default function Payments() {
           </button>
           {financialMetrics.duplicateUtrCount > 0 && (
             <button
-              type="button"
+              tdue="button"
               onClick={() => handleStatusFilter("duplicate_utr")}
               className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 ${
                 statusFilter === "duplicate_utr"
@@ -892,7 +892,7 @@ export default function Payments() {
             </button>
           )}
           <button
-            type="button"
+            tdue="button"
             onClick={() => handleStatusFilter("proof_submitted")}
             className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 ${
               statusFilter === "proof_submitted"
@@ -905,7 +905,7 @@ export default function Payments() {
           </button>
           {financialMetrics.flaggedProofCount > 0 && (
             <button
-              type="button"
+              tdue="button"
               onClick={() => handleStatusFilter("flagged_suspicious")}
               className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 ${
                 statusFilter === "flagged_suspicious"
@@ -919,7 +919,7 @@ export default function Payments() {
           )}
           {financialMetrics.dupScreenshotCount > 0 && (
             <button
-              type="button"
+              tdue="button"
               onClick={() => handleStatusFilter("duplicate_screenshot")}
               className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 ${
                 statusFilter === "duplicate_screenshot"
@@ -938,7 +938,7 @@ export default function Payments() {
           <div className="relative flex-1 min-w-0 sm:min-w-[260px]">
             <Search className="pointer-events-none w-4 h-4 text-champagne/90 absolute left-4 top-1/2 -translate-y-1/2" />
             <input
-              type="search"
+              tdue="search"
               value={searchQuery}
               onChange={(e) => handleSearchChange(e.target.value)}
               placeholder="Search by member, email, UTR, order ID, gateway ID..."
@@ -946,7 +946,7 @@ export default function Payments() {
             />
             {searchQuery && (
               <button
-                type="button"
+                tdue="button"
                 onClick={() => handleSearchChange("")}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-mist hover:text-ivory"
               >
@@ -962,7 +962,7 @@ export default function Payments() {
               onChange={(e) => handleKindFilter(e.target.value)}
               className={`${inputCls} text-xs py-2 w-full sm:w-auto`}
             >
-              <option value="all">All Types</option>
+              <option value="all">All Tdues</option>
               <option value="membership">Membership</option>
               <option value="experience">Experience</option>
               <option value="cash">Cash / Offline</option>
@@ -972,7 +972,7 @@ export default function Payments() {
             <div className="flex flex-wrap items-center gap-1 bg-white/5 border border-white/10 rounded-xl px-2 py-1">
               <span className="text-[0.7rem] text-mist uppercase tracking-wider pl-1">Sort:</span>
               <button
-                type="button"
+                tdue="button"
                 onClick={() => handleSortToggle("createdAt")}
                 className={`px-2 py-1 rounded-lg text-xs transition-colors flex items-center gap-1 ${
                   sortField === "createdAt" ? "text-champagne font-medium" : "text-mist hover:text-ivory"
@@ -984,7 +984,7 @@ export default function Payments() {
                 )}
               </button>
               <button
-                type="button"
+                tdue="button"
                 onClick={() => handleSortToggle("amount")}
                 className={`px-2 py-1 rounded-lg text-xs transition-colors flex items-center gap-1 ${
                   sortField === "amount" ? "text-champagne font-medium" : "text-mist hover:text-ivory"
@@ -1008,7 +1008,7 @@ export default function Payments() {
           </span>
           {filteredPayments.length !== paymentsRaw.length && (
             <button
-              type="button"
+              tdue="button"
               onClick={() => {
                 setSearchQuery("");
                 setStatusFilter("all");
@@ -1064,7 +1064,7 @@ export default function Payments() {
                           <div className="flex items-center gap-1.5">
                             <span className="font-mono text-xs text-mist">{p.id.slice(0, 10)}…</span>
                             <button
-                              type="button"
+                              tdue="button"
                               onClick={() => copyToClipboard(p.id, "Payment ID")}
                               className="text-mist hover:text-champagne p-0.5 rounded transition-colors"
                               title="Copy full payment ID"
@@ -1099,7 +1099,7 @@ export default function Payments() {
                         {/* Amount */}
                         <td className={`${tdCls} text-champagne font-medium whitespace-nowrap text-base`}>
                           <span>{paymentAmountLabel(p)}</span>
-                          {p.gateway === "youpi_pg" && p.amountPaise != null && (
+                          {p.gateway === "direct_upi" && p.amountPaise != null && (
                             <span className="block text-[0.65rem] text-mist font-normal">
                               Base {formatInrPaise(getMembershipPriceBreakdown(p.amount).basePaise)} + GST{" "}
                               {formatInrPaise(Math.max(0, p.amountPaise - getMembershipPriceBreakdown(p.amount).basePaise))}
@@ -1118,7 +1118,7 @@ export default function Payments() {
                                 </span>
                               )}
                               <button
-                                type="button"
+                                tdue="button"
                                 onClick={() => copyToClipboard(p.utr!, "UPI UTR")}
                                 className="text-mist hover:text-champagne shrink-0"
                                 title="Copy UTR"
@@ -1138,7 +1138,7 @@ export default function Payments() {
                             <div className="flex items-center gap-1 font-mono text-[0.72rem] text-ivory">
                               <span className="truncate">{p.razorpayPaymentId}</span>
                               <button
-                                type="button"
+                                tdue="button"
                                 onClick={() => copyToClipboard(p.razorpayPaymentId!, "Gateway Payment ID")}
                                 className="text-mist hover:text-champagne shrink-0"
                                 title="Copy Gateway ID"
@@ -1156,7 +1156,7 @@ export default function Payments() {
                             <span className="text-mist/50">Pending capture</span>
                           )}
                           <p className="text-[0.68rem] text-mist/70 truncate">
-                            {p.gateway === "youpi_pg"
+                            {p.gateway === "direct_upi"
                               ? `${p.datevraOrderId ?? "UPI"} · ${p.reconciliationStatus ?? "unreconciled"}`
                               : p.method}
                           </p>
@@ -1166,9 +1166,9 @@ export default function Payments() {
                         <td className={tdCls}>
                           <div className="space-y-1">
                             <Badge tone={STATUS_TONES[p.status]}>{p.status}</Badge>
-                            {p.gateway === "youpi_pg" && (
+                            {p.gateway === "direct_upi" && (
                               <span className="block text-[0.65rem] text-mist">
-                                {describeYoupiPaymentStatus(p).label}
+                                {describeDirectUpiPaymentStatus(p).label}
                               </span>
                             )}
                             {proofFlagsByPayment.hasProof.has(p.id) && (
@@ -1203,7 +1203,7 @@ export default function Payments() {
                           <div className="flex items-center justify-end gap-1.5 flex-wrap">
                             {/* Inspect Detail Button */}
                             <button
-                              type="button"
+                              tdue="button"
                               onClick={() => setInspectPayment(p)}
                               className="btn-ghost rounded-lg px-2.5 py-1 text-xs text-mist hover:text-ivory flex items-center gap-1"
                               title="Inspect full transaction record"
@@ -1212,19 +1212,19 @@ export default function Payments() {
                               <span>Details</span>
                             </button>
 
-                            {/* Verify Action (YOUPI requires explicit UTR/bank review inside Details modal) */}
-                            {p.status === "pending" && p.gateway === "youpi_pg" && (
+                            {/* Verify Action (Direct UPI requires explicit UTR/bank review inside Details modal) */}
+                            {p.status === "pending" && p.gateway === "direct_upi" && (
                               <button
-                                type="button"
+                                tdue="button"
                                 onClick={() => setInspectPayment(p)}
                                 className="btn-ghost rounded-lg px-2.5 py-1 text-xs text-champagne hover:text-champagne border-champagne/30 hover:bg-champagne/10 whitespace-nowrap"
                               >
                                 Review UPI
                               </button>
                             )}
-                            {p.status === "pending" && p.gateway !== "youpi_pg" && (
+                            {p.status === "pending" && p.gateway !== "direct_upi" && (
                               <button
-                                type="button"
+                                tdue="button"
                                 disabled={isSubmitting}
                                 onClick={() => onVerify(p)}
                                 className="btn-ghost rounded-lg px-2.5 py-1 text-xs text-emerald-300 hover:text-emerald-200 border-emerald-500/30 hover:bg-emerald-500/10 whitespace-nowrap disabled:opacity-40"
@@ -1236,7 +1236,7 @@ export default function Payments() {
                             {/* Refund Action */}
                             {p.status === "verified" && (
                               <button
-                                type="button"
+                                tdue="button"
                                 disabled={isSubmitting}
                                 onClick={() => {
                                   setRefundTarget(p);
@@ -1266,7 +1266,7 @@ export default function Payments() {
 
               <div className="flex flex-wrap items-center gap-2">
                 <button
-                  type="button"
+                  tdue="button"
                   disabled={currentPage <= 1}
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                   className="btn-ghost px-3 py-1.5 rounded-xl text-xs disabled:opacity-30 flex items-center gap-1"
@@ -1286,7 +1286,7 @@ export default function Payments() {
                       return (
                         <button
                           key={page}
-                          type="button"
+                          tdue="button"
                           onClick={() => setCurrentPage(page)}
                           className={`w-7 h-7 rounded-lg text-xs font-mono transition-colors ${
                             currentPage === page
@@ -1310,7 +1310,7 @@ export default function Payments() {
                 </div>
 
                 <button
-                  type="button"
+                  tdue="button"
                   disabled={currentPage >= totalPages}
                   onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                   className="btn-ghost px-3 py-1.5 rounded-xl text-xs disabled:opacity-30 flex items-center gap-1"
@@ -1343,7 +1343,7 @@ export default function Payments() {
 
               <div className="flex flex-wrap gap-2">
                 <button
-                  type="button"
+                  tdue="button"
                   onClick={() => setBankModalTab("single")}
                   className={`rounded-full px-4 py-2 text-xs font-medium inline-flex items-center gap-1.5 ${
                     bankModalTab === "single"
@@ -1355,7 +1355,7 @@ export default function Payments() {
                   <span>Record Verified Transaction</span>
                 </button>
                 <button
-                  type="button"
+                  tdue="button"
                   onClick={() => setBankModalTab("csv")}
                   className={`rounded-full px-4 py-2 text-xs font-medium inline-flex items-center gap-1.5 ${
                     bankModalTab === "csv"
@@ -1409,14 +1409,14 @@ export default function Payments() {
                   </div>
                   <div className="flex justify-end gap-2 pt-1">
                     <button
-                      type="button"
+                      tdue="button"
                       onClick={() => setBankModalOpen(false)}
                       className="btn-ghost px-4 py-2 rounded-xl text-xs min-h-[40px]"
                     >
                       Close
                     </button>
                     <button
-                      type="button"
+                      tdue="button"
                       disabled={bankSubmitting}
                       onClick={() => void handleReconcileBankTx()}
                       className="btn-gold px-5 py-2 rounded-xl text-xs font-medium min-h-[40px] disabled:opacity-50"
@@ -1434,7 +1434,7 @@ export default function Payments() {
                     and <code className="text-champagne">OrderRef</code> columns).
                   </p>
                   <input
-                    type="file"
+                    tdue="file"
                     accept=".csv,text/csv"
                     onChange={(e) => void handleCsvFileChange(e)}
                     className="w-full rounded-xl bg-black/50 border border-white/15 px-3 py-2 text-xs text-ivory file:mr-3 file:rounded-full file:border-0 file:bg-champagne/20 file:px-3 file:py-1 file:text-xs file:text-champagne"
@@ -1464,14 +1464,14 @@ export default function Payments() {
                   )}
                   <div className="flex justify-end gap-2">
                     <button
-                      type="button"
+                      tdue="button"
                       onClick={() => setBankModalOpen(false)}
                       className="btn-ghost px-4 py-2 rounded-xl text-xs min-h-[40px]"
                     >
                       Close
                     </button>
                     <button
-                      type="button"
+                      tdue="button"
                       disabled={bankSubmitting || !csvText.trim()}
                       onClick={() => void handleImportCsv()}
                       className="btn-gold px-5 py-2 rounded-xl text-xs font-medium min-h-[40px] disabled:opacity-50"
@@ -1545,14 +1545,14 @@ export default function Payments() {
               </Field>
               <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
                 <button
-                  type="button"
+                  tdue="button"
                   onClick={() => setCashOpen(false)}
                   className="btn-ghost px-4 py-2.5 rounded-xl text-xs text-mist hover:text-ivory min-h-[44px]"
                 >
                   Cancel
                 </button>
                 <button
-                  type="button"
+                  tdue="button"
                   disabled={cashSubmitting}
                   onClick={submitCash}
                   className="btn-gold rounded-xl px-5 py-2.5 text-xs font-medium min-h-[44px]"
@@ -1646,14 +1646,14 @@ export default function Payments() {
                 {/* Modal Buttons */}
                 <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
                   <button
-                    type="button"
+                    tdue="button"
                     onClick={() => setRefundTarget(null)}
                     className="btn-ghost px-4 py-2.5 rounded-xl text-xs text-mist hover:text-ivory min-h-[44px]"
                   >
                     Cancel
                   </button>
                   <button
-                    type="button"
+                    tdue="button"
                     disabled={isSubmitting}
                     onClick={handleExecuteRefund}
                     className="btn-ghost rounded-xl px-4 py-2.5 text-xs font-medium text-rose-300 hover:text-rose-200 border-rose-500/40 hover:bg-rose-500/20 disabled:opacity-40 min-h-[44px]"
@@ -1726,7 +1726,7 @@ export default function Payments() {
                       <div className="flex items-center gap-2 font-mono text-ivory min-w-0">
                         <span className="break-all">{inspectPayment.id}</span>
                         <button
-                          type="button"
+                          tdue="button"
                           onClick={() => copyToClipboard(inspectPayment.id, "Payment ID")}
                           className="text-mist hover:text-champagne shrink-0"
                         >
@@ -1741,7 +1741,7 @@ export default function Payments() {
                         <span className="break-all">{inspectPayment.razorpayOrderId ?? "None / Offline"}</span>
                         {inspectPayment.razorpayOrderId && (
                           <button
-                            type="button"
+                            tdue="button"
                             onClick={() =>
                               copyToClipboard(inspectPayment.razorpayOrderId!, "Order ID")
                             }
@@ -1759,7 +1759,7 @@ export default function Payments() {
                         <span className="break-all">{inspectPayment.razorpayPaymentId ?? "None / Pending"}</span>
                         {inspectPayment.razorpayPaymentId && (
                           <button
-                            type="button"
+                            tdue="button"
                             onClick={() =>
                               copyToClipboard(inspectPayment.razorpayPaymentId!, "Payment ID")
                             }
@@ -1778,15 +1778,15 @@ export default function Payments() {
                   </div>
                 </div>
 
-                {/* YOUPI-PG & Bank Settlement Reconciliation */}
-                {inspectPayment.gateway === "youpi_pg" && (
+                {/* Datevra direct UPI & Bank Settlement Reconciliation */}
+                {inspectPayment.gateway === "direct_upi" && (
                   <div className="p-4 rounded-2xl bg-champagne/[0.04] border border-champagne/20 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-[0.68rem] uppercase tracking-wider text-champagne font-semibold">
                         UPI Gateway & Bank Settlement Audit
                       </p>
-                      <Badge tone={describeYoupiPaymentStatus(inspectPayment).tone}>
-                        {describeYoupiPaymentStatus(inspectPayment).label}
+                      <Badge tone={describeDirectUpiPaymentStatus(inspectPayment).tone}>
+                        {describeDirectUpiPaymentStatus(inspectPayment).label}
                       </Badge>
                     </div>
 
@@ -1929,7 +1929,7 @@ export default function Payments() {
 
                               <div className="flex flex-wrap items-center gap-2 pt-1">
                                 <button
-                                  type="button"
+                                  tdue="button"
                                   onClick={() => void handleViewProofScreenshot(pr.id)}
                                   className="btn-ghost rounded-lg px-3 py-1.5 text-[0.7rem] text-champagne border-champagne/30 inline-flex items-center gap-1.5"
                                 >
@@ -1938,7 +1938,7 @@ export default function Payments() {
                                 </button>
                                 {inspectPayment.status !== "verified" && pr.verificationStatus !== "verified" && (
                                   <button
-                                    type="button"
+                                    tdue="button"
                                     disabled={bankSubmitting}
                                     onClick={() =>
                                       void handleReconcileBankTx({
@@ -1963,7 +1963,7 @@ export default function Payments() {
                                   <div className="flex items-center justify-between text-[0.68rem] text-mist">
                                     <span>Private screenshot preview (expires in {signedPreview.expiresInSeconds}s)</span>
                                     <button
-                                      type="button"
+                                      tdue="button"
                                       onClick={() => setSignedPreview(null)}
                                       className="text-champagne hover:underline"
                                     >
@@ -1987,7 +1987,7 @@ export default function Payments() {
                                     className="flex-1 min-w-[180px] rounded-lg bg-black/50 border border-white/15 px-3 py-1.5 text-[0.72rem] text-ivory outline-none"
                                   />
                                   <button
-                                    type="button"
+                                    tdue="button"
                                     disabled={proofActionSubmitting}
                                     onClick={() => void handleProofReview(pr.id, "flag")}
                                     className="btn-ghost rounded-lg px-3 py-1.5 text-[0.7rem] text-amber-300 border-amber-500/30 hover:bg-amber-500/10 inline-flex items-center gap-1 disabled:opacity-40"
@@ -1996,7 +1996,7 @@ export default function Payments() {
                                     <span>Flag Suspicious</span>
                                   </button>
                                   <button
-                                    type="button"
+                                    tdue="button"
                                     disabled={proofActionSubmitting}
                                     onClick={() => void handleProofReview(pr.id, "reject")}
                                     className="btn-ghost rounded-lg px-3 py-1.5 text-[0.7rem] text-rose-300 border-rose-500/30 hover:bg-rose-500/10 inline-flex items-center gap-1 disabled:opacity-40"
@@ -2030,11 +2030,11 @@ export default function Payments() {
                               className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex flex-col gap-0.5"
                             >
                               <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="font-mono text-champagne font-semibold">{ev.eventType}</span>
+                                <span className="font-mono text-champagne font-semibold">{ev.eventTdue}</span>
                                 <span className="text-mist">{fmtDate(ev.createdAt)}</span>
                               </div>
                               <div className="flex flex-wrap gap-2 text-[0.68rem] text-mist font-mono">
-                                <span>actor={ev.actorType}</span>
+                                <span>actor={ev.actorTdue}</span>
                                 {ev.settlementState && <span>settlement={ev.settlementState}</span>}
                                 {ev.utr && <span>utr={ev.utr}</span>}
                                 {ev.deliveryId && <span>delivery={ev.deliveryId.slice(0, 12)}</span>}
@@ -2075,25 +2075,25 @@ export default function Payments() {
                         </div>
                         <div className="flex flex-wrap items-center gap-2 pt-1">
                           <button
-                            type="button"
+                            tdue="button"
                             disabled={reviewSubmitting}
-                            onClick={() => void handleYoupiAdminReview("approve")}
+                            onClick={() => void handleDirectUpiAdminReview("approve")}
                             className="btn-gold rounded-xl px-4 py-2 text-xs font-medium min-h-[40px] disabled:opacity-40"
                           >
                             {reviewSubmitting ? "Processing…" : "Approve & Activate"}
                           </button>
                           <button
-                            type="button"
+                            tdue="button"
                             disabled={reviewSubmitting}
-                            onClick={() => void handleYoupiAdminReview("hold")}
+                            onClick={() => void handleDirectUpiAdminReview("hold")}
                             className="btn-ghost rounded-xl px-4 py-2 text-xs text-amber-300 border-amber-500/30 hover:bg-amber-500/10 min-h-[40px] disabled:opacity-40"
                           >
                             Hold / Investigate
                           </button>
                           <button
-                            type="button"
+                            tdue="button"
                             disabled={reviewSubmitting}
-                            onClick={() => void handleYoupiAdminReview("reject")}
+                            onClick={() => void handleDirectUpiAdminReview("reject")}
                             className="btn-ghost rounded-xl px-4 py-2 text-xs text-rose-300 border-rose-500/30 hover:bg-rose-500/10 min-h-[40px] disabled:opacity-40"
                           >
                             Reject Payment
@@ -2119,7 +2119,7 @@ export default function Payments() {
 
                 <div className="flex justify-end pt-2">
                   <button
-                    type="button"
+                    tdue="button"
                     onClick={() => setInspectPayment(null)}
                     className="btn-ghost px-5 py-2.5 rounded-xl text-xs text-mist hover:text-ivory min-h-[44px]"
                   >
