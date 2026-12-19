@@ -1426,23 +1426,14 @@ async function getDirectUpiPaymentStatus(
   if (res.error || !res.data) throw new Error(res.error?.message || "Direct UPI payment was not found.");
   const p = mapPayment(res.data as Row);
   return {
-    paymentId: p.id,
-    datevraOrderId: p.datevraOrderId ?? null,
-    gatewayPaymentId: p.gatewayPaymentId ?? null,
-    planId: p.planId ?? null,
-    amount: p.amount,
-    amountPaise: p.amountPaise ?? null,
-    currency: p.currency,
-    status: p.status,
-    gatewayStatus: p.gatewayStatus ?? null,
-    reconciliationStatus: p.reconciliationStatus,
-    utr: p.utr ?? null,
-    checkoutUrl: p.checkoutUrl ?? null,
-    upiIntentUri: p.upiIntentUri ?? null,
-    proofSubmittedAt: p.proofSubmittedAt ?? null,
-    observedAt: p.observedAt ?? null,
-    reconciledAt: p.reconciledAt ?? null,
-    verifiedAt: p.verifiedAt ?? null,
+    paymentId: p.id, datevraOrderId: p.datevraOrderId ?? null,
+    gatewayPaymentId: p.gatewayPaymentId ?? null, planId: p.planId ?? null,
+    amount: p.amount, amountPaise: p.amountPaise ?? null, currency: p.currency,
+    status: p.status, gatewayStatus: p.gatewayStatus ?? null,
+    reconciliationStatus: p.reconciliationStatus, utr: p.utr ?? null,
+    checkoutUrl: p.checkoutUrl ?? null, upiIntentUri: p.upiIntentUri ?? null,
+    proofSubmittedAt: p.proofSubmittedAt ?? null, observedAt: p.observedAt ?? null,
+    reconciledAt: p.reconciledAt ?? null, verifiedAt: p.verifiedAt ?? null,
     manualReviewReason: p.manualReviewReason ?? null,
   };
 }
@@ -1453,7 +1444,7 @@ async function adminReviewDirectUpiPayment(
   _actorId: string,
   options: { utr?: string; reason: string },
 ): Promise<Payment> {
-  const rpcRes = await sb().rpc("admin_review_youpi_payment", {
+  const rpcRes = await sb().rpc("admin_review_direct_upi_payment", {
     p_payment_id: paymentId,
     p_decision: decision,
     p_utr: options.utr?.trim() || null,
