@@ -1447,7 +1447,7 @@ async function adminReviewDirectUpiPayment(
   const rpcRes = await sb().rpc("admin_review_direct_upi_payment", {
     p_payment_id: paymentId,
     p_decision: decision,
-    p_utr: options.utr?.trim() || null,
+    p_utr: null,
     p_reason: options.reason.trim(),
   });
   if (rpcRes.error) {
