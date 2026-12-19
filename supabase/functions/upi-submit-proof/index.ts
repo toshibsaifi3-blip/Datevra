@@ -8,7 +8,7 @@
  *    and magic-byte image signatures on the server.
  *  - Computes SHA-256 hash server-side (never trusts client-supplied hash).
  *  - Stores screenshot in private `payment-proofs` bucket under `${userId}/${paymentId}/...`.
- *  - Records proof via `service_submit_upi_payment_proof` (checks DB-level UTR uniqueness,
+ *  - Records proof via `service_submit_direct_upi_payment_proof` (checks DB-level UTR uniqueness,
  *    duplicate screenshot SHA-256, timestamp anomalies, and repeated submissions).
  *  - Removes orphaned uploaded object if DB rejects the submission (e.g. duplicate UTR).
  *  - NEVER activates a membership from screenshots or customer-entered UTRs alone.
