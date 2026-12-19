@@ -111,21 +111,8 @@ export default function Payments() {
   const [proofActionNote, setProofActionNote] = useState("");
   const [proofActionSubmitting, setProofActionSubmitting] = useState(false);
 
-  // Bank Reconciliation Modal (manual entry + CSV import)
+  // Read-only status for the signed automatic bank feed.
   const [bankModalOpen, setBankModalOpen] = useState(false);
-  const [bankModalTab, setBankModalTab] = useState<"single" | "csv">("single");
-  const [bankUtr, setBankUtr] = useState("");
-  const [bankAmountInr, setBankAmountInr] = useState("");
-  const [bankOrderRef, setBankOrderRef] = useState("");
-  const [bankNarration, setBankNarration] = useState("");
-  const [bankSubmitting, setBankSubmitting] = useState(false);
-  const [csvText, setCsvText] = useState("");
-  const [csvSummary, setCsvSummary] = useState<{
-    matched: number;
-    alreadyReconciled: number;
-    unmatched: number;
-    errors: string[];
-  } | null>(null);
 
   const [reviewUtr, setReviewUtr] = useState("");
   const [reviewNote, setReviewNote] = useState("");
