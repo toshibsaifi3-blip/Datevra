@@ -1640,7 +1640,6 @@ export default function Payments() {
                                   <Eye className="w-3 h-3" />
                                   <span>View Screenshot (2 min signed link)</span>
                                 </button>
-                                )}
                               </div>
 
                               {signedPreview?.proofId === pr.id && (
