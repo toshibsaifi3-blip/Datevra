@@ -98,6 +98,12 @@ serve(async (req) => {
     );
   }
 
+  if (!paidAtRaw) return json({ error: "PAYMENT_DATE_REQUIRED", message: "Enter the payment date and time shown in your UPI receipt." }, 400);
+  const parsedPaidAt = new Date(paidAtRaw);
+  if (Number.isNaN(parsedPaidAt.getTime())) return json({ error: "INVALID_PAYMENT_DATE", message: "Payment date and time is invalid." }, 400);
+  const indiaDate = (value: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(value);
+  if (indiaDate(parsedPaidAt) !== indiaDate(new Date())) return json({ error: "PAYMENT_NOT_SAME_DAY", message: "Only payments made today can be submitted." }, 400);
+
   let paidAtIso: string | null = null;
   if (paidAtRaw) {
     const parsed = new Date(paidAtRaw);
@@ -144,7 +150,7 @@ serve(async (req) => {
     );
   }
 
-  const rpcRes = await db.rpc("service_submit_upi_payment_proof", {
+  const rpcRes = await db.rpc("service_submit_direct_upi_payment_proof", {
     p_payment_id: paymentId,
     p_user_id: userId,
     p_datevra_order_id: String(paymentRow.datevra_order_id ?? datevraOrderId),
