@@ -6,6 +6,19 @@ on:
     paths:
       - "src/lib/membershipCelebration.ts"
       - "src/lib/supabase/db.ts"
+      - "src/pages/user/MembershipCheckout.tsx"
+      - "src/pages/admin/Payments.tsx"
+      - "src/lib/directUpiCheckout.ts"
+      - "supabase/functions/**"
+      - "db/migrations/067*.sql"
+      - "db/migrations/068*.sql"
+      - "db/migrations/069*.sql"
+      - "db/migrations/070*.sql"
+      - "db/migrations/071*.sql"
+      - "db/migrations/072*.sql"
+      - "test_master_requirements.ts"
+      - "test_direct_upi_payment_flow.ts"
+      - "docs/DIRECT_UPI_BANK_FEED.md"
       - "src/pages/user/Membership.tsx"
       - "test_membership_celebration.ts"
       - "test_booking_security_workflows.ts"
@@ -42,6 +55,7 @@ on:
       - "test_membership_celebration.ts"
       - "test_booking_security_workflows.ts"
       - "test_master_requirements.ts"
+      - "test_direct_upi_payment_flow.ts"
       - "test_ultimate_master_repairs.ts"
       - "index.html"
       - "src/components/ui.tsx"
@@ -99,6 +113,8 @@ jobs:
         run: npm run test:repairs
       - name: Master requirement tests
         run: npx tsx test_master_requirements.ts
+      - name: Direct UPI payment flow tests
+        run: npx tsx --test test_direct_upi_payment_flow.ts
       - name: Compatibility and Discover preference tests
         run: npx tsx --test test_compatibility_threshold.ts
       - name: Membership pass input tests
