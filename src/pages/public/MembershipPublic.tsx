@@ -110,9 +110,6 @@ export default function MembershipPublic() {
           <p className="text-sm text-ivory-dim/80">
             Billed monthly · pay using UPI · cancel anytime
           </p>
-          <p className="mt-2 text-xs text-mist/70">
-            Plan prices are shown before GST. 18% GST is added to the amount payable.
-          </p>
           <p className="mt-4 max-w-3xl mx-auto text-xs text-mist/80 leading-relaxed border border-champagne/20 rounded-2xl px-6 py-4 bg-white/[0.02]">
             {MEMBERSHIP_DISCLAIMER}
           </p>
