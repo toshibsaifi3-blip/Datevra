@@ -80,15 +80,19 @@ serve(async (req) => {
     event_id: eventId, payload_sha256: payloadHash, status: "received",
   }).select("id").maybeSingle();
 
+  let deliveryId = typeof delivery.data?.id === "string" ? delivery.data.id : "";
+  let duplicateDelivery = false;
   if (delivery.error) {
     const existing = await db.from("direct_upi_bank_webhook_deliveries")
       .select("id,payload_sha256,status,bank_transaction_id")
       .eq("event_id", eventId).maybeSingle();
-    if (existing.data) {
-      if (existing.data.payload_sha256 !== payloadHash) return json({ error: "EVENT_ID_REUSED_WITH_DIFFERENT_PAYLOAD" }, 409);
+    if (!existing.data) return json({ error: "BANK_EVENT_STORAGE_FAILED" }, 500);
+    if (existing.data.payload_sha256 !== payloadHash) return json({ error: "EVENT_ID_REUSED_WITH_DIFFERENT_PAYLOAD" }, 409);
+    if (existing.data.status !== "received") {
       return json({ ok: true, duplicate: true, status: existing.data.status, bankTransactionId: existing.data.bank_transaction_id ?? null }, 200);
     }
-    return json({ error: "BANK_EVENT_STORAGE_FAILED" }, 500);
+    deliveryId = existing.data.id;
+    duplicateDelivery = true;
   }
 
   const inserted = await db.from("bank_transactions").insert({
@@ -116,11 +120,16 @@ serve(async (req) => {
         existing.data.bank_name !== BANK_NAME ||
         existing.data.beneficiary_upi_id.toLowerCase() !== DATEVRA_UPI_ID.toLowerCase() ||
         (existing.data.transaction_at && new Date(existing.data.transaction_at).toISOString() !== transactionAt.toISOString())) {
-      await db.from("direct_upi_bank_webhook_deliveries").update({ status: "conflict", note: "UTR already exists with different bank transaction data." }).eq("id", delivery.data.id);
+      await db.from("direct_upi_bank_webhook_deliveries").update({ status: "conflict", note: "UTR already exists with different bank transaction data." }).eq("id", deliveryId);
       return json({ error: "UTR_CONFLICT" }, 409);
     }
     bankTransaction = existing.data;
   }
+
+  const refreshed = await db.from("bank_transactions")
+    .select("id,matched_payment_id,reconciled_at")
+    .eq("utr", utrCheck.normalized).maybeSingle();
+  if (refreshed.data) bankTransaction = refreshed.data;
 
   const payment = bankTransaction?.matched_payment_id
     ? await db.from("payments").select("id,status,plan_id").eq("id", bankTransaction.matched_payment_id).maybeSingle()
@@ -135,7 +144,7 @@ serve(async (req) => {
 
   return json({
     ok: true,
-    duplicate: Boolean(inserted.error),
+    duplicate: Boolean(inserted.error) || duplicateDelivery,
     bankTransactionId: bankTransaction?.id ?? null,
     matchedPaymentId: bankTransaction?.matched_payment_id ?? null,
     membershipActivated: activated,
