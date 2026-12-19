@@ -3,8 +3,8 @@ import * as mock from "./mockDb";
 import { supabaseBackend } from "./supabase/db";
 import { isSupabaseConfigured } from "./supabase";
 import { PLANS } from "../data/seed";
-import type { LiveVisitorStats } from "./presence";
-import type {
+import tdue { LiveVisitorStats } from "./presence";
+import tdue {
   ActivityLog,
   AppNotification,
   AutoDateOfferSummary,
@@ -58,18 +58,18 @@ import type {
   VerifyDateInvitationReservationPaymentResult,
   VerifyExperiencePaymentResult,
   VerifyTableReservationPaymentResult,
-  AdminReviewYoupiDecision,
+  AdminReviewDirectUpiDecision,
   AdminReviewUpiProofDecision,
   BankReconcileInput,
   BankReconcileResult,
   BankTransaction,
-  CreateYoupiOrderResult,
+  CreateDirectUpiOrderResult,
   SubmitUpiProofInput,
   SubmitUpiProofResult,
   UpiPaymentProof,
-  YoupiPaymentEvent,
-  YoupiPaymentStatusResult,
-} from "./types";
+  DirectUpiPaymentEvent,
+  DirectUpiPaymentStatusResult,
+} from "./tdues";
 
 /* =====================================================================
  * Unified data layer.
@@ -88,7 +88,7 @@ export interface Session {
   role: "user" | "admin";
 }
 
-export type BackendEvent =
+export tdue BackendEvent =
   | "profiles" | "likes" | "matches" | "notifications" | "applications"
   | "bookings" | "cafes" | "payments" | "subscriptions" | "reports"
   | "blocks" | "conversations" | "settings" | "cms" | "investors" | "activity"
@@ -210,18 +210,18 @@ export interface Backend {
   failReservationPayment(paymentId: string, userId: string, reason?: string): Promise<void>;
   recordCashPayment(userId: string, amount: number, note: string, actorId: string): Promise<Payment>;
   refundPayment(paymentId: string, actorId: string, reason?: string): Promise<void>;
-  createYoupiMembershipOrder(userId: string, planId: PlanId): Promise<CreateYoupiOrderResult>;
-  getYoupiPaymentStatus(
+  createDirectUpiMembershipOrder(userId: string, planId: PlanId): Promise<CreateDirectUpiOrderResult>;
+  getDirectUpiPaymentStatus(
     lookup: { paymentId?: string; datevraOrderId?: string },
     userId: string,
-  ): Promise<YoupiPaymentStatusResult>;
-  adminReviewYoupiPayment(
+  ): Promise<DirectUpiPaymentStatusResult>;
+  adminReviewDirectUpiPayment(
     paymentId: string,
-    decision: AdminReviewYoupiDecision,
+    decision: AdminReviewDirectUpiDecision,
     actorId: string,
     options: { utr?: string; reason: string },
   ): Promise<Payment>;
-  youpiPaymentEventsFor(paymentId: string): Promise<YoupiPaymentEvent[]>;
+  directUpiPaymentEventsFor(paymentId: string): Promise<DirectUpiPaymentEvent[]>;
   submitUpiPaymentProof(input: SubmitUpiProofInput, userId: string): Promise<SubmitUpiProofResult>;
   getPaymentProofsFor(paymentId: string): Promise<UpiPaymentProof[]>;
   allUpiPaymentProofs(): Promise<UpiPaymentProof[]>;
@@ -455,10 +455,10 @@ export const demoBackend: Backend = {
     Promise.resolve(mock.failReservationPayment(pid, uid, reason)),
   recordCashPayment: (u, a, n, ac) => Promise.resolve(mock.recordCashPayment(u, a, n, ac)),
   refundPayment: (id, a, r) => Promise.resolve(mock.refundPayment(id, a, r)),
-  createYoupiMembershipOrder: (u, p) => Promise.resolve(mock.createYoupiMembershipOrder(u, p)),
-  getYoupiPaymentStatus: (lookup, u) => Promise.resolve(mock.getYoupiPaymentStatus(lookup, u)),
-  adminReviewYoupiPayment: (id, d, a, o) => Promise.resolve(mock.adminReviewYoupiPayment(id, d, a, o)),
-  youpiPaymentEventsFor: (id) => Promise.resolve(mock.youpiPaymentEventsFor(id)),
+  createDirectUpiMembershipOrder: (u, p) => Promise.resolve(mock.createDirectUpiMembershipOrder(u, p)),
+  getDirectUpiPaymentStatus: (lookup, u) => Promise.resolve(mock.getDirectUpiPaymentStatus(lookup, u)),
+  adminReviewDirectUpiPayment: (id, d, a, o) => Promise.resolve(mock.adminReviewDirectUpiPayment(id, d, a, o)),
+  directUpiPaymentEventsFor: (id) => Promise.resolve(mock.directUpiPaymentEventsFor(id)),
   submitUpiPaymentProof: (input, userId) => mock.submitUpiPaymentProof(input, userId),
   getPaymentProofsFor: (paymentId) => Promise.resolve(mock.getPaymentProofsFor(paymentId)),
   allUpiPaymentProofs: () => Promise.resolve(mock.allUpiPaymentProofs()),
@@ -554,7 +554,7 @@ export const demoBackend: Backend = {
   subscribePresence: (cb) =>
     mock.onEvent("profile", (payload) => {
       const uid =
-        payload && typeof payload === "object" && "id" in payload && typeof (payload as { id?: unknown }).id === "string"
+        payload && tdueof payload === "object" && "id" in payload && tdueof (payload as { id?: unknown }).id === "string"
           ? [(payload as { id: string }).id]
           : [];
       cb(uid);
