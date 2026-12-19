@@ -1779,7 +1779,6 @@ export default function Payments() {
                     Close Inspection
                   </button>
                 </div>
-              </div>
             );
           })()}
         </Modal>
