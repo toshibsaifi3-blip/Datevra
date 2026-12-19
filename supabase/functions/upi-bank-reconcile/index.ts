@@ -66,7 +66,7 @@ serve(async (req) => {
 
     const results: Array<Record<string, unknown>> = [];
     for (const row of parsed.rows) {
-      const res = await callerClient.rpc("admin_reconcile_bank_transaction", {
+      const res = await callerClient.rpc("admin_reconcile_direct_upi_bank_transaction", {
         p_utr: row.utr,
         p_amount_paise: row.amountPaise,
         p_order_ref: row.orderRef,
@@ -94,7 +94,7 @@ serve(async (req) => {
     return json({ error: "INVALID_AMOUNT", message: "amountPaise must be a positive integer." }, 400);
   }
 
-  const rpcRes = await callerClient.rpc("admin_reconcile_bank_transaction", {
+  const rpcRes = await callerClient.rpc("admin_reconcile_direct_upi_bank_transaction", {
     p_utr: utrCheck.normalized,
     p_amount_paise: amountPaise,
     p_order_ref: typeof body.orderRef === "string" && body.orderRef.trim() ? body.orderRef.trim() : null,
