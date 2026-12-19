@@ -154,9 +154,11 @@ export default function Payments() {
       setInspectProofs([]);
       setSignedPreview(null);
       setProofActionNote("");
+      setReviewUtr("");
       setReviewNote("");
       return;
     }
+    setReviewUtr(inspectPayment.utr ?? "");
     setReviewNote("");
     setProofActionNote("");
     setSignedPreview(null);
@@ -1051,7 +1053,7 @@ export default function Payments() {
                               <span>Details</span>
                             </button>
 
-                            {/* Generic gateway verification; direct UPI is bank-feed only. */}
+                            {/* Verify Action (Direct UPI requires explicit UTR/bank review inside Details modal) */}
                             {p.status === "pending" && p.gateway === "direct_upi" && (
                               <button
                                 type="button"
@@ -1640,6 +1642,7 @@ export default function Payments() {
                                   <Eye className="w-3 h-3" />
                                   <span>View Screenshot (2 min signed link)</span>
                                 </button>
+                                )}
                               </div>
 
                               {signedPreview?.proofId === pr.id && (
