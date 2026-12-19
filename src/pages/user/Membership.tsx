@@ -350,6 +350,17 @@ export default function Membership() {
 
   const plan = data?.sub ? PLANS.find((p) => p.id === data.sub?.planId) : undefined;
   const activeRank = plan?.priority ?? 0;
+  // A verified future subscription is already a committed entitlement. Never
+  // offer a lower tier that the server correctly rejects as a downgrade.
+  const scheduledSubscription = data?.subs
+    .filter((subscription) => subscription.status === "scheduled" && new Date(subscription.startedAt).getTime() > Date.now())
+    .sort((a, b) => new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime())[0];
+  const scheduledPlan = scheduledSubscription
+    ? PLANS.find((p) => p.id === scheduledSubscription.planId)
+    : undefined;
+  const scheduledStartsLabel = scheduledSubscription
+    ? new Date(scheduledSubscription.startedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
+    : "";
   const checkoutBaseAmountInr = checkoutPlan
     ? checkoutPlan.price - (data?.sub && checkoutPlan.priority > activeRank ? (plan?.price ?? 0) : 0)
     : 0;
@@ -488,6 +499,15 @@ export default function Membership() {
   };
 
   const openUpiCheckoutModal = (targetPlan: MembershipPlan) => {
+    const futureHigherTier = data?.subs
+      .filter((subscription) => subscription.status === "scheduled" && new Date(subscription.startedAt).getTime() > Date.now())
+      .map((subscription) => PLANS.find((candidate) => candidate.id === subscription.planId))
+      .filter((candidate): candidate is MembershipPlan => Boolean(candidate))
+      .sort((a, b) => b.priority - a.priority)[0];
+    if (futureHigherTier && targetPlan.priority < futureHigherTier.priority) {
+      toast(`${futureHigherTier.name} is already scheduled. A lower-tier upgrade is unavailable.`, "rose");
+      return;
+    }
     setCheckoutPlan(targetPlan);
     setActiveOrder(null);
     setStatusError(null);
@@ -909,19 +929,33 @@ export default function Membership() {
             </Reveal>
           )}
 
+          {scheduledPlan && (
+            <div className="mb-6 rounded-2xl border border-champagne/25 bg-champagne/5 px-4 py-3 text-sm text-mist">
+              <span className="font-medium text-champagne">{scheduledPlan.name} is already scheduled</span>
+              {scheduledStartsLabel ? ` to begin on ${scheduledStartsLabel}.` : "."}
+              {" "}Your current membership remains active until then; a lower-tier upgrade is unavailable.
+            </div>
+          )}
+
           {/* Plans */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-y-7 md:gap-5 mb-12 items-stretch">
             {PLANS.map((p, i) => {
               const isCurrent = data?.sub?.planId === p.id;
+              const isScheduled = scheduledPlan?.id === p.id;
               const isDowngrade = Boolean(data?.sub && p.priority < activeRank);
+              const blockedByScheduled = Boolean(scheduledPlan && p.priority < scheduledPlan.priority && !isCurrent);
               const featured = p.id === "elite";
               const actionLabel = isCurrent
                 ? "Current plan"
-                : isDowngrade
-                  ? `Active on ${plan?.name ?? "higher tier"}`
-                  : data?.sub
-                    ? `Upgrade to ${p.name} · Pay using UPI`
-                    : `Pay using UPI · ${formatInrPaise(getMembershipPriceBreakdown(p.price).totalPaise)}`;
+                : isScheduled
+                  ? `Already scheduled · ${scheduledStartsLabel}`
+                  : blockedByScheduled
+                    ? `${scheduledPlan?.name ?? "Higher tier"} already scheduled`
+                    : isDowngrade
+                      ? `Active on ${plan?.name ?? "higher tier"}`
+                      : data?.sub
+                        ? `Upgrade to ${p.name} · Pay using UPI`
+                        : `Pay using UPI · ${formatInrPaise(getMembershipPriceBreakdown(p.price).totalPaise)}`;
 
               return (
                 <Reveal key={p.id} delay={i * 0.08} className="h-full">
@@ -991,10 +1025,10 @@ export default function Membership() {
                       </ul>
                       <button
                         type="button"
-                        disabled={isCurrent || isDowngrade}
+                        disabled={isCurrent || isScheduled || isDowngrade || blockedByScheduled}
                         onClick={() => openUpiCheckoutModal(p)}
                         className={`w-full mt-7 rounded-full py-3 px-4 min-h-[44px] text-sm font-medium transition-all ${
-                          isCurrent || isDowngrade
+                          isCurrent || isScheduled || isDowngrade || blockedByScheduled
                             ? "btn-ghost opacity-55 cursor-not-allowed"
                             : featured
                               ? "btn-gold"
