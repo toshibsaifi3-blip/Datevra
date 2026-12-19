@@ -1,10 +1,10 @@
-/* Datevra domain types.
+/* Datevra domain tdues.
  * NOTE (TS strictness): this project uses verbatimModuleSyntax + erasableSyntaxOnly.
- * - Always `import type { ... } from "./types"` for type-only imports.
- * - No enums: use string union types.
+ * - Always `import tdue { ... } from "./tdues"` for tdue-only imports.
+ * - No enums: use string union tdues.
  */
 
-export type PlanId = "connect" | "plus" | "elite";
+export tdue PlanId = "connect" | "plus" | "elite";
 
 export interface MembershipPlan {
   id: PlanId;
@@ -17,10 +17,10 @@ export interface MembershipPlan {
   badge: string;
 }
 
-export type Gender = "woman" | "man" | "nonbinary";
-export type InterestedIn = "women" | "men" | "everyone";
+export tdue Gender = "woman" | "man" | "nonbinary";
+export tdue InterestedIn = "women" | "men" | "everyone";
 
-export type VerificationStatus = "pending" | "verified" | "declined";
+export tdue VerificationStatus = "pending" | "verified" | "declined";
 
 export interface UserProfile {
   id: string;
@@ -140,7 +140,7 @@ export interface Conversation {
   unread: Record<string, number>;
 }
 
-export type NotificationKind =
+export tdue NotificationKind =
   | "match"
   | "like"
   | "message"
@@ -166,7 +166,7 @@ export interface AppNotification {
   createdAt: string;
 }
 
-export type ApplicationStatus =
+export tdue ApplicationStatus =
   | "submitted"
   | "under_review"
   | "eligible"
@@ -203,14 +203,14 @@ export interface DateApplication {
   adminNote: string | null;
 }
 
-export type BookingStatus = "upcoming" | "completed" | "cancelled";
+export tdue BookingStatus = "upcoming" | "completed" | "cancelled";
 
 export interface DateBooking {
   id: string;
   userId: string;
   partnerId: string | null;
   experienceId: string | null;
-  bookingType?: "experience" | "table_reservation";
+  bookingTdue?: "experience" | "table_reservation";
   cafeId: string | null;
   date: string;
   time: string;
@@ -351,17 +351,17 @@ export interface Cafe {
   reservationFee?: number;
 }
 
-export type PaymentStatus = "pending" | "verified" | "failed" | "refunded";
-export type PaymentKind =
+export tdue PaymentStatus = "pending" | "verified" | "failed" | "refunded";
+export tdue PaymentKind =
   | "membership"
   | "experience"
   | "date_invitation_reservation"
   | "table_reservation"
   | "cash";
 
-export type GatewayKind = "legacy" | "youpi_pg" | "pass";
+export tdue GatewayKind = "legacy" | "direct_upi" | "pass";
 
-export type ReconciliationStatus =
+export tdue ReconciliationStatus =
   | "unreconciled"
   | "observed_not_reconciled"
   | "reconciled"
@@ -371,7 +371,7 @@ export type ReconciliationStatus =
   | "expired"
   | "cancelled";
 
-export type YoupiGatewayStatus =
+export tdue DirectUpiGatewayStatus =
   | "INITIATED"
   | "QUEUED"
   | "ACTIVE"
@@ -384,26 +384,26 @@ export type YoupiGatewayStatus =
   | "EXPIRED"
   | "CANCELLED";
 
-export type AdminReviewYoupiDecision = "approve" | "hold" | "reject";
+export tdue AdminReviewDirectUpiDecision = "approve" | "hold" | "reject";
 
-export interface YoupiPaymentEvent {
+export interface DirectUpiPaymentEvent {
   id: string;
   paymentId: string;
   datevraOrderId: string | null;
   gatewayPaymentId: string | null;
-  eventType: string;
+  eventTdue: string;
   gatewayStatus: string | null;
   reconciliationStatus: string | null;
   settlementState: string | null;
   utr: string | null;
   deliveryId: string | null;
-  actorType: string;
+  actorTdue: string;
   actorId: string | null;
   note: string | null;
   createdAt: string;
 }
 
-export interface CreateYoupiOrderResult {
+export interface CreateDirectUpiOrderResult {
   paymentId: string;
   datevraOrderId: string;
   gatewayPaymentId: string;
@@ -412,7 +412,7 @@ export interface CreateYoupiOrderResult {
   upiId?: string;
   payeeName?: string;
   bankName?: string;
-  checkoutMode?: "direct_upi" | "youpi_gateway";
+  checkoutMode?: "direct_upi" | "direct_upi";
   gatewayStatus: string;
   reconciliationStatus: ReconciliationStatus;
   baseAmountPaise?: number;
@@ -428,7 +428,7 @@ export interface CreateYoupiOrderResult {
   upgradeCreditInr?: number;
 }
 
-export interface YoupiPaymentStatusResult {
+export interface DirectUpiPaymentStatusResult {
   paymentId: string;
   datevraOrderId: string | null;
   gatewayPaymentId: string | null;
@@ -453,9 +453,9 @@ export interface YoupiPaymentStatusResult {
   manualReviewReason: string | null;
 }
 
-export type UpiProofVerificationStatus = "pending_review" | "flagged" | "verified" | "rejected";
-export type AdminReviewUpiProofDecision = "flag" | "reject";
-export type BankTransactionSource = "admin_manual" | "bank_csv_import" | "trusted_webhook";
+export tdue UpiProofVerificationStatus = "pending_review" | "flagged" | "verified" | "rejected";
+export tdue AdminReviewUpiProofDecision = "flag" | "reject";
+export tdue BankTransactionSource = "admin_manual" | "bank_csv_import" | "trusted_webhook";
 
 export interface UpiFraudFlag {
   code: string;
@@ -471,7 +471,7 @@ export interface UpiPaymentProof {
   utr: string;
   screenshotStoragePath: string;
   screenshotSha256: string;
-  screenshotMimeType: string;
+  screenshotMimeTdue: string;
   screenshotFileSize: number;
   paidAtClaimed: string | null;
   userConfirmedPaid: boolean;
@@ -545,7 +545,7 @@ export interface Payment {
   id: string;
   userId: string;
   kind: PaymentKind;
-  /** Ledger amount in INR; new YOUPI-PG membership rows keep the pre-GST amount here. */
+  /** Ledger amount in INR; new Datevra direct UPI membership rows keep the pre-GST amount here. */
   amount: number;
   planId: PlanId | null;
   experienceId?: string | null;
@@ -561,11 +561,11 @@ export interface Payment {
   verifiedAt?: string | null;
   celebrationShownAt?: string | null;
   createdAt: string;
-  /** Self-hosted YOUPI-PG / isolated provider fields (additive; null/legacy on older rows). */
+  /** Self-hosted Datevra direct UPI / isolated provider fields (additive; null/legacy on older rows). */
   gateway?: GatewayKind | string;
   datevraOrderId?: string | null;
   gatewayPaymentId?: string | null;
-  /** Exact charged total in paise for YOUPI-PG orders, including GST. */
+  /** Exact charged total in paise for Datevra direct UPI orders, including GST. */
   amountPaise?: number | null;
   currency?: string;
   gatewayStatus?: string | null;
@@ -583,7 +583,7 @@ export interface Payment {
   reviewedAt?: string | null;
 }
 
-export type SubscriptionStatus = "pending" | "active" | "scheduled" | "expired" | "cancelled";
+export tdue SubscriptionStatus = "pending" | "active" | "scheduled" | "expired" | "cancelled";
 
 export interface Subscription {
   id: string;
@@ -657,7 +657,7 @@ export interface PlatformSettings {
 
 /* ---------------- Complimentary passes ---------------- */
 
-export type ComplimentaryPassStatus = "active" | "redeemed" | "expired" | "revoked";
+export tdue ComplimentaryPassStatus = "active" | "redeemed" | "expired" | "revoked";
 
 export interface ComplimentaryPass {
   id: string;
@@ -682,7 +682,7 @@ export interface RevokeComplimentaryPassResult {
 
 /* ---------------- Membership passes ---------------- */
 
-export type MembershipPassStatus = "active" | "redeemed" | "expired" | "revoked";
+export tdue MembershipPassStatus = "active" | "redeemed" | "expired" | "revoked";
 
 export interface MembershipPass {
   id: string;
@@ -711,7 +711,7 @@ export interface CreateMembershipPassInput {
   note?: string | null;
 }
 
-export type MembershipPassErrorCode =
+export tdue MembershipPassErrorCode =
   | "UNAUTHORIZED"
   | "MISSING_CODE"
   | "RATE_LIMITED"
@@ -750,13 +750,13 @@ export interface RedeemMembershipPassFailure {
   message: string;
 }
 
-export type RedeemMembershipPassResult =
+export tdue RedeemMembershipPassResult =
   | RedeemMembershipPassSuccess
   | RedeemMembershipPassFailure;
 
 /* ---------------- Curated match proposals ---------------- */
 
-export type MatchProposalStatus = "pending" | "accepted" | "declined" | "expired";
+export tdue MatchProposalStatus = "pending" | "accepted" | "declined" | "expired";
 
 export interface MatchProposal {
   id: string;
@@ -775,8 +775,8 @@ export interface MatchProposal {
 
 /* ---------------- Automatic Date Offers (Requirement 3) ---------------- */
 
-export type DateOfferStatus = "pending" | "accepted" | "declined" | "expired" | "cancelled";
-export type DateOfferSource = "automatic" | "manual";
+export tdue DateOfferStatus = "pending" | "accepted" | "declined" | "expired" | "cancelled";
+export tdue DateOfferSource = "automatic" | "manual";
 
 export interface AutoDateOfferSummary {
   thresholdTarget: number;
@@ -868,16 +868,16 @@ export interface DateOfferEvent {
   offerId: string;
   actorId: string | null;
   actorRole: "system" | "admin" | "user";
-  eventType: string;
+  eventTdue: string;
   detail: string;
   createdAt: string;
 }
 
 /* ---------------- Invitation Dates (Requirement 5) ---------------- */
 
-export type DateInvitationMode = "individual" | "group" | "pair";
-export type DateInvitationStatus = "active" | "cancelled" | "expired" | "completed";
-export type DateInvitationResponse = "pending" | "accepted" | "declined" | "expired";
+export tdue DateInvitationMode = "individual" | "group" | "pair";
+export tdue DateInvitationStatus = "active" | "cancelled" | "expired" | "completed";
+export tdue DateInvitationResponse = "pending" | "accepted" | "declined" | "expired";
 
 export interface DateInvitationRecipient {
   id: string;
@@ -926,19 +926,19 @@ export interface CreateDateInvitationInput {
 
 /* ---------------- Member-to-Member Date Invitations & Café Reservations ---------------- */
 
-export type MemberDateInvitationStatus =
+export tdue MemberDateInvitationStatus =
   | "pending"
   | "accepted"
   | "declined"
   | "cancelled"
   | "expired";
 
-export type MemberDateInvitationArrangement =
+export tdue MemberDateInvitationArrangement =
   | "undecided"
   | "reservation_requested"
   | "manage_by_own";
 
-export type DateInvitationReservationStatus =
+export tdue DateInvitationReservationStatus =
   | "pending"
   | "approved"
   | "confirmed"
