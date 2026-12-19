@@ -55,7 +55,6 @@ import {
 import {
   describeDirectUpiPaymentStatus,
   extractDirectUpiReturnOrderId,
-  sanitizeLaunchUrl,
 } from "../../lib/directUpiCheckout";
 import { fmtDate, fmtExpiry, timeAgo, useDbRefresh } from "./shared";
 import type {
@@ -100,7 +99,7 @@ export default function Membership() {
   const passInputRef = useRef<HTMLInputElement | null>(null);
   const pendingPassCursorRef = useRef<number | null>(null);
 
-  // Direct Amount-Prefilled UPI & Direct UPI-PG Checkout Modal & Return Tracking State
+  // Datevra native direct UPI checkout and return tracking
   const [checkoutPlan, setCheckoutPlan] = useState<MembershipPlan | null>(null);
   const [creatingOrder, setCreatingOrder] = useState(false);
   const [activeOrder, setActiveOrder] = useState<CreateDirectUpiOrderResult | null>(null);
@@ -173,7 +172,7 @@ export default function Membership() {
     null as MembershipData | null,
   );
 
-  // Return-URL tracking: reads `?youpi_order=` purely to query backend status — NEVER activates client-side!
+  // Return-URL tracking: reads `?direct_upi_order=` purely to query backend status — NEVER activates client-side!
   const fetchDirectUpiStatus = useCallback(
     async (lookup: { paymentId?: string; datevraOrderId?: string }, silent = false) => {
       if (!user) return;
@@ -715,7 +714,6 @@ export default function Membership() {
         }
       : null;
   const bannerPresentation = bannerStatus ? describeDirectUpiPaymentStatus(bannerStatus) : null;
-  const safeLaunchUrl = sanitizeLaunchUrl(activeOrder?.checkoutUrl ?? trackedStatus?.checkoutUrl);
   const safeUpiUri = sanitizeUpiIntentUri(
     activeOrder?.upiIntentUri ?? trackedStatus?.upiIntentUri,
   );
@@ -896,18 +894,6 @@ export default function Membership() {
                         </span>
                       </button>
                     )}
-                    {!bannerPresentation.isFinal &&
-                      !bannerStatus.upiIntentUri &&
-                      sanitizeLaunchUrl(bannerStatus.checkoutUrl) && (
-                        <a
-                          href={sanitizeLaunchUrl(bannerStatus.checkoutUrl)!}
-                          rel="noopener noreferrer"
-                          className="btn-gold rounded-full px-5 py-2.5 min-h-[44px] text-xs font-medium inline-flex items-center gap-1.5"
-                        >
-                          <span>Open UPI Checkout</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      )}
                     {bannerPresentation.canRetry && bannerStatus.planId && (
                       <button
                         type="button"
@@ -1288,15 +1274,6 @@ export default function Membership() {
                           <Smartphone className="w-4 h-4" />
                           <span>Pay using UPI</span>
                         </a>
-                      ) : safeLaunchUrl ? (
-                        <a
-                          href={safeLaunchUrl}
-                          rel="noopener noreferrer"
-                          className="btn-gold rounded-full px-5 py-2.5 min-h-[44px] text-sm font-medium inline-flex items-center justify-center gap-2 flex-1"
-                        >
-                          <span>Pay using UPI</span>
-                          <ExternalLink className="w-4 h-4" />
-                        </a>
                       ) : null}
                       <button
                         type="button"
@@ -1418,8 +1395,9 @@ export default function Membership() {
                       </label>
 
                       <label className="block space-y-1.5 text-xs">
-                        <span className="text-mist">Payment Time (optional)</span>
+                        <span className="text-mist">Payment date and time (today)</span>
                         <input
+                          required
                           type="datetime-local"
                           value={proofPaidAt}
                           onChange={(e) => setProofPaidAt(e.target.value)}
@@ -1469,7 +1447,7 @@ export default function Membership() {
 
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                       <span className="text-[0.7rem] text-mist">
-                        Screenshots are stored privately and reviewed strictly by authorized admins.
+                        Screenshot is checked for UTR, date, amount and image-manipulation risk before submission.
                       </span>
                       <button
                         type="submit"
