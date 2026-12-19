@@ -59,6 +59,7 @@ const AdminAnalytics = lazy(() => import("./pages/admin/Analytics"));
 const AdminInvestors = lazy(() => import("./pages/admin/Investors"));
 const AdminCommissions = lazy(() => import("./pages/admin/Commissions"));
 const AdminApplications = lazy(() => import("./pages/admin/Applications"));
+const AdminMovieTicketRequests = lazy(() => import("./pages/admin/MovieTicketRequests"));
 const AdminBookings = lazy(() => import("./pages/admin/Bookings"));
 const AdminDateOffers = lazy(() => import("./pages/admin/DateOffers"));
 const AdminInvitations = lazy(() => import("./pages/admin/Invitations"));
@@ -178,6 +179,7 @@ export default function App() {
                   <Route path="admin/investors" element={<AdminInvestors />} />
                   <Route path="admin/commissions" element={<AdminCommissions />} />
                   <Route path="admin/applications" element={<AdminApplications />} />
+                  <Route path="admin/movie-tickets" element={<AdminMovieTicketRequests />} />
                   <Route path="admin/bookings" element={<AdminBookings />} />
                   <Route path="admin/date-offers" element={<AdminDateOffers />} />
                   <Route path="admin/invitations" element={<AdminInvitations />} />
