@@ -1453,7 +1453,7 @@ async function adminReviewDirectUpiPayment(
   if (rpcRes.error) {
     if (rpcRes.error.code === "PGRST202" || rpcRes.error.code === "42883") {
       throw new Error(
-        "MIGRATION_REQUIRED: admin_review_youpi_payment RPC is not installed. Apply db/migrations/053_direct_upi_upi_payments.sql.",
+        "MIGRATION_REQUIRED: admin_review_direct_upi_payment RPC is not installed. Apply db/migrations/068_direct_upi_screenshot_analysis.sql.",
       );
     }
     throw new Error(rpcRes.error.message || `Could not review payment ${paymentId}`);
