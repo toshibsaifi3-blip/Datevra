@@ -44,7 +44,8 @@ export default function MembershipCheckout() {
   const basePaise = order?.baseAmountPaise ?? getMembershipPriceBreakdown(plan.price).basePaise;
   const gstPaise = order?.gstAmountPaise ?? getMembershipPriceBreakdown(plan.price).gstPaise;
   const totalPaise = order?.amountPaise ?? basePaise + gstPaise;
-  const upiUri = order?.upiIntentUri ? sanitizeUpiIntentUri(order.upiIntentUri) : null;\n  const checkoutUrl = order?.checkoutUrl ? sanitizeLaunchUrl(order.checkoutUrl) : null;
+  const upiUri = order?.upiIntentUri ? sanitizeUpiIntentUri(order.upiIntentUri) : null;
+  const checkoutUrl = order?.checkoutUrl ? sanitizeLaunchUrl(order.checkoutUrl) : null;
 
   const submitProof = async (event: React.FormEvent) => {
     event.preventDefault();
