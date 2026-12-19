@@ -1229,11 +1229,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$function$
-  END IF;
-  RETURN NEW;
-END;
-$function$
+ $function$;
 ;
 
 
