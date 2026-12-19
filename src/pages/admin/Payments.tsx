@@ -154,11 +154,9 @@ export default function Payments() {
       setInspectProofs([]);
       setSignedPreview(null);
       setProofActionNote("");
-      setReviewUtr("");
       setReviewNote("");
       return;
     }
-    setReviewUtr(inspectPayment.utr ?? "");
     setReviewNote("");
     setProofActionNote("");
     setSignedPreview(null);
@@ -922,9 +920,9 @@ export default function Payments() {
                         {/* Member */}
                         <td className={tdCls}>
                           <p className="text-ivory font-medium whitespace-nowrap">
-                            {u?.firstName ?? "Unknown Member"}
+                            {userMap.get(inspectPayment.userId)?.firstName ?? "Unknown Member"}
                           </p>
-                          <p className="text-xs text-mist font-mono">{u?.email ?? "—"}</p>
+                          <p className="text-xs text-mist font-mono">{userMap.get(inspectPayment.userId)?.email ?? "—"}</p>
                         </td>
 
                         {/* Kind / Plan */}
@@ -1367,9 +1365,7 @@ export default function Payments() {
                     {isSubmitting ? "Recording Refund…" : "Record Refund in Ledger"}
                   </button>
                 </div>
-              </div>
-            );
-          })()}
+          </div>
         </Modal>
       )}
 
@@ -1381,10 +1377,7 @@ export default function Payments() {
           title={`Transaction Audit — #${inspectPayment.id.slice(0, 10)}`}
           wide={true}
         >
-          {(() => {
-            const u = userMap.get(inspectPayment.userId);
-            return (
-              <div className="space-y-6 text-xs">
+          <div className="space-y-6 text-xs">
                 {/* Status bar */}
                 <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-white/[0.03] border border-white/10">
                   <div className="flex items-center gap-2">
