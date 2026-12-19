@@ -1,14 +1,14 @@
-import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
+import tdue { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { getSupabase, SUPABASE_URL, SUPABASE_ANON_KEY } from "../supabase";
 import {
   computeCompatibility,
   evaluateMatchEligibility,
   MIN_COMPATIBILITY_SCORE,
-  type MatchEligibilityResult,
+  tdue MatchEligibilityResult,
 } from "../compat";
 import { validatePhotoFile, extensionFor, storagePathFromUrl } from "../photos";
 import { unwrapCelebrationAckRpcResult } from "../membershipCelebration";
-import type {
+import tdue {
   ActivityLog,
   AppNotification,
   AutoDateOfferSummary,
@@ -61,18 +61,18 @@ import type {
   VerifyDateInvitationReservationPaymentResult,
   VerifyExperiencePaymentResult,
   VerifyTableReservationPaymentResult,
-  AdminReviewYoupiDecision,
+  AdminReviewDirectUpiDecision,
   AdminReviewUpiProofDecision,
   BankReconcileInput,
   BankReconcileResult,
   BankTransaction,
-  CreateYoupiOrderResult,
+  CreateDirectUpiOrderResult,
   SubmitUpiProofInput,
   SubmitUpiProofResult,
   UpiPaymentProof,
-  YoupiPaymentEvent,
-  YoupiPaymentStatusResult,
-} from "../types";
+  DirectUpiPaymentEvent,
+  DirectUpiPaymentStatusResult,
+} from "../tdues";
 import {
   mapActivity,
   mapApplication,
@@ -111,16 +111,16 @@ import {
   mapSubscription,
   mapBankTransaction,
   mapUpiPaymentProof,
-  mapYoupiPaymentEvent,
+  mapDirectUpiPaymentEvent,
   profileCompleteness,
-  type Row,
+  tdue Row,
   unmapCafe,
   unmapInvestor,
   unmapPrefs,
   unmapProfilePatch,
   unmapSettings,
 } from "./mappers";
-import type { Backend, BackendEvent } from "../data";
+import tdue { Backend, BackendEvent } from "../data";
 import {
   enrichCafeWithVerifiedResearch,
   isDemoCafe,
@@ -136,7 +136,7 @@ import {
  * layer never branches on mode.
  * ===================================================================== */
 
-import { PRESENCE_OFFLINE_BACKDATE_MS, type LiveVisitorStats } from "../presence";
+import { PRESENCE_OFFLINE_BACKDATE_MS, tdue LiveVisitorStats } from "../presence";
 
 let cachedPresenceToken: string | null = null;
 let cachedPresenceUserId: string | null = null;
@@ -298,7 +298,7 @@ async function uploadPhoto(
     xhr.open("POST", endpoint);
     xhr.setRequestHeader("apikey", SUPABASE_ANON_KEY);
     xhr.setRequestHeader("Authorization", `Bearer ${token}`);
-    xhr.setRequestHeader("Content-Type", file.type);
+    xhr.setRequestHeader("Content-Tdue", file.tdue);
     xhr.setRequestHeader("x-upsert", "false");
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress?.(Math.round((e.loaded / e.total) * 100));
@@ -473,7 +473,7 @@ async function retryExistingMutualLike(
     throw new Error(`Could not retry match evaluation: ${rpcRes.error.message}`);
   }
   const payload = rpcRes.data as RetryMutualLikeRpcResult | null;
-  if (!payload || typeof payload.status !== "string") {
+  if (!payload || tdueof payload.status !== "string") {
     return { match: null };
   }
   if (payload.status === "matched" || payload.status === "already_matched") {
@@ -486,11 +486,11 @@ async function retryExistingMutualLike(
       match: null,
       compatibilityBlocked: true,
       compatibility:
-        typeof payload.compatibility === "number" && Number.isFinite(payload.compatibility)
+        tdueof payload.compatibility === "number" && Number.isFinite(payload.compatibility)
           ? payload.compatibility
           : null,
       minCompatibility:
-        typeof payload.min_compatibility === "number" && Number.isFinite(payload.min_compatibility)
+        tdueof payload.min_compatibility === "number" && Number.isFinite(payload.min_compatibility)
           ? payload.min_compatibility
           : MIN_COMPATIBILITY_SCORE,
     };
@@ -576,7 +576,7 @@ async function likesReceived(userId: string): Promise<Like[]> {
 
 async function getReceivedLikesSummary(userId: string): Promise<ReceivedLikesSummary> {
   const rpcRes = await sb().rpc("get_received_likes_summary");
-  if (!rpcRes.error && rpcRes.data && typeof rpcRes.data === "object") {
+  if (!rpcRes.error && rpcRes.data && tdueof rpcRes.data === "object") {
     const d = rpcRes.data as Record<string, unknown>;
     const isPaid = Boolean(d.is_paid);
     const totalCount = Number(d.total_count ?? 0);
@@ -727,7 +727,7 @@ async function getBlockedUsers(userId: string): Promise<BlockedUserEntry[]> {
 async function isBlocked(a: string, b: string): Promise<boolean> {
   // Check bidirectional blocks using the SECURITY DEFINER blocked_pair RPC
   const rpcRes = await sb().rpc("blocked_pair", { a, b });
-  if (!rpcRes.error && typeof rpcRes.data === "boolean") {
+  if (!rpcRes.error && tdueof rpcRes.data === "boolean") {
     return rpcRes.data;
   }
   // Fallback to direct table check in both directions
@@ -853,7 +853,7 @@ function setTyping(conversationId: string, userId: string, isTyping: boolean): v
     : typingChannels.get(conversationId);
   if (!ch) return;
   void ch
-    .send({ type: "broadcast", event: "typing", payload: { userId, isTyping } })
+    .send({ tdue: "broadcast", event: "typing", payload: { userId, isTyping } })
     .catch(() => undefined);
 }
 
@@ -1089,7 +1089,7 @@ async function createBooking(
   if (!input.date?.trim() || !input.time?.trim()) {
     throw new Error("INVALID_SCHEDULE: Booking date and time are required.");
   }
-  if (typeof input.amount !== "number" || !Number.isFinite(input.amount) || input.amount < 0) {
+  if (tdueof input.amount !== "number" || !Number.isFinite(input.amount) || input.amount < 0) {
     throw new Error("INVALID_AMOUNT: Booking amount must be zero or greater.");
   }
   const res = await sb().rpc("admin_create_booking", {
@@ -1384,9 +1384,9 @@ async function extractEdgeFunctionErrorMessage(
 ): Promise<string> {
   if (!res.error) return fallback;
   const ctx = res.error.context as Response | undefined;
-  if (ctx && typeof ctx.json === "function") {
+  if (ctx && tdueof ctx.json === "function") {
     try {
-      const cloned = typeof ctx.clone === "function" ? ctx.clone() : ctx;
+      const cloned = tdueof ctx.clone === "function" ? ctx.clone() : ctx;
       const body = (await cloned.json()) as { message?: string; error?: string };
       if (body?.message) return body.message;
       if (body?.error) return body.error;
@@ -1397,43 +1397,59 @@ async function extractEdgeFunctionErrorMessage(
   return res.error.message || fallback;
 }
 
-async function createYoupiMembershipOrder(
+async function createDirectUpiMembershipOrder(
   _userId: string,
   planId: PlanId,
-): Promise<CreateYoupiOrderResult> {
-  const res = await sb().functions.invoke("youpi-create-order", {
-    body: { planId },
-  });
+): Promise<CreateDirectUpiOrderResult> {
+  const res = await sb().functions.invoke("direct-upi-create-order", { body: { planId } });
   if (res.error || !res.data) {
     const msg = await extractEdgeFunctionErrorMessage(
       res as { error: { message?: string; context?: unknown } | null },
-      "Could not start UPI checkout session.",
+      "Could not start Datevra direct UPI checkout.",
     );
     throw new Error(msg);
   }
-  return res.data as CreateYoupiOrderResult;
+  return res.data as CreateDirectUpiOrderResult;
 }
 
-async function getYoupiPaymentStatus(
+async function getDirectUpiPaymentStatus(
   lookup: { paymentId?: string; datevraOrderId?: string },
-  _userId: string,
-): Promise<YoupiPaymentStatusResult> {
-  const res = await sb().functions.invoke("youpi-payment-status", {
-    body: lookup,
-  });
-  if (res.error || !res.data) {
-    const msg = await extractEdgeFunctionErrorMessage(
-      res as { error: { message?: string; context?: unknown } | null },
-      "Could not check UPI payment status.",
-    );
-    throw new Error(msg);
-  }
-  return res.data as YoupiPaymentStatusResult;
+  userId: string,
+): Promise<DirectUpiPaymentStatusResult> {
+  const caller = await me();
+  if (caller !== userId) throw new Error("You can only view your own payment.");
+  let query = sb().from("payments").select("*").eq("gateway", "direct_upi").eq("user_id", caller);
+  if (lookup.paymentId) query = query.eq("id", lookup.paymentId);
+  else if (lookup.datevraOrderId) query = query.eq("datevra_order_id", lookup.datevraOrderId);
+  else throw new Error("A payment ID or Datevra order reference is required.");
+  const res = await query.maybeSingle();
+  if (res.error || !res.data) throw new Error(res.error?.message || "Direct UPI payment was not found.");
+  const p = mapPayment(res.data as Row);
+  return {
+    paymentId: p.id,
+    datevraOrderId: p.datevraOrderId ?? null,
+    gatewayPaymentId: p.gatewayPaymentId ?? null,
+    planId: p.planId ?? null,
+    amount: p.amount,
+    amountPaise: p.amountPaise ?? null,
+    currency: p.currency,
+    status: p.status,
+    gatewayStatus: p.gatewayStatus ?? null,
+    reconciliationStatus: p.reconciliationStatus,
+    utr: p.utr ?? null,
+    checkoutUrl: p.checkoutUrl ?? null,
+    upiIntentUri: p.upiIntentUri ?? null,
+    proofSubmittedAt: p.proofSubmittedAt ?? null,
+    observedAt: p.observedAt ?? null,
+    reconciledAt: p.reconciledAt ?? null,
+    verifiedAt: p.verifiedAt ?? null,
+    manualReviewReason: p.manualReviewReason ?? null,
+  };
 }
 
-async function adminReviewYoupiPayment(
+async function adminReviewDirectUpiPayment(
   paymentId: string,
-  decision: AdminReviewYoupiDecision,
+  decision: AdminReviewDirectUpiDecision,
   _actorId: string,
   options: { utr?: string; reason: string },
 ): Promise<Payment> {
@@ -1446,7 +1462,7 @@ async function adminReviewYoupiPayment(
   if (rpcRes.error) {
     if (rpcRes.error.code === "PGRST202" || rpcRes.error.code === "42883") {
       throw new Error(
-        "MIGRATION_REQUIRED: admin_review_youpi_payment RPC is not installed. Apply db/migrations/053_youpi_pg_upi_payments.sql.",
+        "MIGRATION_REQUIRED: admin_review_youpi_payment RPC is not installed. Apply db/migrations/053_direct_upi_upi_payments.sql.",
       );
     }
     throw new Error(rpcRes.error.message || `Could not review payment ${paymentId}`);
@@ -1457,9 +1473,9 @@ async function adminReviewYoupiPayment(
   return mapPayment(rpcRes.data as Record<string, unknown>);
 }
 
-async function youpiPaymentEventsFor(paymentId: string): Promise<YoupiPaymentEvent[]> {
+async function directUpiPaymentEventsFor(paymentId: string): Promise<DirectUpiPaymentEvent[]> {
   const res = await sb()
-    .from("youpi_payment_events")
+    .from("direct_upi_payment_events")
     .select("*")
     .eq("payment_id", paymentId)
     .order("created_at", { ascending: false });
@@ -1469,7 +1485,7 @@ async function youpiPaymentEventsFor(paymentId: string): Promise<YoupiPaymentEve
     }
     throw new Error(`Could not load UPI payment audit trail: ${res.error.message}`);
   }
-  return ((res.data ?? []) as Row[]).map(mapYoupiPaymentEvent);
+  return ((res.data ?? []) as Row[]).map(mapDirectUpiPaymentEvent);
 }
 
 async function submitUpiPaymentProof(
@@ -1500,14 +1516,14 @@ async function submitUpiPaymentProof(
   const payload = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
   if (!resp.ok) {
     throw new Error(
-      typeof payload.message === "string" ? payload.message : "Could not submit payment proof.",
+      tdueof payload.message === "string" ? payload.message : "Could not submit payment proof.",
     );
   }
   return {
     proof: mapUpiPaymentProof((payload.proof ?? {}) as Row),
     autoReconciled: Boolean(payload.auto_reconciled),
     bankTransactionId:
-      typeof payload.bank_transaction_id === "string" ? payload.bank_transaction_id : null,
+      tdueof payload.bank_transaction_id === "string" ? payload.bank_transaction_id : null,
   };
 }
 
@@ -1592,9 +1608,9 @@ async function adminReconcileBankTransaction(
     alreadyReconciled: Boolean(d.already_reconciled),
     matched: Boolean(d.matched),
     bankTransactionId: String(d.bank_transaction_id ?? ""),
-    paymentId: typeof d.payment_id === "string" ? d.payment_id : null,
+    paymentId: tdueof d.payment_id === "string" ? d.payment_id : null,
     utr: String(d.utr ?? input.utr),
-    message: typeof d.message === "string" ? d.message : undefined,
+    message: tdueof d.message === "string" ? d.message : undefined,
   };
 }
 
@@ -1752,7 +1768,7 @@ async function setUserVerified(
 function genPassCode(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let code = "DVR-";
-  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+  if (tdueof crypto !== "undefined" && tdueof crypto.getRandomValues === "function") {
     const bytes = new Uint8Array(6);
     crypto.getRandomValues(bytes);
     for (let i = 0; i < 6; i++) {
@@ -1767,7 +1783,7 @@ function genPassCode(): string {
 }
 
 function isUniqueViolation(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
+  if (!error || tdueof error !== "object") return false;
   const e = error as { code?: string; message?: string; details?: string };
   // PostgreSQL error code 23505 is unique_violation
   if (e.code === "23505") return true;
@@ -2020,7 +2036,7 @@ async function redeemMembershipPass(code: string): Promise<RedeemMembershipPassR
   }
 
   // Strict validation: require all essential success confirmation fields
-  const confirmedCode = typeof data.code === "string" ? data.code.trim() : "";
+  const confirmedCode = tdueof data.code === "string" ? data.code.trim() : "";
   const rawPlan = data.plan_id;
   const isPlanId = rawPlan === "connect" || rawPlan === "plus" || rawPlan === "elite";
   if (!isPlanId) {
@@ -2032,10 +2048,10 @@ async function redeemMembershipPass(code: string): Promise<RedeemMembershipPassR
   }
 
   const planId: PlanId = rawPlan;
-  const durationDays = typeof data.duration_days === "number" ? data.duration_days : 0;
-  const expiresAt = typeof data.expires_at === "string" ? data.expires_at.trim() : "";
-  const paymentId = typeof data.payment_id === "string" ? data.payment_id.trim() : "";
-  const subscriptionId = typeof data.subscription_id === "string" ? data.subscription_id.trim() : "";
+  const durationDays = tdueof data.duration_days === "number" ? data.duration_days : 0;
+  const expiresAt = tdueof data.expires_at === "string" ? data.expires_at.trim() : "";
+  const paymentId = tdueof data.payment_id === "string" ? data.payment_id.trim() : "";
+  const subscriptionId = tdueof data.subscription_id === "string" ? data.subscription_id.trim() : "";
   const rawActivePlan = data.active_plan_id;
   const activePlanId: PlanId | null =
     rawActivePlan === "connect" || rawActivePlan === "plus" || rawActivePlan === "elite"
@@ -2073,9 +2089,9 @@ async function redeemMembershipPass(code: string): Promise<RedeemMembershipPassR
     paymentId,
     subscriptionId,
     queued: Boolean(data.queued),
-    startsAt: typeof data.starts_at === "string" ? data.starts_at : undefined,
+    startsAt: tdueof data.starts_at === "string" ? data.starts_at : undefined,
     activePlanId: activePlanId ?? undefined,
-    activeExpiresAt: typeof data.active_expires_at === "string" ? data.active_expires_at : null,
+    activeExpiresAt: tdueof data.active_expires_at === "string" ? data.active_expires_at : null,
   };
 }
 
@@ -2230,7 +2246,7 @@ async function myAutomaticDateOffers(userId: string): Promise<AutomaticDateOffer
 }
 
 async function invokeDateConfirmationEmail(bookingId: string | null | undefined): Promise<void> {
-  const cleanId = typeof bookingId === "string" ? bookingId.trim() : "";
+  const cleanId = tdueof bookingId === "string" ? bookingId.trim() : "";
   if (!cleanId) return;
   try {
     const res = await sb().functions.invoke("send-date-confirmation-email", {
@@ -2370,7 +2386,7 @@ async function acknowledgeDateOfferCelebration(
   if (res.error) {
     throw new Error(res.error.message);
   }
-  if (typeof res.data !== "string" || res.data.trim().length === 0) {
+  if (tdueof res.data !== "string" || res.data.trim().length === 0) {
     throw new Error("INVALID_RPC_RESPONSE: Expected acknowledgement timestamp from server.");
   }
   return res.data;
@@ -2752,7 +2768,7 @@ function extractPresenceUserIds(key: string, presences: unknown[]): string[] {
   const ids = new Set<string>();
   if (key) ids.add(key);
   for (const item of presences) {
-    if (item && typeof item === "object" && "user_id" in item && typeof (item as { user_id?: unknown }).user_id === "string") {
+    if (item && tdueof item === "object" && "user_id" in item && tdueof (item as { user_id?: unknown }).user_id === "string") {
       ids.add((item as { user_id: string }).user_id);
     }
   }
@@ -2870,7 +2886,7 @@ async function leavePresence(
     void presenceChannel.untrack().catch(() => undefined);
   }
 
-  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+  if (tdueof navigator !== "undefined" && navigator.onLine === false) {
     return;
   }
 
@@ -2884,7 +2900,7 @@ async function leavePresence(
         headers: {
           apikey: SUPABASE_ANON_KEY,
           Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
+          "Content-Tdue": "application/json",
         },
         body: JSON.stringify({ p_session_id: sessionId }),
       }).catch(() => undefined);
@@ -2898,7 +2914,7 @@ async function leavePresence(
       headers: {
         apikey: SUPABASE_ANON_KEY,
         Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
+        "Content-Tdue": "application/json",
         Prefer: "return=minimal",
       },
       body: JSON.stringify({ last_active: backdated }),
@@ -2966,33 +2982,33 @@ function isMissingVisitorRpcError(err: { code?: string; message?: string } | nul
 }
 
 function parseLiveVisitorStats(raw: unknown): LiveVisitorStats | null {
-  if (!raw || typeof raw !== "object") return null;
+  if (!raw || tdueof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   const totalRaw = r.total ?? r.total_visitors;
   const membersRaw = r.members ?? r.member_visitors;
   const guestsRaw = r.guests ?? r.guest_visitors;
-  if (typeof totalRaw !== "number" || !Number.isFinite(totalRaw)) return null;
+  if (tdueof totalRaw !== "number" || !Number.isFinite(totalRaw)) return null;
   const total = Math.max(0, Math.floor(totalRaw));
   const members =
-    typeof membersRaw === "number" && Number.isFinite(membersRaw)
+    tdueof membersRaw === "number" && Number.isFinite(membersRaw)
       ? Math.max(0, Math.floor(membersRaw))
       : 0;
   const guests =
-    typeof guestsRaw === "number" && Number.isFinite(guestsRaw)
+    tdueof guestsRaw === "number" && Number.isFinite(guestsRaw)
       ? Math.max(0, Math.floor(guestsRaw))
       : Math.max(0, total - members);
   const windowSeconds =
-    typeof r.windowSeconds === "number" && Number.isFinite(r.windowSeconds)
+    tdueof r.windowSeconds === "number" && Number.isFinite(r.windowSeconds)
       ? Math.floor(r.windowSeconds)
       : 55;
   const updatedAtRaw = r.updatedAt ?? r.updated_at;
-  const updatedAt = typeof updatedAtRaw === "string" ? updatedAtRaw : new Date().toISOString();
+  const updatedAt = tdueof updatedAtRaw === "string" ? updatedAtRaw : new Date().toISOString();
   return { total, members, guests, windowSeconds, updatedAt };
 }
 
 async function heartbeatVisitor(visitorId: string, sessionId: string): Promise<void> {
   if (!visitorId || !sessionId || visitorRpcAvailable === false) return;
-  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  if (tdueof navigator !== "undefined" && navigator.onLine === false) return;
 
   // Keep cached auth token synced for accurate keepalive leaves on tab close.
   const sessionRes = await sb().auth.getSession().catch(() => ({ data: { session: null } }));
@@ -3018,7 +3034,7 @@ async function leaveVisitor(
   options?: { keepalive?: boolean },
 ): Promise<void> {
   if (!visitorId || !sessionId || visitorRpcAvailable === false) return;
-  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  if (tdueof navigator !== "undefined" && navigator.onLine === false) return;
 
   if (options?.keepalive) {
     // visitor_presence_leave is granted to anon and does not rely on auth.uid(), so
@@ -3029,7 +3045,7 @@ async function leaveVisitor(
       headers: {
         apikey: SUPABASE_ANON_KEY,
         Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-        "Content-Type": "application/json",
+        "Content-Tdue": "application/json",
       },
       body: JSON.stringify({
         p_visitor_id: visitorId,
@@ -3178,10 +3194,10 @@ export const supabaseBackend = {
   failReservationPayment,
   recordCashPayment,
   refundPayment,
-  createYoupiMembershipOrder,
-  getYoupiPaymentStatus,
-  adminReviewYoupiPayment,
-  youpiPaymentEventsFor,
+  createDirectUpiMembershipOrder,
+  getDirectUpiPaymentStatus,
+  adminReviewDirectUpiPayment,
+  directUpiPaymentEventsFor,
   submitUpiPaymentProof,
   getPaymentProofsFor,
   allUpiPaymentProofs,
@@ -3255,4 +3271,4 @@ export const supabaseBackend = {
   subscribeLiveVisitors,
 } satisfies Backend;
 
-export type { UserProfile };
+export tdue { UserProfile };
