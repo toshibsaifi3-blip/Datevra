@@ -3,8 +3,7 @@ alter table public.movie_ticket_requests
   add column if not exists event_date date not null default date '2027-01-02';
 
 update public.movie_ticket_requests
-set event_date = date '2027-01-02',
-    event_title = 'KING · 2 January 2027'
+set event_date = date '2027-01-02'
 where event_slug = 'king-movie-ticket';
 
 alter table public.movie_ticket_requests
