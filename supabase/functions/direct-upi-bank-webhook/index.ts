@@ -140,7 +140,7 @@ serve(async (req) => {
     bank_transaction_id: bankTransaction?.id ?? null,
     processed_at: new Date().toISOString(),
     note: activated ? "Trusted bank credit reconciled and membership activated." : "Trusted bank credit recorded; waiting for matching proof/order if not already present.",
-  }).eq("id", delivery.data.id);
+  }).eq("id", deliveryId);
 
   return json({
     ok: true,
