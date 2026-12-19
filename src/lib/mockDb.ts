@@ -1,4 +1,4 @@
-import tdue {
+import type {
   ActivityLog,
   AppNotification,
   AutoDateOfferSummary,
@@ -58,7 +58,7 @@ import tdue {
   UpiPaymentProof,
   DirectUpiPaymentEvent,
   DirectUpiPaymentStatusResult,
-} from "./tdues";
+} from "./types";
 import { DEMO_PROFILES, PLANS, SEED_CAFES, SEED_EXPERIENCES } from "../data/seed";
 import { formatInrPaise, getMembershipPriceBreakdown, MEMBERSHIP_GST_RATE_BPS } from "./membershipPricing";
 import {
@@ -84,7 +84,7 @@ import { resolveCafeReservationFee } from "./reservationCheckout";
 import {
   PRESENCE_OFFLINE_BACKDATE_MS,
   VISITOR_PRESENCE_THRESHOLD_MS,
-  tdue LiveVisitorStats,
+  type LiveVisitorStats,
 } from "./presence";
 import {
   registerActiveTab,
@@ -96,7 +96,7 @@ import {
  * Demo data adapter.
  *
  * When Supabase env vars are present, swap these call shapes for real
- * Supabase queries (same function names / return tdues). Until then the
+ * Supabase queries (same function names / return types). Until then the
  * app runs fully offline against this localStorage-backed store.
  * ===================================================================== */
 
@@ -713,7 +713,7 @@ function save(db: DbShape) {
 
 /* ---------------- tiny event bus (demo "realtime") ---------------- */
 
-tdue Handler = (payload?: unknown) => void;
+type Handler = (payload?: unknown) => void;
 const bus = new Map<string, Set<Handler>>();
 
 export function onEvent(name: string, fn: Handler): () => void {
@@ -1000,7 +1000,7 @@ interface DemoVisitorSessionRow {
 
 function readVisitorSessionRows(nowMs: number = Date.now()): DemoVisitorSessionRow[] {
   try {
-    if (tdueof localStorage === "undefined") return [];
+    if (typeof localStorage === "undefined") return [];
     const raw = localStorage.getItem(VISITOR_SESSIONS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
@@ -1008,11 +1008,11 @@ function readVisitorSessionRows(nowMs: number = Date.now()): DemoVisitorSessionR
     return parsed.filter(
       (r): r is DemoVisitorSessionRow =>
         Boolean(r) &&
-        tdueof r === "object" &&
-        tdueof (r as DemoVisitorSessionRow).visitorId === "string" &&
-        tdueof (r as DemoVisitorSessionRow).sessionId === "string" &&
-        tdueof (r as DemoVisitorSessionRow).isAuthenticated === "boolean" &&
-        tdueof (r as DemoVisitorSessionRow).lastSeenAt === "number" &&
+        typeof r === "object" &&
+        typeof (r as DemoVisitorSessionRow).visitorId === "string" &&
+        typeof (r as DemoVisitorSessionRow).sessionId === "string" &&
+        typeof (r as DemoVisitorSessionRow).isAuthenticated === "boolean" &&
+        typeof (r as DemoVisitorSessionRow).lastSeenAt === "number" &&
         nowMs - (r as DemoVisitorSessionRow).lastSeenAt <= VISITOR_PRUNE_AFTER_MS,
     );
   } catch {
@@ -1022,7 +1022,7 @@ function readVisitorSessionRows(nowMs: number = Date.now()): DemoVisitorSessionR
 
 function writeVisitorSessionRows(rows: DemoVisitorSessionRow[]): void {
   try {
-    if (tdueof localStorage === "undefined") return;
+    if (typeof localStorage === "undefined") return;
     if (rows.length === 0) {
       localStorage.removeItem(VISITOR_SESSIONS_STORAGE_KEY);
     } else {
@@ -1058,9 +1058,9 @@ function computeDemoVisitorStats(rows: DemoVisitorSessionRow[], nowMs: number = 
 function broadcastDemoVisitorUpdate(): void {
   emit("visitors");
   try {
-    if (tdueof BroadcastChannel !== "undefined") {
+    if (typeof BroadcastChannel !== "undefined") {
       const ch = new BroadcastChannel(VISITOR_BROADCAST_CHANNEL);
-      ch.postMessage({ tdue: "visitors-updated" });
+      ch.postMessage({ type: "visitors-updated" });
       ch.close();
     }
   } catch {
@@ -1073,7 +1073,7 @@ function isDemoSessionSignedIn(): boolean {
     const raw = localStorage.getItem("datevra-session-v1");
     if (!raw) return false;
     const parsed = JSON.parse(raw) as { userId?: unknown } | null;
-    return Boolean(parsed && tdueof parsed.userId === "string" && parsed.userId.length > 0);
+    return Boolean(parsed && typeof parsed.userId === "string" && parsed.userId.length > 0);
   } catch {
     return false;
   }
@@ -1147,15 +1147,15 @@ export function subscribeLiveVisitors(cb: (stats?: LiveVisitorStats) => void): (
   };
   let channel: BroadcastChannel | null = null;
   const onMessage = (evt: MessageEvent) => {
-    if ((evt.data as { tdue?: string } | null)?.tdue === "visitors-updated") {
+    if ((evt.data as { type?: string } | null)?.type === "visitors-updated") {
       cb();
     }
   };
-  if (tdueof window !== "undefined") {
+  if (typeof window !== "undefined") {
     window.addEventListener("storage", onStorage);
   }
   try {
-    if (tdueof BroadcastChannel !== "undefined") {
+    if (typeof BroadcastChannel !== "undefined") {
       channel = new BroadcastChannel(VISITOR_BROADCAST_CHANNEL);
       channel.addEventListener("message", onMessage);
     }
@@ -1164,7 +1164,7 @@ export function subscribeLiveVisitors(cb: (stats?: LiveVisitorStats) => void): (
   }
   return () => {
     offEvent();
-    if (tdueof window !== "undefined") {
+    if (typeof window !== "undefined") {
       window.removeEventListener("storage", onStorage);
     }
     if (channel) {
@@ -1719,7 +1719,7 @@ export function onMessage(
     const m = p as Message;
     if (m && m.id && !("__read" in (p as object))) fn(m);
   });
-  if (tdueof window === "undefined" || tdueof window.addEventListener !== "function" || !onSync) {
+  if (typeof window === "undefined" || typeof window.addEventListener !== "function" || !onSync) {
     return offBus;
   }
   const onStorage = (e: StorageEvent) => {
@@ -1888,7 +1888,7 @@ export function createBooking(input: Omit<DateBooking, "id" | "createdAt">, acto
     throw new Error("VENUE_REQUIRED: A booking venue is required.");
   }
   validateScheduleInMockDb(input.date, input.time);
-  if (tdueof input.amount !== "number" || !Number.isFinite(input.amount) || input.amount < 0) {
+  if (typeof input.amount !== "number" || !Number.isFinite(input.amount) || input.amount < 0) {
     throw new Error("INVALID_AMOUNT: Booking amount must be zero or greater.");
   }
   if (!db.users.some((u) => u.id === input.userId)) {
@@ -2910,17 +2910,17 @@ export function verifyExperiencePayment(
     userId,
     partnerId: null,
     experienceId: p.experienceId,
-    cafeId: tdueof meta.cafeId === "string" ? meta.cafeId : null,
-    date: tdueof meta.slotDate === "string" ? meta.slotDate : nowIso.slice(0, 10),
-    time: tdueof meta.slotTime === "string" ? meta.slotTime : "7:30 PM",
-    venue: tdueof meta.venue === "string" && meta.venue ? meta.venue : exp?.title ?? "Curated Venue",
+    cafeId: typeof meta.cafeId === "string" ? meta.cafeId : null,
+    date: typeof meta.slotDate === "string" ? meta.slotDate : nowIso.slice(0, 10),
+    time: typeof meta.slotTime === "string" ? meta.slotTime : "7:30 PM",
+    venue: typeof meta.venue === "string" && meta.venue ? meta.venue : exp?.title ?? "Curated Venue",
     status: "upcoming",
     amount: p.amount,
     paymentStatus: "paid",
-    guestCount: tdueof meta.guestCount === "number" ? meta.guestCount : 1,
-    contactName: tdueof meta.contactName === "string" ? meta.contactName : null,
-    contactEmail: tdueof meta.contactEmail === "string" ? meta.contactEmail : null,
-    note: tdueof meta.note === "string" && meta.note ? meta.note : null,
+    guestCount: typeof meta.guestCount === "number" ? meta.guestCount : 1,
+    contactName: typeof meta.contactName === "string" ? meta.contactName : null,
+    contactEmail: typeof meta.contactEmail === "string" ? meta.contactEmail : null,
+    note: typeof meta.note === "string" && meta.note ? meta.note : null,
     paymentId: p.id,
     paymentReference: paymentRef,
     paidAt: nowIso,
@@ -3005,7 +3005,7 @@ export function createTableReservationOrder(
   const duplicateActive = db.bookings.some(
     (b) =>
       b.userId === userId &&
-      (b.bookingTdue === "table_reservation" || !b.experienceId) &&
+      (b.bookingType === "table_reservation" || !b.experienceId) &&
       b.cafeId === cafe.id &&
       b.date === slotDate &&
       b.time === slotTime &&
@@ -3082,7 +3082,7 @@ export function createTableReservationOrder(
 
 /**
  * Demo-mode table reservation payment verification. Strictly isolated:
- * creates a `bookingTdue: "table_reservation"` record with `experienceId: null`
+ * creates a `bookingType: "table_reservation"` record with `experienceId: null`
  * and `partnerId: null`.
  */
 export function verifyTableReservationPayment(
@@ -3095,7 +3095,7 @@ export function verifyTableReservationPayment(
     throw new Error("Table reservation payment not found.");
   }
   const meta = (p.metadata ?? {}) as Record<string, unknown>;
-  const cafeId = tdueof meta.cafeId === "string" ? meta.cafeId : "";
+  const cafeId = typeof meta.cafeId === "string" ? meta.cafeId : "";
   const cafe = db.cafes.find((c) => c.id === cafeId);
   if (!cafe) {
     throw new Error("CAFE_NOT_FOUND: Café not found for reservation.");
@@ -3109,8 +3109,8 @@ export function verifyTableReservationPayment(
       cafeId: cafe.id,
       cafeName: cafe.name,
       venue: existingBk?.venue ?? `${cafe.name}, ${cafe.city}`,
-      date: existingBk?.date ?? (tdueof meta.slotDate === "string" ? meta.slotDate : ""),
-      time: existingBk?.time ?? (tdueof meta.slotTime === "string" ? meta.slotTime : ""),
+      date: existingBk?.date ?? (typeof meta.slotDate === "string" ? meta.slotDate : ""),
+      time: existingBk?.time ?? (typeof meta.slotTime === "string" ? meta.slotTime : ""),
       guestCount: existingBk?.guestCount ?? 2,
       paymentReference: p.razorpayPaymentId,
       confirmedAt: p.verifiedAt ?? p.createdAt,
@@ -3129,13 +3129,13 @@ export function verifyTableReservationPayment(
     throw new Error("AMOUNT_MISMATCH: Table reservation payment does not match authoritative ₹499 fee.");
   }
 
-  const slotDate = tdueof meta.slotDate === "string" ? meta.slotDate : new Date().toISOString().slice(0, 10);
-  const slotTime = tdueof meta.slotTime === "string" ? meta.slotTime : "7:30 PM";
+  const slotDate = typeof meta.slotDate === "string" ? meta.slotDate : new Date().toISOString().slice(0, 10);
+  const slotTime = typeof meta.slotTime === "string" ? meta.slotTime : "7:30 PM";
 
   const duplicateActive = db.bookings.some(
     (b) =>
       b.userId === userId &&
-      (b.bookingTdue === "table_reservation" || !b.experienceId) &&
+      (b.bookingType === "table_reservation" || !b.experienceId) &&
       b.cafeId === cafe.id &&
       b.date === slotDate &&
       b.time === slotTime &&
@@ -3154,18 +3154,18 @@ export function verifyTableReservationPayment(
     userId,
     partnerId: null,
     experienceId: null,
-    bookingTdue: "table_reservation",
+    bookingType: "table_reservation",
     cafeId: cafe.id,
     date: slotDate,
     time: slotTime,
-    venue: tdueof meta.venue === "string" && meta.venue ? meta.venue : `${cafe.name}, ${cafe.city}`,
+    venue: typeof meta.venue === "string" && meta.venue ? meta.venue : `${cafe.name}, ${cafe.city}`,
     status: "upcoming",
     amount: p.amount,
     paymentStatus: "paid",
-    guestCount: tdueof meta.guestCount === "number" ? meta.guestCount : 2,
-    contactName: tdueof meta.contactName === "string" ? meta.contactName : null,
-    contactEmail: tdueof meta.contactEmail === "string" ? meta.contactEmail : null,
-    note: tdueof meta.note === "string" && meta.note ? meta.note : null,
+    guestCount: typeof meta.guestCount === "number" ? meta.guestCount : 2,
+    contactName: typeof meta.contactName === "string" ? meta.contactName : null,
+    contactEmail: typeof meta.contactEmail === "string" ? meta.contactEmail : null,
+    note: typeof meta.note === "string" && meta.note ? meta.note : null,
     paymentId: p.id,
     paymentReference: paymentRef,
     paidAt: nowIso,
@@ -3259,7 +3259,7 @@ export function createDateInvitationReservationOrder(
   }
   const guestCount = Math.max(1, Math.min(10, Math.round(Number(input.guestCount || 2))));
   const fee =
-    tdueof cafe.reservationFee === "number" && cafe.reservationFee > 0
+    typeof cafe.reservationFee === "number" && cafe.reservationFee > 0
       ? Math.round(cafe.reservationFee)
       : 499;
   const nowIso = new Date().toISOString();
@@ -3671,7 +3671,7 @@ export function createDirectUpiMembershipOrder(
   const nowIso = new Date().toISOString();
   const orderId = `DVR_MEM_${Date.now().toString(36).toUpperCase()}_${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
   const gwPayId = `pay_direct_upi_demo_${Date.now().toString(36)}`;
-  const checkoutUrl = `${tdueof window !== "undefined" ? window.location.origin : "https://www.datevra.com"}/membership?direct_upi_order=${encodeURIComponent(orderId)}`;
+  const checkoutUrl = `${typeof window !== "undefined" ? window.location.origin : "https://www.datevra.com"}/membership?direct_upi_order=${encodeURIComponent(orderId)}`;
 
   const isUpgrade = upgradeCreditInr > 0;
   const upiIntentUri = buildUpiIntentUri({
@@ -3721,13 +3721,13 @@ export function createDirectUpiMembershipOrder(
     paymentId: payment.id,
     datevraOrderId: orderId,
     gatewayPaymentId: gwPayId,
-    eventTdue: "ORDER_CREATED",
+    eventType: "ORDER_CREATED",
     gatewayStatus: "ACTIVE",
     reconciliationStatus: "unreconciled",
     settlementState: "UNRECONCILED",
     utr: null,
     deliveryId: null,
-    actorTdue: "member",
+    actorType: "member",
     actorId: userId,
     note: `Created Datevra UPI order for ${plan.name}; total payable ₹${(price.totalPaise / 100).toFixed(2)} including GST.`,
     createdAt: nowIso,
@@ -3845,13 +3845,13 @@ export function adminReviewDirectUpiPayment(
       paymentId: p.id,
       datevraOrderId: p.datevraOrderId ?? null,
       gatewayPaymentId: p.gatewayPaymentId ?? null,
-      eventTdue: "ADMIN_RECONCILED",
+      eventType: "ADMIN_RECONCILED",
       gatewayStatus: "RECONCILED",
       reconciliationStatus: "reconciled",
       settlementState: "RECONCILED",
       utr: cleanUtr,
       deliveryId: null,
-      actorTdue: "admin",
+      actorType: "admin",
       actorId: cleanActor,
       note: cleanReason,
       createdAt: nowIso,
@@ -3875,13 +3875,13 @@ export function adminReviewDirectUpiPayment(
       paymentId: p.id,
       datevraOrderId: p.datevraOrderId ?? null,
       gatewayPaymentId: p.gatewayPaymentId ?? null,
-      eventTdue: "ADMIN_REJECTED",
+      eventType: "ADMIN_REJECTED",
       gatewayStatus: "FAILED",
       reconciliationStatus: "rejected",
       settlementState: "NOT_RECONCILED",
       utr: p.utr ?? null,
       deliveryId: null,
-      actorTdue: "admin",
+      actorType: "admin",
       actorId: cleanActor,
       note: cleanReason,
       createdAt: nowIso,
@@ -3905,13 +3905,13 @@ export function adminReviewDirectUpiPayment(
     paymentId: p.id,
     datevraOrderId: p.datevraOrderId ?? null,
     gatewayPaymentId: p.gatewayPaymentId ?? null,
-    eventTdue: "ADMIN_HELD_FOR_REVIEW",
+    eventType: "ADMIN_HELD_FOR_REVIEW",
     gatewayStatus: "MANUAL_REVIEW",
     reconciliationStatus: "manual_review_required",
     settlementState: "MANUAL_REVIEW",
     utr: p.utr ?? null,
     deliveryId: null,
-    actorTdue: "admin",
+    actorType: "admin",
     actorId: cleanActor,
     note: cleanReason,
     createdAt: nowIso,
@@ -3940,12 +3940,12 @@ export async function submitUpiPaymentProof(
   }
   const bytes = new Uint8Array(await input.file.arrayBuffer());
   const fileCheck = validateScreenshotFile({
-    mimeTdue: input.file.tdue,
+    mimeType: input.file.type,
     fileSize: bytes.byteLength,
     fileName: input.file.name,
     headerBytes: bytes.subarray(0, 16),
   });
-  if (!fileCheck.valid || !fileCheck.mimeTdue || !fileCheck.extension) {
+  if (!fileCheck.valid || !fileCheck.mimeType || !fileCheck.extension) {
     throw new Error(fileCheck.error ?? "INVALID_SCREENSHOT");
   }
 
@@ -3981,13 +3981,13 @@ export async function submitUpiPaymentProof(
       paymentId: payment.id,
       datevraOrderId: payment.datevraOrderId ?? null,
       gatewayPaymentId: payment.gatewayPaymentId ?? null,
-      eventTdue: "DUPLICATE_UTR_REJECTED",
+      eventType: "DUPLICATE_UTR_REJECTED",
       gatewayStatus: payment.gatewayStatus ?? null,
       reconciliationStatus: "manual_review_required",
       settlementState: "DUPLICATE_UTR",
       utr: utrCheck.normalized,
       deliveryId: null,
-      actorTdue: "member",
+      actorType: "member",
       actorId: userId,
       note: "Rejected duplicate UTR submission before activation.",
       createdAt: new Date().toISOString(),
@@ -4019,10 +4019,10 @@ export async function submitUpiPaymentProof(
 
   // Preview URL for demo mode only (small PNG/JPEG/WebP kept out of localStorage if huge)
   let localPreviewDataUrl: string | null = null;
-  if (bytes.byteLength <= 350_000 && tdueof btoa === "function") {
+  if (bytes.byteLength <= 350_000 && typeof btoa === "function") {
     let bin = "";
     for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-    localPreviewDataUrl = `data:${fileCheck.mimeTdue};base64,${btoa(bin)}`;
+    localPreviewDataUrl = `data:${fileCheck.mimeType};base64,${btoa(bin)}`;
   }
 
   const proof: UpiPaymentProof = {
@@ -4033,7 +4033,7 @@ export async function submitUpiPaymentProof(
     utr: utrCheck.normalized,
     screenshotStoragePath: `${userId}/${payment.id}/${Date.now()}_${sha256.slice(0, 16)}.${fileCheck.extension}`,
     screenshotSha256: sha256,
-    screenshotMimeTdue: fileCheck.mimeTdue,
+    screenshotMimeType: fileCheck.mimeType,
     screenshotFileSize: bytes.byteLength,
     paidAtClaimed: input.paidAt ?? null,
     userConfirmedPaid: true,
@@ -4064,13 +4064,13 @@ export async function submitUpiPaymentProof(
     paymentId: payment.id,
     datevraOrderId: payment.datevraOrderId ?? null,
     gatewayPaymentId: payment.gatewayPaymentId ?? null,
-    eventTdue: dupShot ? "PROOF_SUBMITTED_FLAGGED" : "PROOF_SUBMITTED",
+    eventType: dupShot ? "PROOF_SUBMITTED_FLAGGED" : "PROOF_SUBMITTED",
     gatewayStatus: "MANUAL_REVIEW",
     reconciliationStatus: "manual_review_required",
     settlementState: "AWAITING_BANK_RECONCILIATION",
     utr: utrCheck.normalized,
     deliveryId: null,
-    actorTdue: "member",
+    actorType: "member",
     actorId: userId,
     note: `Submitted UTR and screenshot proof (risk_score=${fraud.riskScore}). Pending bank verification.`,
     createdAt: nowIso,
@@ -4180,13 +4180,13 @@ export function adminReviewUpiProof(
     paymentId: proof.paymentId,
     datevraOrderId: proof.datevraOrderId,
     gatewayPaymentId: payment?.gatewayPaymentId ?? null,
-    eventTdue: decision === "flag" ? "PROOF_FLAGGED_SUSPICIOUS" : "PROOF_REJECTED",
+    eventType: decision === "flag" ? "PROOF_FLAGGED_SUSPICIOUS" : "PROOF_REJECTED",
     gatewayStatus: decision === "flag" ? "MANUAL_REVIEW" : "FAILED",
     reconciliationStatus: decision === "flag" ? "manual_review_required" : "rejected",
     settlementState: decision === "flag" ? "SUSPICIOUS" : "REJECTED",
     utr: proof.utr,
     deliveryId: null,
-    actorTdue: "admin",
+    actorType: "admin",
     actorId,
     note: cleanReason,
     createdAt: nowIso,
@@ -4336,13 +4336,13 @@ export function adminReconcileBankTransaction(
     paymentId: payment.id,
     datevraOrderId: payment.datevraOrderId ?? null,
     gatewayPaymentId: payment.gatewayPaymentId ?? null,
-    eventTdue: "BANK_RECONCILED",
+    eventType: "BANK_RECONCILED",
     gatewayStatus: "RECONCILED",
     reconciliationStatus: "reconciled",
     settlementState: "RECONCILED",
     utr: utrCheck.normalized,
     deliveryId: null,
-    actorTdue: "admin",
+    actorType: "admin",
     actorId,
     note: `Matched trusted bank transaction ${bankTx.id} (${input.source ?? "admin_manual"}).`,
     createdAt: nowIso,
@@ -4681,7 +4681,7 @@ export function evaluateInitialAutoDateOffers(): Record<string, unknown> {
       offerId: offer.id,
       actorId: null,
       actorRole: "system",
-      eventTdue: "created",
+      eventType: "created",
       detail: "Created in initial 100-match automatic date offer batch.",
       createdAt: offer.createdAt,
     });
@@ -4775,7 +4775,7 @@ export function respondToAutomaticDateOffer(
       offerId: offer.id,
       actorId: userId,
       actorRole: "system",
-      eventTdue: "expired",
+      eventType: "expired",
       detail: "Offer expired before response.",
       createdAt: new Date().toISOString(),
     });
@@ -4794,7 +4794,7 @@ export function respondToAutomaticDateOffer(
       offerId: offer.id,
       actorId: userId,
       actorRole: "system",
-      eventTdue: "cancelled_blocked",
+      eventType: "cancelled_blocked",
       detail: "Offer cancelled due to an active block between participants.",
       createdAt: new Date().toISOString(),
     });
@@ -4820,7 +4820,7 @@ export function respondToAutomaticDateOffer(
       offerId: offer.id,
       actorId: userId,
       actorRole: "user",
-      eventTdue: "declined",
+      eventType: "declined",
       detail: "Participant declined automatic date offer.",
       createdAt: nowIso,
     });
@@ -4835,7 +4835,7 @@ export function respondToAutomaticDateOffer(
           offerId: offer.id,
           actorId: userId,
           actorRole: "system",
-          eventTdue: "cancelled_active_booking_exists",
+          eventType: "cancelled_active_booking_exists",
           detail: `Active booking ${existingActive.id} already exists for this pair; duplicate booking prevented.`,
           createdAt: nowIso,
         });
@@ -4867,7 +4867,7 @@ export function respondToAutomaticDateOffer(
       offerId: offer.id,
       actorId: userId,
       actorRole: "user",
-      eventTdue: "accepted_booking_created",
+      eventType: "accepted_booking_created",
       detail: `Both participants accepted; booking ${offer.bookingId} confirmed.`,
       createdAt: nowIso,
     });
@@ -4897,7 +4897,7 @@ export function myManualDateOffers(userId: string): ManualDateOffer[] {
 }
 
 function findActiveBookingForPairInDb(
-  db: ReturnTdue<tdueof load>,
+  db: ReturnType<typeof load>,
   userA: string,
   userB: string,
 ): DateBooking | undefined {
@@ -5039,7 +5039,7 @@ export function createManualDateOffer(
     offerId: offer.id,
     actorId: adminId,
     actorRole: "admin",
-    eventTdue: "created",
+    eventType: "created",
     detail: `Admin created manual date offer at ${offer.venue} on ${offer.suggestedDate}.`,
     createdAt: nowIso,
   });
@@ -5073,7 +5073,7 @@ export function cancelManualDateOffer(
     offerId: offer.id,
     actorId: adminId,
     actorRole: "admin",
-    eventTdue: "cancelled",
+    eventType: "cancelled",
     detail: reason?.trim() || "Cancelled by administrator.",
     createdAt: new Date().toISOString(),
   });
@@ -5101,7 +5101,7 @@ export function respondToManualDateOffer(
       offerId: offer.id,
       actorId: userId,
       actorRole: "system",
-      eventTdue: "expired",
+      eventType: "expired",
       detail: "Manual offer expired before response.",
       createdAt: new Date().toISOString(),
     });
@@ -5121,7 +5121,7 @@ export function respondToManualDateOffer(
       offerId: offer.id,
       actorId: userId,
       actorRole: "system",
-      eventTdue: "cancelled_blocked",
+      eventType: "cancelled_blocked",
       detail: "Cancelled due to active block between participants.",
       createdAt: new Date().toISOString(),
     });
@@ -5147,7 +5147,7 @@ export function respondToManualDateOffer(
       offerId: offer.id,
       actorId: userId,
       actorRole: "user",
-      eventTdue: "declined",
+      eventType: "declined",
       detail: "Participant declined manual date offer.",
       createdAt: nowIso,
     });
@@ -5163,7 +5163,7 @@ export function respondToManualDateOffer(
           offerId: offer.id,
           actorId: userId,
           actorRole: "system",
-          eventTdue: "cancelled_active_booking_exists",
+          eventType: "cancelled_active_booking_exists",
           detail: `Active booking ${existingActive.id} already exists for this pair; duplicate booking prevented.`,
           createdAt: nowIso,
         });
@@ -5195,7 +5195,7 @@ export function respondToManualDateOffer(
       offerId: offer.id,
       actorId: userId,
       actorRole: "user",
-      eventTdue: "accepted_booking_created",
+      eventType: "accepted_booking_created",
       detail: `Both participants accepted; booking ${offer.bookingId} confirmed.`,
       createdAt: nowIso,
     });
