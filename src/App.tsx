@@ -35,6 +35,7 @@ const ExperiencesPage = lazy(() => import("./pages/ExperiencesPage"));
 const CafesPage = lazy(() => import("./pages/CafesPage"));
 
 const Dashboard = lazy(() => import("./pages/user/Dashboard"));
+const FreeMovieTicket = lazy(() => import("./pages/user/FreeMovieTicket"));
 const Onboarding = lazy(() => import("./pages/user/Onboarding"));
 const Profile = lazy(() => import("./pages/user/Profile"));
 const Likes = lazy(() => import("./pages/user/Likes"));
@@ -146,6 +147,7 @@ export default function App() {
                 <Route path="onboarding" element={<Onboarding />} />
                 <Route element={<UserShell />}>
                   <Route path="app" element={<Dashboard />} />
+                  <Route path="free-movie-ticket" element={<FreeMovieTicket />} />
                   <Route path="likes" element={<Likes />} />
                   {/* Legacy notification links use /app/likes; keep them routed to the same page. */}
                   <Route path="app/likes" element={<Likes />} />
