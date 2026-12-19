@@ -1,13 +1,22 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useBackend, type Backend } from "../lib/data";
-import { isPagePresenceActive, PRESENCE_HEARTBEAT_INTERVAL_MS } from "../lib/presence";
+import {
+  isPagePresenceActive,
+  isPageVisitorActive,
+  PRESENCE_HEARTBEAT_INTERVAL_MS,
+  VISITOR_HEARTBEAT_INTERVAL_MS,
+} from "../lib/presence";
 import {
   createTabSessionId,
+  getOrCreateVisitorId,
   PRESENCE_BROADCAST_CHANNEL,
   registerActiveTab,
+  registerActiveVisitorTab,
   registerLogoutPresenceCleanup,
   unregisterActiveTab,
+  unregisterActiveVisitorTab,
+  VISITOR_BROADCAST_CHANNEL,
 } from "../lib/presenceSession";
 
 const BLUR_GRACE_MS = 200;
@@ -252,16 +261,223 @@ export function createPresenceLifecycle(deps: PresenceLifecycleDeps) {
   };
 }
 
+export interface VisitorPresenceLifecycleDeps {
+  visitorId?: string;
+  sessionId?: string;
+  backend: Pick<Backend, "heartbeatVisitor" | "leaveVisitor">;
+  isActivePage?: () => boolean;
+  heartbeatIntervalMs?: number;
+}
+
 /**
- * Global authenticated presence controller mounted once inside AuthProvider.
- * Keeps member online presence accurate across public, member, onboarding, and admin routes.
+ * Pure, testable website visitor presence controller mounted globally across all pages.
+ * Tracks both logged-out/anonymous visitors and logged-in members using an opaque
+ * browser visitor ID + per-tab session ID so multiple tabs deduplicate accurately.
+ */
+export function createVisitorPresenceLifecycle(deps: VisitorPresenceLifecycleDeps) {
+  const {
+    backend,
+    visitorId = getOrCreateVisitorId(),
+    sessionId = createTabSessionId(),
+    isActivePage = isPageVisitorActive,
+    heartbeatIntervalMs = VISITOR_HEARTBEAT_INTERVAL_MS,
+  } = deps;
+
+  let active = false;
+  let leaveSent = false;
+  let destroyed = false;
+  let lastHeartbeatAt = 0;
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+  let channel: BroadcastChannel | null = null;
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      channel = new BroadcastChannel(VISITOR_BROADCAST_CHANNEL);
+    }
+  } catch {
+    channel = null;
+  }
+
+  const clearHeartbeatTimer = () => {
+    if (heartbeatTimer !== null) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+  };
+
+  const sendHeartbeat = (force = false) => {
+    if (destroyed || !isActivePage()) return;
+    if (typeof backend.heartbeatVisitor !== "function") return;
+    const now = Date.now();
+    if (!force && now - lastHeartbeatAt < MIN_RESEND_GAP_MS) return;
+    lastHeartbeatAt = now;
+    registerActiveVisitorTab(visitorId, sessionId, now);
+    leaveSent = false;
+    void backend.heartbeatVisitor(visitorId, sessionId).catch(() => undefined);
+  };
+
+  const goActive = (forceHeartbeat = false) => {
+    if (destroyed) return;
+    if (!isActivePage()) return;
+
+    const wasInactive = !active;
+    active = true;
+    sendHeartbeat(wasInactive || forceHeartbeat);
+
+    if (heartbeatTimer === null) {
+      heartbeatTimer = setInterval(() => {
+        if (!isActivePage()) {
+          void goInactive({ keepalive: false });
+          return;
+        }
+        sendHeartbeat(true);
+      }, heartbeatIntervalMs);
+    }
+  };
+
+  const goInactive = (options: { keepalive: boolean; force?: boolean }) => {
+    clearHeartbeatTimer();
+    const wasActive = active;
+    active = false;
+
+    unregisterActiveVisitorTab(visitorId, sessionId);
+    if (!wasActive && leaveSent && !options.force) return;
+    leaveSent = true;
+
+    try {
+      channel?.postMessage({ type: "visitor-tab-left", visitorId, sessionId });
+    } catch {
+      /* ignore channel errors */
+    }
+
+    if (typeof backend.leaveVisitor !== "function") return;
+    return backend
+      .leaveVisitor(visitorId, sessionId, { keepalive: options.keepalive })
+      .catch(() => undefined);
+  };
+
+  const onVisibilityChange = () => {
+    if (destroyed) return;
+    if (typeof document !== "undefined" && document.visibilityState === "visible") {
+      if (isActivePage()) goActive();
+    } else {
+      void goInactive({ keepalive: false });
+    }
+  };
+
+  const onOnline = () => {
+    if (destroyed) return;
+    if (isActivePage()) goActive();
+  };
+
+  const onOffline = () => {
+    if (destroyed) return;
+    void goInactive({ keepalive: false });
+  };
+
+  const onPageHideOrUnload = () => {
+    if (destroyed) return;
+    void goInactive({ keepalive: true });
+  };
+
+  const onChannelMessage = (evt: MessageEvent) => {
+    if (destroyed) return;
+    const data = evt.data as { type?: string; visitorId?: string; sessionId?: string } | null;
+    if (
+      data?.type === "visitor-tab-left" &&
+      data.visitorId === visitorId &&
+      data.sessionId !== sessionId &&
+      active &&
+      isActivePage()
+    ) {
+      registerActiveVisitorTab(visitorId, sessionId);
+    }
+  };
+
+  const start = () => {
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("online", onOnline);
+      window.addEventListener("offline", onOffline);
+      window.addEventListener("pagehide", onPageHideOrUnload);
+      window.addEventListener("beforeunload", onPageHideOrUnload);
+    }
+    if (channel) {
+      channel.addEventListener("message", onChannelMessage);
+    }
+
+    if (isActivePage()) {
+      goActive(true);
+    }
+  };
+
+  const refreshAuthState = () => {
+    if (destroyed || !active || !isActivePage()) return;
+    sendHeartbeat(true);
+  };
+
+  const stop = (options?: { leaveOnUnmount?: boolean }) => {
+    destroyed = true;
+    clearHeartbeatTimer();
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    }
+    if (typeof window !== "undefined") {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("pagehide", onPageHideOrUnload);
+      window.removeEventListener("beforeunload", onPageHideOrUnload);
+    }
+    if (channel) {
+      channel.removeEventListener("message", onChannelMessage);
+      try {
+        channel.close();
+      } catch {
+        /* ignore */
+      }
+      channel = null;
+    }
+    unregisterActiveVisitorTab(visitorId, sessionId);
+    if (options?.leaveOnUnmount && active) {
+      active = false;
+      if (typeof backend.leaveVisitor === "function") {
+        void backend.leaveVisitor(visitorId, sessionId, { keepalive: true }).catch(() => undefined);
+      }
+    }
+  };
+
+  return {
+    visitorId,
+    sessionId,
+    start,
+    stop,
+    refreshAuthState,
+    onVisibilityChange,
+    onOnline,
+    onOffline,
+    onPageHideOrUnload,
+    isActive: () => active,
+  };
+}
+
+let activeVisitorRefreshFn: (() => void) | null = null;
+
+/**
+ * Global presence controller mounted once inside AuthProvider.
+ * - Authenticated member presence runs whenever signed in (unchanged).
+ * - Live website visitor tracking runs across all pages for both guests and members.
  */
 export default function PresenceController() {
   const { session, user } = useAuth();
   const db = useBackend();
   const userId = session?.userId ?? null;
+  const isAuthenticated = Boolean(userId);
   const trackOnline = user ? Boolean(user.online) : true;
+  const prevAuthRef = useRef(isAuthenticated);
 
+  // Existing authenticated member presence (preserved intact)
   useEffect(() => {
     if (!userId) return;
     const lifecycle = createPresenceLifecycle({
@@ -276,6 +492,25 @@ export default function PresenceController() {
       lifecycle.stop({ leaveOnUnmount: true });
     };
   }, [userId, trackOnline, db]);
+
+  // Global live website visitor tracking (anonymous + logged-in, deduplicated per browser)
+  useEffect(() => {
+    const lifecycle = createVisitorPresenceLifecycle({ backend: db });
+    lifecycle.start();
+    activeVisitorRefreshFn = () => lifecycle.refreshAuthState();
+    return () => {
+      activeVisitorRefreshFn = null;
+      lifecycle.stop({ leaveOnUnmount: true });
+    };
+  }, [db]);
+
+  // Re-send a single visitor heartbeat immediately when auth state flips (guest <-> member)
+  // without resetting tab identity or causing double-counts.
+  useEffect(() => {
+    if (prevAuthRef.current === isAuthenticated) return;
+    prevAuthRef.current = isAuthenticated;
+    activeVisitorRefreshFn?.();
+  }, [isAuthenticated]);
 
   return null;
 }

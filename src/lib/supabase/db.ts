@@ -127,11 +127,12 @@ import {
  * layer never branches on mode.
  * ===================================================================== */
 
-import { PRESENCE_OFFLINE_BACKDATE_MS } from "../presence";
+import { PRESENCE_OFFLINE_BACKDATE_MS, type LiveVisitorStats } from "../presence";
 
 let cachedPresenceToken: string | null = null;
 let cachedPresenceUserId: string | null = null;
 let presenceRpcAvailable: boolean | null = null;
+let visitorRpcAvailable: boolean | null = null;
 
 function sb(): SupabaseClient {
   const c = getSupabase();
@@ -2796,6 +2797,156 @@ function subscribePresence(cb: (changedUserIds: string[]) => void): () => void {
   };
 }
 
+/* ---------------- live website visitor presence (Migration 054) ---------------- */
+
+const liveVisitorListeners = new Set<(stats?: LiveVisitorStats) => void>();
+let liveVisitorChannel: RealtimeChannel | null = null;
+
+function isMissingVisitorRpcError(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  return (
+    err.code === "PGRST202" ||
+    err.code === "PGRST205" ||
+    err.code === "42883" ||
+    Boolean(
+      err.message &&
+        /visitor_presence_(heartbeat|leave)|admin_get_live_visitor_stats|live_visitor_counter_state|schema cache|could not find the function/i.test(
+          err.message,
+        ),
+    )
+  );
+}
+
+function parseLiveVisitorStats(raw: unknown): LiveVisitorStats | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const totalRaw = r.total ?? r.total_visitors;
+  const membersRaw = r.members ?? r.member_visitors;
+  const guestsRaw = r.guests ?? r.guest_visitors;
+  if (typeof totalRaw !== "number" || !Number.isFinite(totalRaw)) return null;
+  const total = Math.max(0, Math.floor(totalRaw));
+  const members =
+    typeof membersRaw === "number" && Number.isFinite(membersRaw)
+      ? Math.max(0, Math.floor(membersRaw))
+      : 0;
+  const guests =
+    typeof guestsRaw === "number" && Number.isFinite(guestsRaw)
+      ? Math.max(0, Math.floor(guestsRaw))
+      : Math.max(0, total - members);
+  const windowSeconds =
+    typeof r.windowSeconds === "number" && Number.isFinite(r.windowSeconds)
+      ? Math.floor(r.windowSeconds)
+      : 55;
+  const updatedAtRaw = r.updatedAt ?? r.updated_at;
+  const updatedAt = typeof updatedAtRaw === "string" ? updatedAtRaw : new Date().toISOString();
+  return { total, members, guests, windowSeconds, updatedAt };
+}
+
+async function heartbeatVisitor(visitorId: string, sessionId: string): Promise<void> {
+  if (!visitorId || !sessionId || visitorRpcAvailable === false) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+
+  // Keep cached auth token synced for accurate keepalive leaves on tab close.
+  const sessionRes = await sb().auth.getSession().catch(() => ({ data: { session: null } }));
+  cachedPresenceToken = sessionRes.data.session?.access_token ?? null;
+  cachedPresenceUserId = sessionRes.data.session?.user.id ?? null;
+
+  const rpcRes = await sb().rpc("visitor_presence_heartbeat", {
+    p_visitor_id: visitorId,
+    p_session_id: sessionId,
+  });
+  if (!rpcRes.error) {
+    visitorRpcAvailable = true;
+    return;
+  }
+  if (isMissingVisitorRpcError(rpcRes.error)) {
+    visitorRpcAvailable = false;
+  }
+}
+
+async function leaveVisitor(
+  visitorId: string,
+  sessionId: string,
+  options?: { keepalive?: boolean },
+): Promise<void> {
+  if (!visitorId || !sessionId || visitorRpcAvailable === false) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+
+  if (options?.keepalive) {
+    // visitor_presence_leave is granted to anon and does not rely on auth.uid(), so
+    // using the public anon key prevents 401s if a member JWT expired or rotated before unload.
+    void fetch(`${SUPABASE_URL}/rest/v1/rpc/visitor_presence_leave`, {
+      method: "POST",
+      keepalive: true,
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        p_visitor_id: visitorId,
+        p_session_id: sessionId,
+      }),
+    }).catch(() => undefined);
+    return;
+  }
+
+  const rpcRes = await sb().rpc("visitor_presence_leave", {
+    p_visitor_id: visitorId,
+    p_session_id: sessionId,
+  });
+  if (!rpcRes.error) {
+    visitorRpcAvailable = true;
+    return;
+  }
+  if (isMissingVisitorRpcError(rpcRes.error)) {
+    visitorRpcAvailable = false;
+  }
+}
+
+async function getLiveVisitorStats(_adminId?: string): Promise<LiveVisitorStats | null> {
+  if (visitorRpcAvailable === false) return null;
+  const rpcRes = await sb().rpc("admin_get_live_visitor_stats");
+  if (rpcRes.error) {
+    if (isMissingVisitorRpcError(rpcRes.error)) {
+      visitorRpcAvailable = false;
+      return null;
+    }
+    throw new Error(rpcRes.error.message);
+  }
+  visitorRpcAvailable = true;
+  return parseLiveVisitorStats(rpcRes.data);
+}
+
+function ensureLiveVisitorChannel(): void {
+  if (liveVisitorChannel) return;
+  const ch = sb()
+    .channel("datevra-live-visitor-count")
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "live_visitor_counter_state" },
+      (payload) => {
+        const stats = parseLiveVisitorStats(payload.new);
+        liveVisitorListeners.forEach((cb) => cb(stats ?? undefined));
+      },
+    );
+  ch.subscribe();
+  liveVisitorChannel = ch;
+}
+
+function subscribeLiveVisitors(cb: (stats?: LiveVisitorStats) => void): () => void {
+  liveVisitorListeners.add(cb);
+  ensureLiveVisitorChannel();
+  return () => {
+    liveVisitorListeners.delete(cb);
+    if (liveVisitorListeners.size === 0 && liveVisitorChannel) {
+      const ch = liveVisitorChannel;
+      liveVisitorChannel = null;
+      void sb().removeChannel(ch).catch(() => undefined);
+    }
+  };
+}
+
 /* ---------------- backend object ---------------- */
 
 export const supabaseBackend = {
@@ -2943,6 +3094,10 @@ export const supabaseBackend = {
   heartbeatPresence,
   leavePresence,
   subscribePresence,
+  heartbeatVisitor,
+  leaveVisitor,
+  getLiveVisitorStats,
+  subscribeLiveVisitors,
 } satisfies Backend;
 
 export type { UserProfile };

@@ -3,6 +3,7 @@ import * as mock from "./mockDb";
 import { supabaseBackend } from "./supabase/db";
 import { isSupabaseConfigured } from "./supabase";
 import { PLANS } from "../data/seed";
+import type { LiveVisitorStats } from "./presence";
 import type {
   ActivityLog,
   AppNotification,
@@ -308,6 +309,14 @@ export interface Backend {
   ): Promise<void>;
   /** Subscribe to near-instant realtime presence join/leave signals (optional changed userIds). */
   subscribePresence(cb: (changedUserIds: string[]) => void): () => void;
+  /** Record an anonymous website visitor heartbeat for the current browser/tab (zero PII). */
+  heartbeatVisitor(visitorId: string, sessionId: string): Promise<void>;
+  /** Release the current website visitor tab session. */
+  leaveVisitor(visitorId: string, sessionId: string, options?: { keepalive?: boolean }): Promise<void>;
+  /** Admin-only: read aggregate live website visitor counts (returns null if migration not applied). */
+  getLiveVisitorStats(adminId?: string): Promise<LiveVisitorStats | null>;
+  /** Admin-only: subscribe to real-time aggregate live website visitor counter updates. */
+  subscribeLiveVisitors(cb: (stats?: LiveVisitorStats) => void): () => void;
   /** Demo-mode only: wipes local data. No-op in Supabase mode. */
   resetDemo?(): void;
 }
@@ -519,6 +528,13 @@ export const demoBackend: Backend = {
           : [];
       cb(uid);
     }),
+  heartbeatVisitor: (visitorId, sessionId) =>
+    Promise.resolve(mock.heartbeatVisitor(visitorId, sessionId)),
+  leaveVisitor: (visitorId, sessionId) =>
+    Promise.resolve(mock.leaveVisitor(visitorId, sessionId)),
+  getLiveVisitorStats: (adminId) =>
+    Promise.resolve(mock.getLiveVisitorStats(adminId)),
+  subscribeLiveVisitors: (cb) => mock.subscribeLiveVisitors(cb),
   resetDemo: () => mock.resetDemo(),
 };
 

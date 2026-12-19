@@ -129,3 +129,124 @@ export async function runLogoutPresenceCleanup(timeoutMs: number = 1500): Promis
   ]);
 }
 
+/* ---------------- anonymous website visitor session helpers ---------------- */
+
+const VISITOR_ID_STORAGE_KEY = "dv_visitor_id";
+const VISITOR_TAB_STORAGE_PREFIX = "dv_visitor_tabs:";
+export const VISITOR_BROADCAST_CHANNEL = "dv_visitor_channel";
+const VISITOR_ID_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
+
+let inMemoryVisitorId: string | null = null;
+
+/** Generate an opaque random browser visitor ID (16..128 URL-safe chars, zero PII). */
+export function createVisitorId(): string {
+  try {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return `vis-${crypto.randomUUID()}`;
+    }
+  } catch {
+    /* fallback below */
+  }
+  const randA = Math.random().toString(36).slice(2, 12);
+  const randB = Math.random().toString(36).slice(2, 12);
+  return `vis-${Date.now().toString(36)}-${randA}${randB}`;
+}
+
+/**
+ * Retrieve or initialize the stable opaque visitor ID for this browser profile so
+ * multiple tabs in the same browser deduplicate cleanly as one visitor.
+ */
+export function getOrCreateVisitorId(storage?: Storage): string {
+  const store = storage ?? getDefaultStorage();
+  if (store) {
+    try {
+      const existing = store.getItem(VISITOR_ID_STORAGE_KEY);
+      if (existing && VISITOR_ID_PATTERN.test(existing)) {
+        inMemoryVisitorId = existing;
+        return existing;
+      }
+      const fresh = createVisitorId();
+      store.setItem(VISITOR_ID_STORAGE_KEY, fresh);
+      inMemoryVisitorId = fresh;
+      return fresh;
+    } catch {
+      /* restricted storage fallback below */
+    }
+  }
+  if (!inMemoryVisitorId) {
+    inMemoryVisitorId = createVisitorId();
+  }
+  return inMemoryVisitorId;
+}
+
+function readVisitorTabRegistry(visitorId: string, nowMs: number, storage?: Storage): TabRegistry {
+  const store = storage ?? getDefaultStorage();
+  if (!store || !visitorId) return {};
+  try {
+    const raw = store.getItem(`${VISITOR_TAB_STORAGE_PREFIX}${visitorId}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object") return {};
+    const fresh: TabRegistry = {};
+    for (const [sid, ts] of Object.entries(parsed)) {
+      if (typeof ts === "number" && Number.isFinite(ts) && nowMs - ts <= ONLINE_PRESENCE_THRESHOLD_MS) {
+        fresh[sid] = ts;
+      }
+    }
+    return fresh;
+  } catch {
+    return {};
+  }
+}
+
+function writeVisitorTabRegistry(visitorId: string, registry: TabRegistry, storage?: Storage): void {
+  const store = storage ?? getDefaultStorage();
+  if (!store || !visitorId) return;
+  try {
+    if (Object.keys(registry).length === 0) {
+      store.removeItem(`${VISITOR_TAB_STORAGE_PREFIX}${visitorId}`);
+    } else {
+      store.setItem(`${VISITOR_TAB_STORAGE_PREFIX}${visitorId}`, JSON.stringify(registry));
+    }
+  } catch {
+    /* ignore storage restrictions */
+  }
+}
+
+/** Register or refresh an active browser tab under visitorId; returns non-expired tab count. */
+export function registerActiveVisitorTab(
+  visitorId: string,
+  sessionId: string,
+  nowMs: number = Date.now(),
+  storage?: Storage,
+): number {
+  if (!visitorId || !sessionId) return 0;
+  const reg = readVisitorTabRegistry(visitorId, nowMs, storage);
+  reg[sessionId] = nowMs;
+  writeVisitorTabRegistry(visitorId, reg, storage);
+  return Object.keys(reg).length;
+}
+
+/** Remove a tab from visitorId's active tab registry; returns remaining non-expired tab count. */
+export function unregisterActiveVisitorTab(
+  visitorId: string,
+  sessionId: string,
+  nowMs: number = Date.now(),
+  storage?: Storage,
+): number {
+  if (!visitorId || !sessionId) return 0;
+  const reg = readVisitorTabRegistry(visitorId, nowMs, storage);
+  delete reg[sessionId];
+  writeVisitorTabRegistry(visitorId, reg, storage);
+  return Object.keys(reg).length;
+}
+
+/** Count non-expired active tabs for visitorId in this browser. */
+export function getActiveVisitorTabCount(
+  visitorId: string,
+  nowMs: number = Date.now(),
+  storage?: Storage,
+): number {
+  if (!visitorId) return 0;
+  return Object.keys(readVisitorTabRegistry(visitorId, nowMs, storage)).length;
+}

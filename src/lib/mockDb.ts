@@ -63,8 +63,16 @@ import {
 } from "./compat";
 import { enrichCafeWithVerifiedResearch, isDemoCafe, DEMO_CAFE_IDS, sanitizeCafeList, sanitizeExperienceList } from "./cafeFilter";
 import { resolveCafeReservationFee } from "./reservationCheckout";
-import { PRESENCE_OFFLINE_BACKDATE_MS } from "./presence";
-import { registerActiveTab, unregisterActiveTab } from "./presenceSession";
+import {
+  PRESENCE_OFFLINE_BACKDATE_MS,
+  VISITOR_PRESENCE_THRESHOLD_MS,
+  type LiveVisitorStats,
+} from "./presence";
+import {
+  registerActiveTab,
+  unregisterActiveTab,
+  VISITOR_BROADCAST_CHANNEL,
+} from "./presenceSession";
 
 /* =====================================================================
  * Demo data adapter.
@@ -952,6 +960,199 @@ export function leavePresence(
   u.lastActive = new Date(Date.now() - PRESENCE_OFFLINE_BACKDATE_MS).toISOString();
   save(db);
   emit("profile", u);
+}
+
+/* ---------------- live website visitor presence (demo adapter) ---------------- */
+
+const VISITOR_SESSIONS_STORAGE_KEY = "dv_live_visitor_sessions";
+const VISITOR_PRUNE_AFTER_MS = 90_000;
+
+interface DemoVisitorSessionRow {
+  visitorId: string;
+  sessionId: string;
+  isAuthenticated: boolean;
+  lastSeenAt: number;
+}
+
+function readVisitorSessionRows(nowMs: number = Date.now()): DemoVisitorSessionRow[] {
+  try {
+    if (typeof localStorage === "undefined") return [];
+    const raw = localStorage.getItem(VISITOR_SESSIONS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (r): r is DemoVisitorSessionRow =>
+        Boolean(r) &&
+        typeof r === "object" &&
+        typeof (r as DemoVisitorSessionRow).visitorId === "string" &&
+        typeof (r as DemoVisitorSessionRow).sessionId === "string" &&
+        typeof (r as DemoVisitorSessionRow).isAuthenticated === "boolean" &&
+        typeof (r as DemoVisitorSessionRow).lastSeenAt === "number" &&
+        nowMs - (r as DemoVisitorSessionRow).lastSeenAt <= VISITOR_PRUNE_AFTER_MS,
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeVisitorSessionRows(rows: DemoVisitorSessionRow[]): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (rows.length === 0) {
+      localStorage.removeItem(VISITOR_SESSIONS_STORAGE_KEY);
+    } else {
+      localStorage.setItem(VISITOR_SESSIONS_STORAGE_KEY, JSON.stringify(rows));
+    }
+  } catch {
+    /* ignore storage quota/privacy restrictions */
+  }
+}
+
+function computeDemoVisitorStats(rows: DemoVisitorSessionRow[], nowMs: number = Date.now()): LiveVisitorStats {
+  const byVisitor = new Map<string, boolean>();
+  for (const row of rows) {
+    if (nowMs - row.lastSeenAt > VISITOR_PRESENCE_THRESHOLD_MS) continue;
+    const prev = byVisitor.get(row.visitorId) ?? false;
+    byVisitor.set(row.visitorId, prev || row.isAuthenticated);
+  }
+  let members = 0;
+  let guests = 0;
+  for (const isMember of byVisitor.values()) {
+    if (isMember) members++;
+    else guests++;
+  }
+  return {
+    total: members + guests,
+    members,
+    guests,
+    windowSeconds: Math.round(VISITOR_PRESENCE_THRESHOLD_MS / 1000),
+    updatedAt: new Date(nowMs).toISOString(),
+  };
+}
+
+function broadcastDemoVisitorUpdate(): void {
+  emit("visitors");
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      const ch = new BroadcastChannel(VISITOR_BROADCAST_CHANNEL);
+      ch.postMessage({ type: "visitors-updated" });
+      ch.close();
+    }
+  } catch {
+    /* ignore BroadcastChannel errors */
+  }
+}
+
+function isDemoSessionSignedIn(): boolean {
+  try {
+    const raw = localStorage.getItem("datevra-session-v1");
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { userId?: unknown } | null;
+    return Boolean(parsed && typeof parsed.userId === "string" && parsed.userId.length > 0);
+  } catch {
+    return false;
+  }
+}
+
+export function heartbeatVisitor(visitorId: string, sessionId: string): void {
+  if (!visitorId || !sessionId) return;
+  const nowMs = Date.now();
+  const isAuthenticated = isDemoSessionSignedIn();
+  const rows = readVisitorSessionRows(nowMs);
+  const existingIdx = rows.findIndex((r) => r.visitorId === visitorId && r.sessionId === sessionId);
+  const prevStats = computeDemoVisitorStats(rows, nowMs);
+  const nextRow: DemoVisitorSessionRow = {
+    visitorId,
+    sessionId,
+    isAuthenticated,
+    lastSeenAt: nowMs,
+  };
+  if (existingIdx >= 0) {
+    rows[existingIdx] = nextRow;
+  } else {
+    rows.push(nextRow);
+  }
+  writeVisitorSessionRows(rows);
+  const nextStats = computeDemoVisitorStats(rows, nowMs);
+  if (
+    prevStats.total !== nextStats.total ||
+    prevStats.members !== nextStats.members ||
+    prevStats.guests !== nextStats.guests
+  ) {
+    broadcastDemoVisitorUpdate();
+  }
+}
+
+export function leaveVisitor(visitorId: string, sessionId: string): void {
+  if (!visitorId || !sessionId) return;
+  const nowMs = Date.now();
+  const rows = readVisitorSessionRows(nowMs);
+  const prevStats = computeDemoVisitorStats(rows, nowMs);
+  const filtered = rows.filter((r) => !(r.visitorId === visitorId && r.sessionId === sessionId));
+  if (filtered.length !== rows.length) {
+    writeVisitorSessionRows(filtered);
+    const nextStats = computeDemoVisitorStats(filtered, nowMs);
+    if (
+      prevStats.total !== nextStats.total ||
+      prevStats.members !== nextStats.members ||
+      prevStats.guests !== nextStats.guests
+    ) {
+      broadcastDemoVisitorUpdate();
+    }
+  }
+}
+
+export function getLiveVisitorStats(adminId?: string): LiveVisitorStats {
+  const db = load();
+  const adminUser = adminId ? db.users.find((u) => u.id === adminId) : undefined;
+  if (!adminId || (adminId !== "admin-1" && !adminUser?.isAdmin)) {
+    throw new Error("ADMIN_REQUIRED: Authorized admin access required.");
+  }
+  const nowMs = Date.now();
+  const rows = readVisitorSessionRows(nowMs);
+  return computeDemoVisitorStats(rows, nowMs);
+}
+
+export function subscribeLiveVisitors(cb: (stats?: LiveVisitorStats) => void): () => void {
+  const offEvent = onEvent("visitors", () => cb());
+  const onStorage = (evt: StorageEvent) => {
+    if (evt.key === VISITOR_SESSIONS_STORAGE_KEY) {
+      cb();
+    }
+  };
+  let channel: BroadcastChannel | null = null;
+  const onMessage = (evt: MessageEvent) => {
+    if ((evt.data as { type?: string } | null)?.type === "visitors-updated") {
+      cb();
+    }
+  };
+  if (typeof window !== "undefined") {
+    window.addEventListener("storage", onStorage);
+  }
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      channel = new BroadcastChannel(VISITOR_BROADCAST_CHANNEL);
+      channel.addEventListener("message", onMessage);
+    }
+  } catch {
+    channel = null;
+  }
+  return () => {
+    offEvent();
+    if (typeof window !== "undefined") {
+      window.removeEventListener("storage", onStorage);
+    }
+    if (channel) {
+      channel.removeEventListener("message", onMessage);
+      try {
+        channel.close();
+      } catch {
+        /* ignore */
+      }
+      channel = null;
+    }
+  };
 }
 
 /**

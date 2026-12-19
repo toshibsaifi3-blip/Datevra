@@ -8,12 +8,14 @@ import {
   PieChart,
   BarChart2,
   AlertCircle,
+  Eye,
 } from "lucide-react";
 import { useAsync, useBackend } from "../../lib/data";
 import type { Payment, UserProfile, DateApplication, DateBooking } from "../../lib/types";
 import { Skeleton } from "../../components/ui";
 import { inr } from "./_util";
 import { countActiveOnlineUsers, usePresenceClock } from "../../lib/presence";
+import { useLiveVisitorStats } from "../../lib/useLiveVisitorStats";
 
 const EMPTY_SUMMARY = {
   membership: 0,
@@ -32,6 +34,7 @@ const EMPTY_SUMMARY = {
 export default function Analytics() {
   const db = useBackend();
   const presenceTick = usePresenceClock();
+  const liveVisitors = useLiveVisitorStats(presenceTick);
   const [dateFilter, setDateFilter] = useState<"all" | "30d" | "7d">("all");
 
   // Summary figures
@@ -293,6 +296,7 @@ export default function Analytics() {
               refreshPayments();
               refreshApps();
               refreshBookings();
+              liveVisitors.refresh();
             }}
             className="min-h-[40px] min-w-[40px] p-2.5 flex items-center justify-center rounded-xl glass hover:border-rosegold/40 text-mist hover:text-ivory transition-colors"
             title="Refresh analytics data"
@@ -308,6 +312,47 @@ export default function Analytics() {
           <span>Error loading revenue figures: {sError}</span>
         </div>
       )}
+
+      {/* Real-Time Website Visitor Count (Admin-Only, Aggregate & Anonymous) */}
+      <div
+        className="glass rounded-2xl px-5 py-4 border hairline flex flex-col sm:flex-row sm:items-center justify-between gap-3 relative overflow-hidden"
+        aria-live="polite"
+      >
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shrink-0">
+            <Eye size={18} />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)] animate-pulse" />
+              <p className="text-[0.68rem] uppercase tracking-wider text-mist font-semibold">
+                Live Website Visitors
+              </p>
+            </div>
+            <p className="text-xs text-mist/90 mt-0.5 truncate">
+              {liveVisitors.error
+                ? "Unable to load live visitor count."
+                : liveVisitors.loading
+                ? "Connecting to live traffic…"
+                : liveVisitors.stats
+                ? `${liveVisitors.stats.members} logged-in · ${liveVisitors.stats.guests} guests · Active within ${liveVisitors.stats.windowSeconds}s`
+                : "Unavailable until visitor tracking migration is applied."}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-baseline gap-2.5 self-start sm:self-center shrink-0">
+          <span
+            className="font-display text-3xl text-ivory font-semibold tabular-nums"
+            data-testid="admin-analytics-live-visitor-count"
+          >
+            {liveVisitors.stats ? liveVisitors.stats.total : "—"}
+          </span>
+          <span className="text-xs text-emerald-400 font-medium">
+            {liveVisitors.stats ? "on site now" : ""}
+          </span>
+        </div>
+      </div>
 
       {/* Primary KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

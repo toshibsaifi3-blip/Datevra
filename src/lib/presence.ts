@@ -31,12 +31,40 @@ export const PRESENCE_CLOCK_TICK_MS = 10_000;
 export const PRESENCE_FUTURE_SKEW_MS = 60_000;
 
 /**
+ * Anonymous website visitor heartbeat interval and expiry window.
+ * Kept aligned with logged-in member presence so crashed or abandoned tabs expire reliably.
+ */
+export const VISITOR_HEARTBEAT_INTERVAL_MS = PRESENCE_HEARTBEAT_INTERVAL_MS;
+export const VISITOR_PRESENCE_THRESHOLD_MS = ONLINE_PRESENCE_THRESHOLD_MS;
+
+/** Anonymous, aggregate-only live visitor snapshot returned exclusively to authorized admins. */
+export interface LiveVisitorStats {
+  total: number;
+  members: number;
+  guests: number;
+  windowSeconds: number;
+  updatedAt: string;
+}
+
+/**
  * Returns true ONLY when the current browser tab is visible, focused, and online.
  */
 export function isPagePresenceActive(): boolean {
   if (typeof document === "undefined") return false;
   if (document.visibilityState !== "visible") return false;
   if (typeof document.hasFocus === "function" && !document.hasFocus()) return false;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+  return true;
+}
+
+/**
+ * Returns true when a website visitor tab is actively visible and online.
+ * Does not require window focus so visitors reading Datevra with another window
+ * or browser toolbar focused stay counted, while hidden/minimized/closed tabs leave.
+ */
+export function isPageVisitorActive(): boolean {
+  if (typeof document === "undefined") return false;
+  if (document.visibilityState !== "visible") return false;
   if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
   return true;
 }
