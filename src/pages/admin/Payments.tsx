@@ -918,9 +918,9 @@ export default function Payments() {
                         {/* Member */}
                         <td className={tdCls}>
                           <p className="text-ivory font-medium whitespace-nowrap">
-                            {userMap.get(inspectPayment.userId)?.firstName ?? "Unknown Member"}
+                            {u?.firstName ?? "Unknown Member"}
                           </p>
-                          <p className="text-xs text-mist font-mono">{userMap.get(inspectPayment.userId)?.email ?? "—"}</p>
+                          <p className="text-xs text-mist font-mono">{u?.email ?? "—"}</p>
                         </td>
 
                         {/* Kind / Plan */}
@@ -1403,9 +1403,9 @@ export default function Payments() {
                   </p>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-ivory font-medium text-sm">
-                      {u?.firstName ?? "Unknown Member"}
+                      {userMap.get(inspectPayment.userId)?.firstName ?? "Unknown Member"}
                     </span>
-                    <span className="text-mist font-mono break-all">{u?.email ?? "—"}</span>
+                    <span className="text-mist font-mono break-all">{userMap.get(inspectPayment.userId)?.email ?? "—"}</span>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-mist pt-1">
                     <span>User UUID:</span>
