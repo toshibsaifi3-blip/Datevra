@@ -3807,7 +3807,7 @@ export function adminReviewDirectUpiPayment(
   paymentId: string,
   decision: AdminReviewDirectUpiDecision,
   actorId: string,
-  options: { utr?: string; reason: string },
+  options: { reason: string },
 ): Payment {
   const cleanActor = actorId.trim();
   const cleanReason = options.reason.trim();
@@ -3819,47 +3819,8 @@ export function adminReviewDirectUpiPayment(
   if (!p) throw new Error(`PAYMENT_NOT_FOUND: ${paymentId}`);
   if (p.status === "refunded") throw new Error("ALREADY_REFUNDED");
 
-  const cleanUtr = options.utr?.trim().toUpperCase() || p.utr || "";
+  const cleanUtr = p.utr ?? "";
   const nowIso = new Date().toISOString();
-
-  if (decision === "approve") {
-    if (!cleanUtr) throw new Error("UTR_REQUIRED_FOR_APPROVAL: Enter verified UTR.");
-    const dup = db.payments.find(
-      (x) => x.id !== p.id && x.status === "verified" && (x.utr ?? "").trim().toUpperCase() === cleanUtr,
-    );
-    if (dup) throw new Error("UTR_ALREADY_USED: This UTR is already linked to another verified payment.");
-
-    p.utr = cleanUtr;
-    p.gatewayStatus = "RECONCILED";
-    p.reconciliationStatus = "reconciled";
-    p.reconciledAt = p.reconciledAt ?? nowIso;
-    p.reviewedBy = cleanActor;
-    p.reviewedAt = nowIso;
-    p.manualReviewReason = null;
-    if (p.status === "failed") p.status = "pending";
-    save(db);
-    const verified = verifyPayment(p.id, cleanActor)!;
-    const dbAfter = load();
-    dbAfter.directUpiPaymentEvents.push({
-      id: uid("due"),
-      paymentId: p.id,
-      datevraOrderId: p.datevraOrderId ?? null,
-      gatewayPaymentId: p.gatewayPaymentId ?? null,
-      eventType: "ADMIN_RECONCILED",
-      gatewayStatus: "RECONCILED",
-      reconciliationStatus: "reconciled",
-      settlementState: "RECONCILED",
-      utr: cleanUtr,
-      deliveryId: null,
-      actorType: "admin",
-      actorId: cleanActor,
-      note: cleanReason,
-      createdAt: nowIso,
-    });
-    save(dbAfter);
-    emit("payments", verified);
-    return verified;
-  }
 
   if (decision === "reject") {
     if (p.status === "verified") throw new Error("CANNOT_REJECT_VERIFIED_PAYMENT");
