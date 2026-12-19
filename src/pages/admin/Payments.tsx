@@ -36,7 +36,7 @@ import type {
 import { useAsync, useBackend } from "../../lib/data";
 import { useAuth } from "../../context/AuthContext";
 import { formatInrPaise, getMembershipPriceBreakdown } from "../../lib/membershipPricing";
-import { DATEVRA_UPI_BANK, DATEVRA_UPI_ID, parseBankStatementCsv } from "../../lib/upiDirect";
+import { DATEVRA_UPI_BANK, DATEVRA_UPI_ID } from "../../lib/upiDirect";
 import {
   analyzeDuplicatePaymentsAndUtrs,
   describeDirectUpiPaymentStatus,
@@ -500,140 +500,6 @@ export default function Payments() {
     }
   };
 
-  // Reconcile a single verified bank transaction (auto-activates membership when matched)
-  const handleReconcileBankTx = async (params?: {
-    utr: string;
-    amountPaise: number;
-    orderRef?: string | null;
-    narration?: string;
-  }) => {
-    if (bankSubmitting) return;
-    const utrVal = (params?.utr ?? bankUtr).trim().toUpperCase();
-    const amountPaiseVal =
-      params?.amountPaise ?? Math.round(Number.parseFloat(bankAmountInr) * 100);
-    const orderRefVal = (params?.orderRef ?? bankOrderRef).trim().toUpperCase() || null;
-    const narrationVal = (params?.narration ?? bankNarration).trim();
-
-    if (!utrVal) {
-      toast("Enter the exact bank UTR reference.", "rose");
-      return;
-    }
-    if (!Number.isSafeInteger(amountPaiseVal) || amountPaiseVal <= 0) {
-      toast("Enter a valid positive INR credit amount.", "rose");
-      return;
-    }
-
-    setBankSubmitting(true);
-    try {
-      const res = await db.adminReconcileBankTransaction(
-        {
-          utr: utrVal,
-          amountPaise: amountPaiseVal,
-          orderRef: orderRefVal,
-          narration: narrationVal || `Verified bank credit for ${DATEVRA_UPI_BANK}`,
-          source: "admin_manual",
-        },
-        actor,
-      );
-      refreshPayments();
-      refreshProofs();
-      refreshBankTx();
-      if (inspectPayment && res.paymentId === inspectPayment.id) {
-        const [rows, evts, refreshedPayments] = await Promise.all([
-          db.getPaymentProofsFor(inspectPayment.id).catch(() => []),
-          db.directUpiPaymentEventsFor(inspectPayment.id).catch(() => []),
-          db.allPayments().catch(() => []),
-        ]);
-        setInspectProofs(rows);
-        setInspectEvents(evts);
-        const updated = refreshedPayments.find((x) => x.id === inspectPayment.id);
-        if (updated) setInspectPayment(updated);
-      }
-      if (!params) {
-        setBankUtr("");
-        setBankAmountInr("");
-        setBankOrderRef("");
-        setBankNarration("");
-      }
-      toast(
-        res.alreadyReconciled
-          ? `UTR ${res.utr} was already reconciled.`
-          : res.matched
-            ? `Bank credit matched (${res.utr}) and membership activated automatically!`
-            : `Bank transaction saved (${res.utr}). Will auto-match when order/proof arrives.`,
-        "gold",
-      );
-    } catch (e) {
-      toast(e instanceof Error ? e.message : "Bank reconciliation failed.", "rose");
-    } finally {
-      setBankSubmitting(false);
-    }
-  };
-
-  // Batch import bank statement CSV
-  const handleCsvFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const text = await file.text();
-    setCsvText(text);
-    setCsvSummary(null);
-  };
-
-  const handleImportCsv = async () => {
-    if (bankSubmitting || !csvText.trim()) return;
-    const { rows: parsed, errors: parseErrors } = parseBankStatementCsv(csvText);
-    if (parsed.length === 0) {
-      toast(
-        parseErrors[0] ?? "No valid credit rows found in CSV (need UTR and Amount columns).",
-        "rose",
-      );
-      return;
-    }
-
-    setBankSubmitting(true);
-    let matched = 0;
-    let alreadyReconciled = 0;
-    let unmatched = 0;
-    const errors: string[] = [...parseErrors];
-    const batchId = `csv_${Date.now().toString(36)}`;
-
-    try {
-      for (const row of parsed) {
-        try {
-          const res = await db.adminReconcileBankTransaction(
-            {
-              utr: row.utr,
-              amountPaise: row.amountPaise,
-              orderRef: row.orderRef,
-              transactionAt: row.transactionAt,
-              narration: row.narration,
-              source: "bank_csv_import",
-              sourceBatchId: batchId,
-            },
-            actor,
-          );
-          if (res.alreadyReconciled) alreadyReconciled++;
-          else if (res.matched) matched++;
-          else unmatched++;
-        } catch (err) {
-          errors.push(
-            `UTR ${row.utr}: ${err instanceof Error ? err.message : "Reconciliation error"}`,
-          );
-        }
-      }
-      setCsvSummary({ matched, alreadyReconciled, unmatched, errors });
-      refreshPayments();
-      refreshProofs();
-      refreshBankTx();
-      toast(
-        `CSV imported: ${matched} matched, ${alreadyReconciled} duplicate, ${unmatched} unmatched.`,
-        errors.length > 0 ? "rose" : "gold",
-      );
-    } finally {
-      setBankSubmitting(false);
-    }
-  };
-
   // Administrative Refund Execution with in-flight guard
   const handleExecuteRefund = async () => {
     if (!refundTarget || submittingIds.has(refundTarget.id)) return;
@@ -713,7 +579,7 @@ export default function Payments() {
               className="btn-ghost rounded-xl px-4 py-3 min-h-[44px] text-sm font-medium border-champagne/30 text-champagne hover:bg-champagne/10 flex items-center justify-center gap-2 w-full sm:w-auto"
             >
               <Landmark className="w-4 h-4" />
-              <span>Bank Reconciliation</span>
+              <span>Automatic Bank Feed</span>
             </button>
             <button
               type="button"
@@ -1324,190 +1190,55 @@ export default function Payments() {
         </div>
       </div>
 
-      {/* Bank Reconciliation Modal (Single Transaction + CSV Import) */}
+      {/* Automatic bank feed status — no manual UTR entry or CSV reconciliation. */}
       <AnimatePresence>
         {bankModalOpen && (
           <Modal
             open
             onClose={() => setBankModalOpen(false)}
-            title="Bank Reconciliation"
+            title="Automatic Bank Feed"
             wide={true}
           >
             <div className="space-y-4 text-xs">
               <div className="p-3.5 rounded-xl bg-champagne/5 border border-champagne/20 text-mist leading-relaxed">
-                Authorized receiving account: <strong className="text-ivory">{DATEVRA_UPI_BANK}</strong>{" "}
-                · UPI ID <span className="font-mono text-champagne">{DATEVRA_UPI_ID}</span>. Only
-                trusted bank credits recorded here or imported from your bank statement CSV can
-                activate a pending membership.
+                Datevra accepts only a signed transaction event from the trusted bank feed.
+                Manual UTR entry and CSV-based membership activation are disabled.
+                Receiving account: <strong className="text-ivory">{DATEVRA_UPI_BANK}</strong>
+                {" "}· UPI ID <span className="font-mono text-champagne">{DATEVRA_UPI_ID}</span>.
               </div>
-
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => setBankModalTab("single")}
-                  className={`rounded-full px-4 py-2 text-xs font-medium inline-flex items-center gap-1.5 ${
-                    bankModalTab === "single"
-                      ? "bg-champagne/20 text-champagne border border-champagne/40"
-                      : "bg-white/5 text-mist border border-white/10"
-                  }`}
-                >
-                  <Landmark className="w-3.5 h-3.5" />
-                  <span>Record Verified Transaction</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBankModalTab("csv")}
-                  className={`rounded-full px-4 py-2 text-xs font-medium inline-flex items-center gap-1.5 ${
-                    bankModalTab === "csv"
-                      ? "bg-champagne/20 text-champagne border border-champagne/40"
-                      : "bg-white/5 text-mist border border-white/10"
-                  }`}
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5" />
-                  <span>Import Bank Statement CSV</span>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-mist">Trusted bank transactions recorded: <strong className="text-ivory">{bankTxRaw.length}</strong></span>
+                <button type="button" onClick={() => void refreshBankTx()} className="btn-ghost rounded-lg px-3 py-2 text-xs">
+                  Refresh feed
                 </button>
               </div>
-
-              {bankModalTab === "single" ? (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Field label="Exact Bank UTR *">
-                      <input
-                        value={bankUtr}
-                        onChange={(e) => setBankUtr(e.target.value.toUpperCase())}
-                        placeholder="e.g. 412345678901"
-                        className={inputCls}
-                      />
-                    </Field>
-                    <Field label="Credited Amount (INR) *">
-                      <input
-                        value={bankAmountInr}
-                        onChange={(e) => setBankAmountInr(e.target.value)}
-                        placeholder="e.g. 588.82"
-                        inputMode="decimal"
-                        className={inputCls}
-                      />
-                    </Field>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Field label="Datevra Order Reference (optional)">
-                      <input
-                        value={bankOrderRef}
-                        onChange={(e) => setBankOrderRef(e.target.value.toUpperCase())}
-                        placeholder="DTV-..."
-                        className={inputCls}
-                      />
-                    </Field>
-                    <Field label="Bank Narration / Note">
-                      <input
-                        value={bankNarration}
-                        onChange={(e) => setBankNarration(e.target.value)}
-                        placeholder="Verified in Indian Overseas Bank statement"
-                        className={inputCls}
-                      />
-                    </Field>
-                  </div>
-                  <div className="flex justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setBankModalOpen(false)}
-                      className="btn-ghost px-4 py-2 rounded-xl text-xs min-h-[40px]"
-                    >
-                      Close
-                    </button>
-                    <button
-                      type="button"
-                      disabled={bankSubmitting}
-                      onClick={() => void handleReconcileBankTx()}
-                      className="btn-gold px-5 py-2 rounded-xl text-xs font-medium min-h-[40px] disabled:opacity-50"
-                    >
-                      {bankSubmitting ? "Reconciling…" : "Record & Auto-Match"}
-                    </button>
-                  </div>
+              {bankTxRaw.length > 0 ? (
+                <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                  {bankTxRaw.slice(0, 12).map((bt) => (
+                    <div key={bt.id} className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-xl bg-black/40 border border-white/5">
+                      <div className="font-mono text-ivory">
+                        {bt.utr} <span className="text-champagne">{formatInrPaise(bt.amountPaise)}</span>
+                      </div>
+                      <div className="flex items-center gap-2 text-[0.68rem]">
+                        <span className="text-mist">{bt.source}</span>
+                        <Badge tone={bt.matchedPaymentId ? "green" : "gold"}>
+                          {bt.matchedPaymentId ? "matched" : "unmatched"}
+                        </Badge>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ) : (
-                <div className="space-y-3">
-                  <p className="text-mist leading-relaxed">
-                    Upload or paste a bank statement CSV containing <code className="text-champagne">UTR</code>{" "}
-                    and <code className="text-champagne">Amount</code> (plus optional{" "}
-                    <code className="text-champagne">Date</code>, <code className="text-champagne">Narration</code>,{" "}
-                    and <code className="text-champagne">OrderRef</code> columns).
-                  </p>
-                  <input
-                    type="file"
-                    accept=".csv,text/csv"
-                    onChange={(e) => void handleCsvFileChange(e)}
-                    className="w-full rounded-xl bg-black/50 border border-white/15 px-3 py-2 text-xs text-ivory file:mr-3 file:rounded-full file:border-0 file:bg-champagne/20 file:px-3 file:py-1 file:text-xs file:text-champagne"
-                  />
-                  <textarea
-                    value={csvText}
-                    onChange={(e) => setCsvText(e.target.value)}
-                    rows={5}
-                    placeholder={"UTR,Amount,Date,Narration,OrderRef\n412345678901,588.82,2026-12-19,UPI/NEW RUBBER TYRES,DTV-..."}
-                    className="w-full rounded-xl bg-black/50 border border-white/15 px-3.5 py-2.5 font-mono text-[0.72rem] text-ivory outline-none"
-                  />
-                  {csvSummary && (
-                    <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10 space-y-1.5">
-                      <p className="text-ivory font-medium">
-                        Import Summary: <span className="text-emerald-300">{csvSummary.matched} matched</span> ·{" "}
-                        <span className="text-mist">{csvSummary.alreadyReconciled} already reconciled</span> ·{" "}
-                        <span className="text-amber-300">{csvSummary.unmatched} unmatched</span>
-                      </p>
-                      {csvSummary.errors.length > 0 && (
-                        <ul className="list-disc list-inside text-rose-300 space-y-0.5 max-h-24 overflow-y-auto">
-                          {csvSummary.errors.map((errMsg, idx) => (
-                            <li key={idx}>{errMsg}</li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  )}
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setBankModalOpen(false)}
-                      className="btn-ghost px-4 py-2 rounded-xl text-xs min-h-[40px]"
-                    >
-                      Close
-                    </button>
-                    <button
-                      type="button"
-                      disabled={bankSubmitting || !csvText.trim()}
-                      onClick={() => void handleImportCsv()}
-                      className="btn-gold px-5 py-2 rounded-xl text-xs font-medium min-h-[40px] disabled:opacity-50"
-                    >
-                      {bankSubmitting ? "Importing…" : "Import & Reconcile CSV"}
-                    </button>
-                  </div>
-                </div>
+                <p className="text-mist">No trusted bank transaction events have reached Datevra yet.</p>
               )}
-
-              {bankTxRaw.length > 0 && (
-                <div className="pt-3 border-t border-white/10 space-y-2">
-                  <p className="text-[0.68rem] uppercase tracking-wider text-mist font-semibold">
-                    Recent Verified Bank Transactions ({bankTxRaw.length})
-                  </p>
-                  <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                    {bankTxRaw.slice(0, 12).map((bt) => (
-                      <div
-                        key={bt.id}
-                        className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-xl bg-black/40 border border-white/5"
-                      >
-                        <div className="font-mono text-ivory">
-                          {bt.utr}{" "}
-                          <span className="text-champagne">{formatInrPaise(bt.amountPaise)}</span>
-                        </div>
-                        <div className="flex items-center gap-2 text-[0.68rem]">
-                          <span className="text-mist">{bt.source}</span>
-                          <Badge tone={bt.matchedPaymentId ? "green" : "gold"}>
-                            {bt.matchedPaymentId ? "matched" : "unmatched"}
-                          </Badge>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+              <p className="text-mist/80 leading-relaxed">
+                Membership activates automatically only after the signed bank event matches the screenshot-verified UTR, amount, payee and same-day transaction date.
+              </p>
+              <div className="flex justify-end">
+                <button type="button" onClick={() => setBankModalOpen(false)} className="btn-ghost px-4 py-2 rounded-xl text-xs min-h-[40px]">
+                  Close
+                </button>
+              </div>
             </div>
           </Modal>
         )}
@@ -1936,25 +1667,6 @@ export default function Payments() {
                                   <Eye className="w-3 h-3" />
                                   <span>View Screenshot (2 min signed link)</span>
                                 </button>
-                                {inspectPayment.status !== "verified" && pr.verificationStatus !== "verified" && (
-                                  <button
-                                    type="button"
-                                    disabled={bankSubmitting}
-                                    onClick={() =>
-                                      void handleReconcileBankTx({
-                                        utr: pr.utr,
-                                        amountPaise:
-                                          inspectPayment.amountPaise ??
-                                          Math.round(inspectPayment.amount * 100),
-                                        orderRef: inspectPayment.datevraOrderId,
-                                        narration: `Matched verified bank credit against proof ${pr.id}`,
-                                      })
-                                    }
-                                    className="btn-gold rounded-lg px-3 py-1.5 text-[0.7rem] font-medium inline-flex items-center gap-1.5 disabled:opacity-40"
-                                  >
-                                    <CheckCircle2 className="w-3 h-3" />
-                                    <span>Record Verified Bank Transaction</span>
-                                  </button>
                                 )}
                               </div>
 
