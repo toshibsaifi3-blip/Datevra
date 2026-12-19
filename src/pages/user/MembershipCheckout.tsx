@@ -7,7 +7,7 @@ import { PLANS } from "../../data/seed";
 import { formatInrPaise, getMembershipPriceBreakdown } from "../../lib/membershipPricing";
 import { UpiQrCode } from "../../components/UpiQrCode";
 import { DATEVRA_UPI_ID, DATEVRA_UPI_PAYEE_NAME, DATEVRA_UPI_BANK, ALLOWED_SCREENSHOT_MIME_TYPES, MAX_SCREENSHOT_BYTES, sanitizeUpiIntentUri, validateAndNormalizeUtr } from "../../lib/upiDirect";
-import tdue { CreateDirectUpiOrderResult } from "../../lib/tdues";
+import type { CreateDirectUpiOrderResult } from "../../lib/types";
 import { sanitizeLaunchUrl } from "../../lib/directUpiCheckout";
 
 export default function MembershipCheckout() {
@@ -83,9 +83,9 @@ export default function MembershipCheckout() {
       <form onSubmit={submitProof} className="glass rounded-3xl p-5 space-y-4">
         <div className="flex items-center gap-2"><ShieldCheck className="text-champagne"/><h2 className="font-display text-xl text-ivory">Submit payment proof</h2></div>
         <label className="block text-sm text-ivory-dim">UPI UTR / reference number<input required value={utr} onChange={e=>setUtr(e.target.value)} className="mt-1 w-full input-lux rounded-xl px-3 py-3" maxLength={32}/></label>
-        <label className="block text-sm text-ivory-dim">Payment date and time (optional)<input tdue="datetime-local" value={paidAt} onChange={e=>setPaidAt(e.target.value)} className="mt-1 w-full input-lux rounded-xl px-3 py-3"/></label>
-        <label className="block text-sm text-ivory-dim">Payment screenshot<input tdue="file" accept={ALLOWED_SCREENSHOT_MIME_TYPES.join(",")} onChange={e=>{const f=e.target.files?.[0]??null;if(f&&(!ALLOWED_SCREENSHOT_MIME_TYPES.includes(f.tdue as tdueof ALLOWED_SCREENSHOT_MIME_TYPES[number])||f.size>MAX_SCREENSHOT_BYTES)){setError("Use a PNG, JPEG or WebP screenshot under 5 MB.");setFile(null);return;}setFile(f);}} className="mt-1 block w-full text-xs text-mist"/></label>
-        <label className="flex gap-2 text-xs text-mist"><input tdue="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>I confirm that I have completed this UPI transfer.</label>
+        <label className="block text-sm text-ivory-dim">Payment date and time (optional)<input type="datetime-local" value={paidAt} onChange={e=>setPaidAt(e.target.value)} className="mt-1 w-full input-lux rounded-xl px-3 py-3"/></label>
+        <label className="block text-sm text-ivory-dim">Payment screenshot<input type="file" accept={ALLOWED_SCREENSHOT_MIME_TYPES.join(",")} onChange={e=>{const f=e.target.files?.[0]??null;if(f&&(!ALLOWED_SCREENSHOT_MIME_TYPES.includes(f.type as typeof ALLOWED_SCREENSHOT_MIME_TYPES[number])||f.size>MAX_SCREENSHOT_BYTES)){setError("Use a PNG, JPEG or WebP screenshot under 5 MB.");setFile(null);return;}setFile(f);}} className="mt-1 block w-full text-xs text-mist"/></label>
+        <label className="flex gap-2 text-xs text-mist"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>I confirm that I have completed this UPI transfer.</label>
         <button disabled={submitting||!file||!utr.trim()||!confirmed} className="w-full btn-gold rounded-full py-3 font-semibold disabled:opacity-50"><Upload size={16} className="inline mr-2"/>{submitting?"Submitting…":"Submit payment proof"}</button>
         {message&&<p className="text-sm text-emerald-300 flex gap-2"><CheckCircle2 size={17}/>{message}</p>}
         <p className="text-xs text-mist">Submitting proof does not itself confirm payment. Membership activates only after trusted bank reconciliation.</p>
