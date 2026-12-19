@@ -375,6 +375,10 @@ export default function Payments() {
 
   // Payment Verification with in-flight guard
   const onVerify = async (p: Payment) => {
+    if (p.gateway === "direct_upi") {
+      toast("Direct UPI activates automatically only after signed bank reconciliation.", "gold");
+      return;
+    }
     if (submittingIds.has(p.id)) return;
 
     setSubmittingIds((prev) => new Set(prev).add(p.id));
@@ -1049,7 +1053,7 @@ export default function Payments() {
                               <span>Details</span>
                             </button>
 
-                            {/* Verify Action (Direct UPI requires explicit UTR/bank review inside Details modal) */}
+                            {/* Generic gateway verification; direct UPI is bank-feed only. */}
                             {p.status === "pending" && p.gateway === "direct_upi" && (
                               <button
                                 type="button"
