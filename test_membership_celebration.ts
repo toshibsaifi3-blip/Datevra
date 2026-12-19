@@ -183,10 +183,9 @@ test("C3: Missing RPC errors (PGRST202, 42883) and invalid/empty responses throw
 
   // Confirm supabase/db.ts delegates to unwrapCelebrationAckRpcResult and has no PGRST202/42883 silent fallback
   const supabaseDbSrc = read("src/lib/supabase/db.ts");
-  const fnSlice = supabaseDbSrc.slice(
-    supabaseDbSrc.indexOf("async function acknowledgeMembershipCelebration"),
-    supabaseDbSrc.indexOf("/* ---------------- outside-Delhi vouchers"),
-  );
+  const fnStart = supabaseDbSrc.indexOf("async function acknowledgeMembershipCelebration");
+  const fnEnd = supabaseDbSrc.indexOf("\n}", fnStart) + 2;
+  const fnSlice = supabaseDbSrc.slice(fnStart, fnEnd);
   assert.match(fnSlice, /unwrapCelebrationAckRpcResult/);
   assert.doesNotMatch(fnSlice, /new Date\(\)\.toISOString\(\)/);
 });
