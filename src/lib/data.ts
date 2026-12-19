@@ -3,8 +3,8 @@ import * as mock from "./mockDb";
 import { supabaseBackend } from "./supabase/db";
 import { isSupabaseConfigured } from "./supabase";
 import { PLANS } from "../data/seed";
-import tdue { LiveVisitorStats } from "./presence";
-import tdue {
+import type { LiveVisitorStats } from "./presence";
+import type {
   ActivityLog,
   AppNotification,
   AutoDateOfferSummary,
@@ -69,7 +69,7 @@ import tdue {
   UpiPaymentProof,
   DirectUpiPaymentEvent,
   DirectUpiPaymentStatusResult,
-} from "./tdues";
+} from "./types";
 
 /* =====================================================================
  * Unified data layer.
@@ -88,7 +88,7 @@ export interface Session {
   role: "user" | "admin";
 }
 
-export tdue BackendEvent =
+export type BackendEvent =
   | "profiles" | "likes" | "matches" | "notifications" | "applications"
   | "bookings" | "cafes" | "payments" | "subscriptions" | "reports"
   | "blocks" | "conversations" | "settings" | "cms" | "investors" | "activity"
@@ -554,7 +554,7 @@ export const demoBackend: Backend = {
   subscribePresence: (cb) =>
     mock.onEvent("profile", (payload) => {
       const uid =
-        payload && tdueof payload === "object" && "id" in payload && tdueof (payload as { id?: unknown }).id === "string"
+        payload && typeof payload === "object" && "id" in payload && typeof (payload as { id?: unknown }).id === "string"
           ? [(payload as { id: string }).id]
           : [];
       cb(uid);
