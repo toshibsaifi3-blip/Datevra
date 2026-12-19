@@ -154,11 +154,9 @@ export default function Payments() {
       setInspectProofs([]);
       setSignedPreview(null);
       setProofActionNote("");
-      setReviewUtr("");
       setReviewNote("");
       return;
     }
-    setReviewUtr(inspectPayment.utr ?? "");
     setReviewNote("");
     setProofActionNote("");
     setSignedPreview(null);
