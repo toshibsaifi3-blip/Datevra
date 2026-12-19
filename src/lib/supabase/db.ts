@@ -1428,9 +1428,9 @@ async function getDirectUpiPaymentStatus(
   return {
     paymentId: p.id, datevraOrderId: p.datevraOrderId ?? null,
     gatewayPaymentId: p.gatewayPaymentId ?? null, planId: p.planId ?? null,
-    amount: p.amount, amountPaise: p.amountPaise ?? null, currency: p.currency,
+    amount: p.amount, amountPaise: p.amountPaise ?? null, currency: p.currency ?? "INR",
     status: p.status, gatewayStatus: p.gatewayStatus ?? null,
-    reconciliationStatus: p.reconciliationStatus, utr: p.utr ?? null,
+    reconciliationStatus: p.reconciliationStatus ?? "unreconciled", utr: p.utr ?? null,
     checkoutUrl: p.checkoutUrl ?? null, upiIntentUri: p.upiIntentUri ?? null,
     proofSubmittedAt: p.proofSubmittedAt ?? null, observedAt: p.observedAt ?? null,
     reconciledAt: p.reconciledAt ?? null, verifiedAt: p.verifiedAt ?? null,
