@@ -1517,6 +1517,7 @@ async function submitUpiPaymentProof(
     proof: mapUpiPaymentProof((payload.proof ?? {}) as Row),
     autoReconciled: Boolean(payload.auto_reconciled),
     passCode: typeof payload.pass_code === "string" ? payload.pass_code : null,
+    passIssued: payload.pass_issued === true,
     membershipActivated: payload.membership_activated === true,
     bankTransactionId:
       typeof payload.bank_transaction_id === "string" ? payload.bank_transaction_id : null,
