@@ -413,8 +413,7 @@ UPDATE public.payments
     'queued', v_queued
   );
 END;
-$function$
-
+$function$;
 
 CREATE OR REPLACE FUNCTION public.service_submit_direct_upi_payment_proof(p_payment_id uuid, p_user_id uuid, p_datevra_order_id text, p_utr text, p_screenshot_storage_path text, p_screenshot_sha256 text, p_screenshot_mime_type text, p_screenshot_file_size integer, p_paid_at_claimed timestamp with time zone, p_user_confirmed_paid boolean, p_ocr_extracted_utr text, p_ocr_payment_date date, p_ocr_amount_paise bigint, p_ocr_confidence numeric, p_ai_generated_probability numeric, p_edited_or_composited_probability numeric, p_image_analysis jsonb)
  RETURNS jsonb
