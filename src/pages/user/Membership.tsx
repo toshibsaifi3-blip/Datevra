@@ -489,6 +489,7 @@ export default function Membership() {
   };
 
   const resetProofForm = () => {
+    setIssuedPaymentPassCode(null);
     setProofUtr("");
     setProofPaidAt("");
     setProofFile(null);
@@ -869,6 +870,23 @@ export default function Membership() {
                     </div>
                     <p className="text-sm text-ivory font-medium">{bannerPresentation.headline}</p>
                     <p className="text-xs text-mist leading-relaxed">{bannerPresentation.detail}</p>
+                    {bannerStatus.membershipPassCode && (
+                      <div className="mt-3 rounded-xl border border-champagne/25 bg-champagne/5 p-3 space-y-2">
+                        <p className="text-xs text-mist">Your one-time membership passcode</p>
+                        <p className="font-mono text-lg tracking-wider text-champagne break-all">{bannerStatus.membershipPassCode}</p>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await navigator.clipboard.writeText(bannerStatus.membershipPassCode!);
+                            setCopiedField("membership-pass");
+                          }}
+                          className="btn-gold rounded-full px-4 py-2 text-xs font-semibold"
+                        >
+                          {copiedField === "membership-pass" ? "Copied" : "Copy passcode"}
+                        </button>
+                        <p className="text-[0.7rem] text-mist">Redeem once to start your membership. No expiry date.</p>
+                      </div>
+                    )}
                     {statusError && (
                       <p className="text-xs text-rose-300 flex items-center gap-1.5 pt-1">
                         <AlertCircle className="w-3.5 h-3.5 shrink-0" />
