@@ -451,6 +451,7 @@ export interface DirectUpiPaymentStatusResult {
   reconciledAt: string | null;
   verifiedAt: string | null;
   manualReviewReason: string | null;
+  membershipPassCode?: string | null;
 }
 
 export type UpiProofVerificationStatus = "pending_review" | "flagged" | "verified" | "rejected";
@@ -520,6 +521,8 @@ export interface SubmitUpiProofResult {
   proof: UpiPaymentProof;
   autoReconciled: boolean;
   bankTransactionId?: string | null;
+  passCode?: string | null;
+  membershipActivated?: boolean;
 }
 
 export interface BankReconcileInput {
