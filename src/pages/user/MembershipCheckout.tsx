@@ -24,6 +24,8 @@ export default function MembershipCheckout() {
   const [confirmed, setConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
+  const [passCode, setPassCode] = useState("");
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -43,8 +45,9 @@ export default function MembershipCheckout() {
     const refreshPaymentStatus = async () => {
       try {
         const status = await db.getDirectUpiPaymentStatus({ paymentId: order.paymentId }, user.id);
-        if (!cancelled && status.status === "verified") {
-          setMessage("Payment confirmed. Your membership is active.");
+        if (!cancelled && status.status === "verified" && status.membershipPassCode) {
+          setPassCode(status.membershipPassCode);
+          setMessage("Payment verified. Your membership pass is ready to redeem.");
         }
       } catch {
         // Keep the pending message until a trusted bank reconciliation is available.
@@ -78,7 +81,8 @@ export default function MembershipCheckout() {
     try {
       const result = await db.submitUpiPaymentProof({ paymentId: order.paymentId, datevraOrderId: order.datevraOrderId, utr: checkedUtr.normalized, confirmedPaid: true, paidAt: paidAt ? new Date(paidAt).toISOString() : null, file }, user.id);
       setFile(null); setUtr(""); setPaidAt(""); setConfirmed(false);
-      setMessage(result.autoReconciled ? "Payment matched with bank records. Your membership is active." : "Payment proof submitted. Membership activates only after bank verification.");
+      if (result.passCode) setPassCode(result.passCode);
+      setMessage(result.passCode ? "Payment verified. Your one-time membership pass is ready." : "Payment proof submitted. Verification is in progress.");
     } catch (err) { setError(err instanceof Error ? err.message : "Could not submit payment proof."); }
     finally { setSubmitting(false); }
   };
@@ -107,7 +111,8 @@ export default function MembershipCheckout() {
         <label className="flex gap-2 text-xs text-mist"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>I confirm that I have completed this UPI transfer.</label>
         <button disabled={submitting||!file||!utr.trim()||!confirmed} className="w-full btn-gold rounded-full py-3 font-semibold disabled:opacity-50"><Upload size={16} className="inline mr-2"/>{submitting?"Submitting…":"Submit payment proof"}</button>
         {message&&<p className="text-sm text-emerald-300 flex gap-2"><CheckCircle2 size={17}/>{message}</p>}
-        <p className="text-xs text-mist">Submitting proof does not itself confirm payment. Membership activates only after trusted bank reconciliation.</p>
+        {passCode && <div className="rounded-2xl border border-champagne/30 bg-champagne/5 p-4 space-y-3"><p className="text-sm text-ivory font-semibold">Your membership passcode</p><p className="font-mono text-lg sm:text-xl tracking-wider text-champagne break-all">{passCode}</p><button type="button" onClick={async()=>{await navigator.clipboard.writeText(passCode);setCopied(true);}} className="btn-gold rounded-full px-5 py-2 text-sm font-semibold">{copied ? "Copied" : "Copy passcode"}</button><p className="text-xs text-mist">Redeem this code in Membership to start your plan. It can be redeemed once and has no expiry date.</p></div>}
+        <p className="text-xs text-mist">Your membership starts when you redeem the passcode. Keep the code safe until then.</p>
       </form>
     </section>}
   </main>;
