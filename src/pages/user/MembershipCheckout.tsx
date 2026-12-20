@@ -50,7 +50,7 @@ export default function MembershipCheckout() {
           setMessage("Payment verified. Your membership pass is ready to redeem.");
         }
       } catch {
-        // Keep the pending message until a trusted bank reconciliation is available.
+        // Keep polling until the verified membership pass is available.
       }
     };
     const unsubscribe = db.subscribe("payments", () => { void refreshPaymentStatus(); });
