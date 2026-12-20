@@ -1334,11 +1334,28 @@ export default function Membership() {
 
                 {/* UTR + Screenshot Submission Form */}
                 {trackedStatus?.status === "verified" ? (
-                  <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-sm text-emerald-200 flex items-center gap-2.5">
-                    <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-                    <span>
-                      Bank payment verified! Your {checkoutPlan.name} membership is active.
-                    </span>
+                  <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-sm text-emerald-200 space-y-3">
+                    <div className="flex items-center gap-2.5">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                      <span>Payment verified! Your {checkoutPlan.name} membership pass is ready.</span>
+                    </div>
+                    {trackedStatus.membershipPassCode && (
+                      <div className="rounded-xl border border-champagne/25 bg-black/20 p-3 space-y-2">
+                        <p className="text-xs text-mist">Your one-time membership passcode</p>
+                        <p className="font-mono text-lg tracking-wider text-champagne break-all">{trackedStatus.membershipPassCode}</p>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await navigator.clipboard.writeText(trackedStatus.membershipPassCode!);
+                            setCopiedField("membership-pass");
+                          }}
+                          className="btn-gold rounded-full px-4 py-2 text-xs font-semibold"
+                        >
+                          {copiedField === "membership-pass" ? "Copied" : "Copy passcode"}
+                        </button>
+                        <p className="text-[0.7rem] text-mist">Redeem this code to start your membership. It can be used once and has no expiry date.</p>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <form
