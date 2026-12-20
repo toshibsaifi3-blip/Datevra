@@ -678,7 +678,7 @@ export default function Membership() {
       await fetchDirectUpiStatus({ paymentId: activeOrder.paymentId }, true);
       refreshData();
 
-      if (result.autoReconciled) {
+      if (result.passIssued || result.passCode) {
         toast(result.passCode ? "Payment verified. Your one-time membership passcode is ready to copy and redeem." : "Payment verified. Your membership pass is being prepared.", "gold");
       } else if (result.proof.duplicateScreenshotDetected || result.proof.verificationStatus === "flagged") {
         toast("Proof received and flagged for additional verification review.", "rose");
