@@ -522,6 +522,7 @@ export interface SubmitUpiProofResult {
   autoReconciled: boolean;
   bankTransactionId?: string | null;
   passCode?: string | null;
+  passIssued?: boolean;
   membershipActivated?: boolean;
 }
 
