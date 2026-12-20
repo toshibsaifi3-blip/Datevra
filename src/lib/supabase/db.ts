@@ -1425,7 +1425,10 @@ async function getDirectUpiPaymentStatus(
   const res = await query.maybeSingle();
   if (res.error || !res.data) throw new Error(res.error?.message || "Direct UPI payment was not found.");
   const p = mapPayment(res.data as Row);
+  const passRes = await sb().from("membership_passes").select("code").eq("source_payment_id", p.id).eq("issued_to_user_id", caller).maybeSingle();
+  if (passRes.error) throw new Error(`Could not load your membership pass: ${passRes.error.message}`);
   return {
+    membershipPassCode: typeof passRes.data?.code === "string" ? passRes.data.code : null,
     paymentId: p.id, datevraOrderId: p.datevraOrderId ?? null,
     gatewayPaymentId: p.gatewayPaymentId ?? null, planId: p.planId ?? null,
     amount: p.amount, amountPaise: p.amountPaise ?? null, currency: p.currency ?? "INR",
@@ -1513,6 +1516,8 @@ async function submitUpiPaymentProof(
   return {
     proof: mapUpiPaymentProof((payload.proof ?? {}) as Row),
     autoReconciled: Boolean(payload.auto_reconciled),
+    passCode: typeof payload.pass_code === "string" ? payload.pass_code : null,
+    membershipActivated: payload.membership_activated === true,
     bankTransactionId:
       typeof payload.bank_transaction_id === "string" ? payload.bank_transaction_id : null,
   };
