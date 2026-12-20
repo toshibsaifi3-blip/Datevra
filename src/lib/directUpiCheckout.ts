@@ -23,11 +23,11 @@ export function describeDirectUpiPaymentStatus(input: {
 
   if (input.status === "verified" && (rec === "reconciled" || gw === "RECONCILED" || !rec)) {
     return {
-      label: "Reconciled & Active",
+      label: "Pass Ready",
       tone: "green",
-      headline: "Payment Verified & Membership Active",
-      detail: "Your UPI payment has been reconciled against bank settlement and your membership is active.",
-      isActivated: true,
+      headline: "Payment Verified — Membership Pass Ready",
+      detail: "Your one-time membership passcode is ready. Redeem it to start your membership.",
+      isActivated: false,
       isFinal: true,
       canRetry: false,
       isObservedPendingReconciliation: false,
@@ -129,7 +129,7 @@ export function describeDirectUpiPaymentStatus(input: {
     tone: "gold",
     headline: "Complete Payment on the UPI Checkout Page",
     detail:
-      "Once you complete payment with your UPI app, Datevra will verify the settled transaction and activate your membership automatically.",
+      "After you submit your UTR and screenshot, Datevra checks the payment proof and issues a one-time membership passcode. Redeem it to start your membership.",
     isActivated: false,
     isFinal: false,
     canRetry: false,
