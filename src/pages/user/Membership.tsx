@@ -116,6 +116,7 @@ export default function Membership() {
   const [proofError, setProofError] = useState<string | null>(null);
   const [submittedProof, setSubmittedProof] = useState<UpiPaymentProof | null>(null);
   const [existingProofs, setExistingProofs] = useState<UpiPaymentProof[]>([]);
+  const [issuedPaymentPassCode, setIssuedPaymentPassCode] = useState<string | null>(null);
 
   const [celebrationState, setCelebrationState] = useState<{
     ownerUserId: string;
@@ -181,6 +182,7 @@ export default function Membership() {
         const res = await db.getDirectUpiPaymentStatus(lookup, user.id);
         if (!mountedRef.current) return;
         setTrackedStatus(res);
+        if (res.membershipPassCode) setIssuedPaymentPassCode(res.membershipPassCode);
         if (res.status === "verified") {
           refreshData();
           await refresh().catch(() => undefined);
@@ -667,6 +669,7 @@ export default function Membership() {
       );
       if (!mountedRef.current) return;
       setSubmittedProof(result.proof);
+      if (result.passCode) setIssuedPaymentPassCode(result.passCode);
       setExistingProofs((prev) => [result.proof, ...prev.filter((p) => p.id !== result.proof.id)]);
       setProofFile(null);
       setProofUtr("");
@@ -676,11 +679,11 @@ export default function Membership() {
       refreshData();
 
       if (result.autoReconciled) {
-        toast("Payment matched against bank records and your membership is active!", "gold");
+        toast(result.passCode ? "Payment verified. Your one-time membership passcode is ready to copy and redeem." : "Payment verified. Your membership pass is being prepared.", "gold");
       } else if (result.proof.duplicateScreenshotDetected || result.proof.verificationStatus === "flagged") {
         toast("Proof received and flagged for additional verification review.", "rose");
       } else {
-        toast("Payment proof submitted. Awaiting bank verification.", "gold");
+        toast("Payment proof submitted. Your UTR and screenshot are being checked.", "gold");
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Could not submit payment proof.";
@@ -1376,11 +1379,29 @@ export default function Membership() {
                         <span>
                           Proof submitted for UTR <strong className="font-mono">{submittedProof.utr}</strong>.{" "}
                           {submittedProof.verificationStatus === "verified"
-                            ? "Automatically matched against bank records!"
+                            ? "Payment checks passed. Your membership pass is ready to redeem."
                             : submittedProof.duplicateScreenshotDetected
                               ? "Warning: this screenshot matched an earlier submission and has been flagged for manual review."
-                              : "Awaiting verification against our bank statement."}
+                               : "Checking the submitted UTR and screenshot."}
                         </span>
+                      </div>
+                    )}
+
+                    {issuedPaymentPassCode && (
+                      <div className="rounded-2xl border border-champagne/30 bg-champagne/5 p-4 space-y-3">
+                        <p className="text-xs uppercase tracking-[0.16em] text-rosegold font-semibold">Your one-time membership passcode</p>
+                        <p className="font-mono text-lg sm:text-xl tracking-wider text-champagne break-all">{issuedPaymentPassCode}</p>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await navigator.clipboard.writeText(issuedPaymentPassCode);
+                            setCopiedField("membership-pass");
+                          }}
+                          className="btn-gold rounded-full px-5 py-2 text-xs font-semibold"
+                        >
+                          {copiedField === "membership-pass" ? "Copied" : "Copy passcode"}
+                        </button>
+                        <p className="text-[0.7rem] text-mist">Redeem this code on the Membership page to start your plan. It can be redeemed once and never expires.</p>
                       </div>
                     )}
 
@@ -1437,7 +1458,7 @@ export default function Membership() {
                           {formatInrPaise(activeOrder.amountPaise)}
                         </strong>{" "}
                         to {DATEVRA_UPI_PAYEE_NAME} ({DATEVRA_UPI_ID}) and understand my membership
-                        activates only after bank verification.
+                        starts when you redeem the membership passcode.
                       </span>
                     </label>
 
