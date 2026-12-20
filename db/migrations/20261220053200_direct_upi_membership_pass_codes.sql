@@ -436,7 +436,7 @@ DECLARE
     jsonb_build_object(
       'code', 'UNVERIFIED_EVIDENCE',
       'severity', 'low',
-      'message', 'Customer UTR and screenshot require independent bank-statement confirmation.'
+      'message', 'UTR and screenshot are checked by Datevra before a one-time membership pass is issued.'
     )
   );
   v_risk                integer := 0;
@@ -641,8 +641,8 @@ BEGIN
          reconciliation_status = 'manual_review_required',
          proof_submitted_at = v_now,
          manual_review_reason = CASE
-           WHEN v_dup_screenshot THEN 'Duplicate screenshot hash flagged; awaiting bank-statement reconciliation.'
-           ELSE 'UTR and screenshot submitted; awaiting independent bank-statement reconciliation.'
+           WHEN v_dup_screenshot THEN 'Duplicate screenshot hash flagged for manual review.'
+           ELSE 'UPI proof submitted; automated screenshot and UTR checks are complete or under review.'
          END,
          updated_at = v_now
    WHERE id = v_payment.id
@@ -657,7 +657,7 @@ BEGIN
     CASE WHEN v_dup_screenshot THEN 'PROOF_SUBMITTED_FLAGGED' ELSE 'PROOF_SUBMITTED' END,
     'MANUAL_REVIEW', 'manual_review_required', 'AWAITING_BANK_RECONCILIATION', v_clean_utr,
     'member', p_user_id,
-    'Submitted UTR and screenshot proof (risk_score=' || v_risk::text || '). Not verified until bank credit matches.',
+    'Submitted UTR and screenshot proof (risk_score=' || v_risk::text || '). Pass issuance depends on all automated checks passing.',
     v_now
   );
 
@@ -677,8 +677,9 @@ BEGIN
 
     RETURN jsonb_build_object(
       'proof', to_jsonb(v_proof),
-      'auto_reconciled', true,
+      'auto_reconciled', false,
       'membership_activated', false,
+      'pass_issued', true,
       'membership_pass', v_activation,
       'pass_code', v_activation->>'pass_code'
     );
@@ -692,4 +693,3 @@ BEGIN
 
 END;
 $function$
-
