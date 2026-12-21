@@ -4,23 +4,17 @@ import fs from "node:fs";
 import path from "node:path";
 import QRCode from "qrcode";
 import {
-  TICKET_REVEAL_DURATION_MS,
   buildTicketQrPayload,
   formatSeatLabel,
   formatTicketDate,
   formatTicketTime,
   getTicketGreetingFirstName,
-  getTicketRevealStorageKey,
-  hasSeenTicketReveal,
   hasVerifiableTicketQr,
   isTicketIssued,
   isValidTicketQrToken,
-  markTicketRevealSeen,
   parseTicketQrPayload,
   sanitizeExternalTicketUrl,
-  shouldAutoPlayTicketReveal,
   type MovieTicketRequestRecord,
-  type StorageLike,
 } from "./src/lib/movieTicket";
 import {
   DATEVRA_UPI_ID,
@@ -224,8 +218,8 @@ describe("Change 2 — Digital KING movie ticket helpers, QR security, and DB mi
     assert.equal(sanitizeExternalTicketUrl(""), null);
   });
 
-  it("enforces security invariants in migration 064_movie_ticket_digital_pass.sql", () => {
-    const sql = read("db/migrations/064_movie_ticket_digital_pass.sql");
+  it("enforces security invariants in migration 080_movie_ticket_digital_pass.sql", () => {
+    const sql = read("db/migrations/080_movie_ticket_digital_pass.sql");
     assert.equal(sql.includes("check (seat_count between 1 and 10)"), true);
     assert.equal(sql.includes("movie_ticket_requests_qr_token_uidx"), true);
     assert.equal(sql.includes("gen_random_uuid()"), true);
@@ -241,110 +235,76 @@ describe("Change 2 — Digital KING movie ticket helpers, QR security, and DB mi
     assert.equal(sql.includes("extensions.gen_random_bytes"), false);
   });
 
-  it("wires KingMovieTicketCard, KingMovieTicketRevealOverlay portal, global host, FreeMovieTicket, and MovieTicketRequests cleanly", () => {
+  it("keeps FreeMovieTicket and KingMovieTicketCard strictly static with zero reveal animations or overlays", () => {
     const card = read("src/components/KingMovieTicketCard.tsx");
-    const overlay = read("src/components/KingMovieTicketRevealOverlay.tsx");
-    const host = read("src/components/KingMovieTicketCelebrationHost.tsx");
     const layout = read("src/components/layout.tsx");
     const member = read("src/pages/user/FreeMovieTicket.tsx");
+    const helper = read("src/lib/movieTicket.ts");
     const admin = read("src/pages/admin/MovieTicketRequests.tsx");
 
+    // Deleted animation components must not exist
+    assert.equal(
+      fs.existsSync(path.join(ROOT, "src/components/KingMovieTicketRevealOverlay.tsx")),
+      false,
+    );
+    assert.equal(
+      fs.existsSync(path.join(ROOT, "src/components/KingMovieTicketCelebrationHost.tsx")),
+      false,
+    );
+
+    // Zero reveal host or replay references anywhere in ticket/layout code
+    assert.equal(layout.includes("KingMovieTicketCelebrationHost"), false);
+    assert.equal(helper.includes("TICKET_REVEAL_DURATION_MS"), false);
+    assert.equal(helper.includes("KING_TICKET_REVEAL_EVENT"), false);
+    assert.equal(helper.includes("shouldAutoPlayTicketReveal"), false);
+    assert.equal(helper.includes("triggerKingTicketReplay"), false);
+    assert.equal(getTicketGreetingFirstName("Aarav Sharma"), "Aarav");
+    assert.equal(getTicketGreetingFirstName("   Meera  "), "Meera");
+    assert.equal(getTicketGreetingFirstName(""), "there");
+
+    // Static issued ticket pass card preserves real QR and reference controls
     assert.equal(card.includes("king_movie_keyart_1797889951943.jpg"), true);
     assert.equal(card.includes("Ticket Confirmed!"), true);
     assert.equal(card.includes("E-Ticket"), true);
     assert.equal(card.includes("buildTicketQrPayload"), true);
     assert.equal(card.includes("QRCode.toDataURL"), true);
     assert.equal(card.includes("QR pending issuance"), true);
-    assert.equal(card.includes("Replay reveal"), true);
-    assert.equal(card.includes("overflow-hidden"), true);
+    assert.equal(card.includes("Save QR Pass"), true);
+    assert.equal(card.includes("Copy Ref"), true);
+    assert.equal(card.includes("framer-motion"), false);
+    assert.equal(card.includes("Replay reveal"), false);
+    assert.equal(card.includes("onReplayReveal"), false);
     assert.equal(card.includes("style={{"), false);
     assert.equal(card.includes("ALEXEI VOLKOV"), false);
     assert.equal(card.includes("Hi Toshib"), false);
     assert.equal(card.includes("api.qrserver.com"), false);
     assert.equal(card.includes("noopener noreferrer"), true);
 
-    assert.equal(overlay.includes("createPortal"), true);
-    assert.equal(overlay.includes("document.body"), true);
-    assert.equal(overlay.includes("z-[9999]"), true);
-    assert.equal(overlay.includes("TICKET_REVEAL_DURATION_MS"), true);
-    assert.equal(overlay.includes("useReducedMotion"), true);
-    assert.equal(overlay.includes('role="dialog"'), true);
-    assert.equal(overlay.includes("Skip"), true);
-    assert.equal(overlay.includes("View My Ticket"), true);
-    assert.equal(overlay.includes("Escape"), true);
-    assert.equal(overlay.includes("[perspective:1400px]"), true);
-    assert.equal(overlay.includes("rotateY: [-102, 7, 0]"), true);
-    assert.equal(overlay.includes("KingMovieTicketFoilPass"), true);
-    assert.equal(overlay.includes("style={{"), false);
-    assert.equal(overlay.includes("Hi Toshib"), false);
-    assert.equal(overlay.includes(".insert("), false);
-    assert.equal(overlay.includes(".update("), false);
-
-    assert.equal(host.includes("shouldAutoPlayTicketReveal"), true);
-    assert.equal(host.includes("markTicketRevealSeen"), true);
-    assert.equal(host.includes("postgres_changes"), true);
-    assert.equal(host.includes("KING_TICKET_REVEAL_EVENT"), true);
-    assert.equal(host.includes('navigate("/free-movie-ticket")'), true);
-    assert.equal(host.includes(".insert("), false);
-    assert.equal(host.includes(".update("), false);
-
-    assert.equal(layout.includes("<KingMovieTicketCelebrationHost />"), true);
-
+    // Static two-column FreeMovieTicket layout preserves required headings and functionality
+    assert.equal(member.includes("Ticket benefit"), true);
+    assert.equal(member.includes("For Datevra members"), true);
+    assert.equal(member.includes("Limited availability"), true);
+    assert.equal(member.includes("Request form"), true);
+    assert.equal(member.includes("Claim your free ticket"), true);
+    assert.equal(member.includes("Submission is a request, not a confirmed ticket."), true);
+    assert.equal(member.includes("Your request status"), true);
+    assert.equal(member.includes("Your request is under manual review. Ticket details will appear here once approved and issued."), true);
     assert.equal(member.includes("KingMovieTicketCard"), true);
-    assert.equal(member.includes("triggerKingTicketReplay"), true);
-    assert.equal(member.includes("onReplayReveal"), true);
+    assert.equal(member.includes("framer-motion"), false);
+    assert.equal(member.includes("triggerKingTicketReplay"), false);
+    assert.equal(member.includes("onReplayReveal"), false);
+    assert.equal(member.includes("Replay reveal"), false);
     assert.equal(member.includes("postgres_changes"), true);
     assert.equal(member.includes("isTicketIssued(latest)"), true);
     assert.equal(member.includes('status==="approved"'), true);
     assert.equal(member.includes("pb-24"), true);
 
+    // Admin validation flow untouched
     assert.equal(admin.includes("admin_validate_movie_ticket"), true);
     assert.equal(admin.includes("admin_check_in_movie_ticket"), true);
     assert.equal(admin.includes("seat_count"), true);
     assert.equal(admin.includes("Ticket URL (optional)"), true);
     assert.equal(admin.includes("noopener noreferrer"), true);
-  });
-
-  it("plays reveal animation strictly once per newly issued ticket and never on refresh or unissued status", () => {
-    const store = new Map<string, string>();
-    const memoryStorage: StorageLike = {
-      getItem: (k) => store.get(k) ?? null,
-      setItem: (k, v) => { store.set(k, v); },
-    };
-
-    assert.ok(TICKET_REVEAL_DURATION_MS >= 5000 && TICKET_REVEAL_DURATION_MS <= 6000);
-    assert.equal(getTicketGreetingFirstName("Aarav Sharma"), "Aarav");
-    assert.equal(getTicketGreetingFirstName("   Meera  "), "Meera");
-    assert.equal(getTicketGreetingFirstName(""), "there");
-
-    const issued = makeTicket();
-    const pending = makeTicket({ status: "pending" });
-    const approvedOnly = makeTicket({ status: "approved" });
-    const secondTicket = makeTicket({
-      id: "req-2",
-      ticket_reference: "KNG-2026-0099",
-      ticket_qr_token: "DTVT-FEDCBA9876543210FEDCBA9876543210",
-    });
-
-    // Unissued requests must never auto-play
-    assert.equal(shouldAutoPlayTicketReveal("user-1", pending, memoryStorage), false);
-    assert.equal(shouldAutoPlayTicketReveal("user-1", approvedOnly, memoryStorage), false);
-
-    // Newly issued ticket plays on first presentation
-    assert.equal(shouldAutoPlayTicketReveal("user-1", issued, memoryStorage), true);
-    assert.equal(markTicketRevealSeen("user-1", issued, memoryStorage, "2026-12-21T14:00:00Z"), true);
-    assert.equal(hasSeenTicketReveal("user-1", issued, memoryStorage), true);
-
-    // Page refresh or revisit must NOT replay
-    assert.equal(shouldAutoPlayTicketReveal("user-1", issued, memoryStorage), false);
-
-    // Another member or a brand-new issued ticket still receives its own reveal
-    assert.equal(shouldAutoPlayTicketReveal("user-2", issued, memoryStorage), true);
-    assert.equal(shouldAutoPlayTicketReveal("user-1", secondTicket, memoryStorage), true);
-    assert.notEqual(
-      getTicketRevealStorageKey("user-1", issued),
-      getTicketRevealStorageKey("user-1", secondTicket),
-    );
   });
 
   it("ships clean generated KING key art file and removes old poster with fake credits", () => {

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { motion } from "framer-motion";
 import QRCode from "qrcode";
 import {
   Check,
@@ -9,7 +8,6 @@ import {
   ExternalLink,
   Heart,
   Mail,
-  RotateCcw,
   ShieldCheck,
 } from "lucide-react";
 import kingKeyArt from "../assets/images/king_movie_keyart_1797889951943.jpg";
@@ -26,8 +24,6 @@ interface KingMovieTicketCardProps {
   request: MovieTicketRequestRecord;
   /** Optional override matching the surface behind the ticket pass cutouts. */
   notchBgClassName?: string;
-  /** Optional callback to replay the full-screen cinematic reveal animation. */
-  onReplayReveal?: () => void;
 }
 
 export function useTicketQrDataUrl(qrToken: string | null | undefined) {
@@ -89,13 +85,10 @@ export interface KingMovieTicketFoilPassProps {
   qrDataUrl: string | null;
   qrError: boolean;
   notchBgClassName?: string;
-  /** Enables progressive cinematic reveal choreography inside the full-screen overlay. */
-  animated?: boolean;
-  reducedMotion?: boolean;
 }
 
 /**
- * Blush-champagne / rose-gold foil horizontal ticket pass modeled after the
+ * Static blush-champagne / rose-gold horizontal ticket pass matching the
  * Datevra KING reference pass: movie poster left, booking details center,
  * vertical dashed perforation, and high-contrast scannable E-Ticket QR stub right.
  */
@@ -105,8 +98,6 @@ export function KingMovieTicketFoilPass({
   qrDataUrl,
   qrError,
   notchBgClassName = "bg-[#160b14]",
-  animated = false,
-  reducedMotion = false,
 }: KingMovieTicketFoilPassProps) {
   const [artFailed, setArtFailed] = useState(false);
 
@@ -120,37 +111,9 @@ export function KingMovieTicketFoilPass({
   const ticketRef = request.ticket_reference?.trim() || "Pending";
   const isCheckedIn = Boolean(request.ticket_validated_at);
 
-  const shouldStagger = animated && !reducedMotion;
-
-  const revealItem = (delay: number) =>
-    shouldStagger
-      ? {
-          initial: { opacity: 0, y: 10 },
-          animate: { opacity: 1, y: 0 },
-          transition: { duration: 0.55, delay, ease: [0.22, 1, 0.36, 1] as const },
-        }
-      : { initial: false };
-
   return (
-    <div
-      className="relative w-full overflow-hidden rounded-[1.15rem] border border-[#f5d5cf]/55 text-[#1b1016] bg-[linear-gradient(118deg,#d7aba3_0%,#f3dad4_24%,#e8c3bd_48%,#f8e5df_72%,#d8ada6_100%)] shadow-[0_22px_50px_-20px_rgba(0,0,0,0.9),0_0_28px_-10px_rgba(232,140,174,0.45)]"
-    >
-      {/* Subtle animated rose-gold foil sheen sweep across completed pass */}
-      {!reducedMotion && (
-        <motion.div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 bg-gradient-to-r from-transparent via-white/50 to-transparent -skew-x-12 z-20"
-          initial={{ x: "0%" }}
-          animate={{ x: "420%" }}
-          transition={
-            animated
-              ? { duration: 1.25, delay: 3.75, ease: [0.22, 1, 0.36, 1] }
-              : { duration: 1.8, delay: 0.25, ease: [0.22, 1, 0.36, 1] }
-          }
-        />
-      )}
-
-      {/* Scalloped left/right edge notches matching physical reference pass */}
+    <div className="relative w-full overflow-hidden rounded-[1.15rem] border border-[#f5d5cf]/55 text-[#1b1016] bg-[linear-gradient(118deg,#d7aba3_0%,#f3dad4_24%,#e8c3bd_48%,#f8e5df_72%,#d8ada6_100%)] shadow-[0_18px_40px_-20px_rgba(0,0,0,0.9)]">
+      {/* Scalloped left/right edge notches */}
       <div
         aria-hidden="true"
         className="pointer-events-none hidden sm:flex flex-col justify-between py-5 absolute inset-y-0 -left-2.5 z-10"
@@ -168,16 +131,11 @@ export function KingMovieTicketFoilPass({
         <span className={`h-5 w-5 rounded-full ${notchBgClassName}`} />
       </div>
 
-      {/* Main ticket body: horizontal stub on sm+, clean stacked card on narrow mobile */}
-      <div className="relative z-[1] grid grid-cols-1 sm:grid-cols-[185px_minmax(0,1fr)_150px] md:grid-cols-[210px_minmax(0,1fr)_165px] items-stretch [perspective:900px]">
+      {/* Main ticket body */}
+      <div className="relative z-[1] grid grid-cols-1 sm:grid-cols-[185px_minmax(0,1fr)_150px] md:grid-cols-[210px_minmax(0,1fr)_165px] items-stretch">
         {/* Left: Movie poster */}
-        <motion.div
-          className="relative p-3 sm:py-3.5 sm:pl-5 sm:pr-3 flex items-stretch"
-          initial={shouldStagger ? { opacity: 0, scale: 0.94 } : false}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.65, delay: 1.55, ease: [0.22, 1, 0.36, 1] }}
-        >
-          <div className="relative w-full h-44 sm:h-auto sm:min-h-[146px] overflow-hidden rounded-xl border border-[#1b1016]/15 bg-[#120816] shadow-[0_10px_22px_-12px_rgba(18,8,22,0.75)]">
+        <div className="relative p-3 sm:py-3.5 sm:pl-5 sm:pr-3 flex items-stretch">
+          <div className="relative w-full h-44 sm:h-auto sm:min-h-[146px] overflow-hidden rounded-xl border border-[#1b1016]/15 bg-[#120816]">
             {!artFailed ? (
               <img
                 src={kingKeyArt}
@@ -193,32 +151,32 @@ export function KingMovieTicketFoilPass({
               className="absolute inset-0 bg-gradient-to-t from-[#120816]/90 via-[#120816]/20 to-transparent"
             />
             <div className="absolute inset-x-0 bottom-0 px-3 pb-2.5 text-center">
-              <p className="font-display text-2xl sm:text-[1.65rem] leading-none font-bold tracking-[0.2em] text-[#f9e7e1] drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] truncate">
+              <p className="font-display text-2xl sm:text-[1.65rem] leading-none font-bold tracking-[0.2em] text-[#f9e7e1] truncate">
                 {movieTitle}
               </p>
             </div>
           </div>
-        </motion.div>
+        </div>
 
         {/* Center: Dynamic booking fields */}
         <div className="px-4 pb-4 sm:py-4 sm:px-4 md:px-5 flex flex-col justify-between gap-3 min-w-0">
           <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 pb-2.5 border-b border-[#1b1016]/15">
-            <motion.div className="min-w-0" {...revealItem(2.05)}>
+            <div className="min-w-0">
               <p className="text-[11px] font-medium text-[#5d3d43]">Movie</p>
               <p className="text-xl sm:text-[1.35rem] leading-tight font-bold tracking-wide text-[#180d12] truncate">
                 {movieTitle}
               </p>
-            </motion.div>
-            <motion.div className="text-right shrink-0" {...revealItem(2.35)}>
+            </div>
+            <div className="text-right shrink-0">
               <p className="text-[11px] font-medium text-[#5d3d43]">Seats</p>
               <p className="text-xl sm:text-[1.35rem] leading-tight font-bold text-[#180d12]">
                 {seatCountDisplay}
               </p>
-            </motion.div>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-            <motion.div className="min-w-0" {...revealItem(2.6)}>
+            <div className="min-w-0">
               <p className="text-[11px] font-medium text-[#5d3d43]">Date</p>
               <p className="text-xs sm:text-[13px] font-semibold text-[#180d12] leading-snug break-words">
                 {formattedDate}
@@ -228,23 +186,18 @@ export function KingMovieTicketFoilPass({
                   {formattedTime}
                 </p>
               )}
-            </motion.div>
-            <motion.div className="min-w-0" {...revealItem(2.85)}>
+            </div>
+            <div className="min-w-0">
               <p className="text-[11px] font-medium text-[#5d3d43]">Venue</p>
               <p className="text-xs sm:text-[13px] font-semibold text-[#180d12] leading-snug break-words">
                 {venueLabel}
               </p>
-            </motion.div>
+            </div>
           </div>
         </div>
 
         {/* Right stub: Perforation divider + scannable E-Ticket QR */}
-        <motion.div
-          className="relative flex flex-col items-center justify-center px-5 py-4 sm:py-3.5 sm:pl-4 sm:pr-6 border-t-2 sm:border-t-0 sm:border-l-2 border-dashed border-[#4e3138]/40 origin-left"
-          initial={shouldStagger ? { opacity: 0, rotateY: -70 } : false}
-          animate={{ opacity: 1, rotateY: 0 }}
-          transition={{ duration: 0.85, delay: 3.05, ease: [0.22, 1, 0.36, 1] }}
-        >
+        <div className="relative flex flex-col items-center justify-center px-5 py-4 sm:py-3.5 sm:pl-4 sm:pr-6 border-t-2 sm:border-t-0 sm:border-l-2 border-dashed border-[#4e3138]/40">
           {/* Perforation edge notches on mobile horizontal seam */}
           <span
             aria-hidden="true"
@@ -266,31 +219,13 @@ export function KingMovieTicketFoilPass({
 
           {qrPayload && qrDataUrl ? (
             <>
-              <motion.div
-                className="relative rounded-xl bg-white p-2 shadow-[0_8px_20px_-10px_rgba(27,16,22,0.5)] ring-1 ring-[#1b1016]/10"
-                animate={
-                  shouldStagger
-                    ? {
-                        boxShadow: [
-                          "0 8px 20px -10px rgba(27,16,22,0.5), 0 0 0 0 rgba(232,74,168,0)",
-                          "0 8px 24px -8px rgba(27,16,22,0.45), 0 0 26px 4px rgba(232,126,158,0.55)",
-                          "0 8px 20px -10px rgba(27,16,22,0.5), 0 0 14px 1px rgba(232,126,158,0.28)",
-                        ],
-                      }
-                    : undefined
-                }
-                transition={
-                  shouldStagger
-                    ? { duration: 1.4, delay: 3.45, ease: "easeInOut" }
-                    : undefined
-                }
-              >
+              <div className="relative rounded-xl bg-white p-2 shadow-[0_6px_16px_-10px_rgba(27,16,22,0.5)] ring-1 ring-[#1b1016]/10">
                 <img
                   src={qrDataUrl}
                   alt={`Scannable E-Ticket QR code for ${movieTitle} (${ticketRef})`}
                   className="h-36 w-36 sm:h-[104px] sm:w-[104px] md:h-[112px] md:w-[112px] object-contain block"
                 />
-              </motion.div>
+              </div>
               <p className="mt-2 text-xs font-bold tracking-[0.06em] text-[#180d12]">
                 E-Ticket
               </p>
@@ -310,7 +245,7 @@ export function KingMovieTicketFoilPass({
               </p>
             </div>
           )}
-        </motion.div>
+        </div>
       </div>
     </div>
   );
@@ -319,7 +254,6 @@ export function KingMovieTicketFoilPass({
 export default function KingMovieTicketCard({
   request,
   notchBgClassName = "bg-[#160b14]",
-  onReplayReveal,
 }: KingMovieTicketCardProps) {
   const [copiedRef, setCopiedRef] = useState(false);
   const { qrPayload, qrDataUrl, qrError } = useTicketQrDataUrl(request.ticket_qr_token);
@@ -360,17 +294,17 @@ export default function KingMovieTicketCard({
   return (
     <article
       aria-label={`${movieTitle} digital movie ticket`}
-      className="relative w-full overflow-hidden rounded-[1.75rem] border border-[#e3a39a]/35 bg-gradient-to-b from-[#1e0f1a] via-[#160b14] to-[#110812] p-5 sm:p-6 shadow-[0_24px_60px_-20px_rgba(4,1,10,0.95),0_0_32px_-14px_rgba(232,120,152,0.34)] space-y-5"
+      className="relative w-full overflow-hidden rounded-[1.75rem] border border-[#e3a39a]/35 bg-gradient-to-b from-[#1e0f1a] via-[#160b14] to-[#110812] p-5 sm:p-6 shadow-[0_20px_50px_-24px_rgba(4,1,10,0.95)] space-y-5"
     >
-      {/* Subtle burgundy-rose ambient vignette */}
+      {/* Subtle static burgundy-rose vignette */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(232,120,152,0.16),transparent_55%),radial-gradient(ellipse_at_bottom_right,rgba(198,138,219,0.12),transparent_60%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(232,120,152,0.12),transparent_55%),radial-gradient(ellipse_at_bottom_right,rgba(198,138,219,0.08),transparent_60%)]"
       />
 
-      {/* Confirmation Header matching reference image */}
+      {/* Confirmation Header */}
       <header className="relative flex items-start gap-3.5">
-        <div className="shrink-0 mt-0.5 flex h-11 w-11 items-center justify-center rounded-2xl border border-[#f0aba1]/45 bg-[#f0aba1]/10 text-[#f3b5ac] shadow-[0_0_24px_-6px_rgba(240,171,161,0.75)]">
+        <div className="shrink-0 mt-0.5 flex h-11 w-11 items-center justify-center rounded-2xl border border-[#f0aba1]/45 bg-[#f0aba1]/10 text-[#f3b5ac]">
           <Mail size={22} aria-hidden="true" />
         </div>
         <div className="min-w-0">
@@ -378,7 +312,7 @@ export default function KingMovieTicketCard({
             <span>Ticket Confirmed!</span>
             <Crown
               size={20}
-              className="text-[#f3b5ac] drop-shadow-[0_0_12px_rgba(243,181,172,0.7)] shrink-0"
+              className="text-[#f3b5ac] shrink-0"
               aria-hidden="true"
             />
           </h3>
@@ -395,7 +329,7 @@ export default function KingMovieTicketCard({
         </div>
       </header>
 
-      {/* Centerpiece horizontal foil ticket pass */}
+      {/* Static horizontal foil ticket pass */}
       <div className="relative">
         <KingMovieTicketFoilPass
           request={request}
@@ -422,7 +356,7 @@ export default function KingMovieTicketCard({
               type="button"
               onClick={() => void handleCopyReference()}
               aria-label="Copy ticket reference"
-              className="shrink-0 inline-flex items-center gap-1.5 rounded-full border border-[#f0aba1]/35 bg-[#20111c] px-3 py-1.5 text-[11px] font-medium text-[#f4d4ce] hover:border-rosegold/60 hover:text-ivory transition"
+              className="shrink-0 inline-flex items-center gap-1.5 rounded-full border border-[#f0aba1]/35 bg-[#20111c] px-3 py-1.5 text-[11px] font-medium text-[#f4d4ce] hover:border-rosegold/60 hover:text-ivory transition-colors"
             >
               {copiedRef ? (
                 <>
@@ -458,39 +392,31 @@ export default function KingMovieTicketCard({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 pt-1">
-          {qrPayload && qrDataUrl && (
-            <button
-              type="button"
-              onClick={handleDownloadQr}
-              className="btn-gold inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold"
-            >
-              <Download size={14} aria-hidden="true" />
-              Save QR Pass
-            </button>
-          )}
-          {onReplayReveal && (
-            <button
-              type="button"
-              onClick={onReplayReveal}
-              className="btn-ghost inline-flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-xs font-medium"
-            >
-              <RotateCcw size={13} aria-hidden="true" />
-              Replay reveal
-            </button>
-          )}
-          {safeExternalUrl && (
-            <a
-              href={safeExternalUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-ghost inline-flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-xs font-medium"
-            >
-              <ExternalLink size={14} aria-hidden="true" />
-              Original Ticket
-            </a>
-          )}
-        </div>
+        {(qrPayload && qrDataUrl) || safeExternalUrl ? (
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            {qrPayload && qrDataUrl && (
+              <button
+                type="button"
+                onClick={handleDownloadQr}
+                className="btn-gold inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold"
+              >
+                <Download size={14} aria-hidden="true" />
+                Save QR Pass
+              </button>
+            )}
+            {safeExternalUrl && (
+              <a
+                href={safeExternalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-ghost inline-flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-xs font-medium"
+              >
+                <ExternalLink size={14} aria-hidden="true" />
+                Original Ticket
+              </a>
+            )}
+          </div>
+        ) : null}
       </div>
     </article>
   );
