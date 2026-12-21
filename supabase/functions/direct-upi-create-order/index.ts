@@ -4,6 +4,7 @@ import {
   DATEVRA_UPI_BANK,
   DATEVRA_UPI_ID,
   DATEVRA_UPI_PAYEE_NAME,
+  sanitizeUpiIntentUri,
 } from "../_shared/upiDirect.ts";
 
 const PLANS: Record<string, { name: string; amountInr: number }> = {
@@ -62,8 +63,11 @@ serve(async (req) => {
   const metadata = (row.metadata && typeof row.metadata === "object" ? row.metadata : {}) as Record<string, unknown>;
   const upgradeCreditInr = Number(metadata.upgrade_credit_inr ?? 0);
   const isUpgrade = upgradeCreditInr > 0;
-  const upiIntentUri = typeof row.upi_intent_uri === "string" ? row.upi_intent_uri : "";
-  if (!upiIntentUri.startsWith("upi://pay?")) {
+  const rawUpiIntentUri = typeof row.upi_intent_uri === "string" ? row.upi_intent_uri : "";
+  // Normalize legacy SQL-generated tr values to NPCI alphanumeric format
+  // before exposing the intent URI to the browser or QR generator.
+  const upiIntentUri = sanitizeUpiIntentUri(rawUpiIntentUri);
+  if (!upiIntentUri) {
     return json({ error: "UPI_INTENT_MISSING", message: "Could not create the secure UPI payment QR." }, 500);
   }
 
