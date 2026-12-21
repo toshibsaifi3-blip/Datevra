@@ -192,7 +192,7 @@ serve(async (req) => {
   // Verify caller owns the payment before touching Storage
   const { data: paymentRow, error: payErr } = await db
     .from("payments")
-    .select("id, user_id, status, datevra_order_id, amount, amount_paise, method")
+    .select("id, user_id, status, datevra_order_id, amount, amount_paise, method, kind, metadata")
     .eq("id", paymentId)
     .eq("gateway", "direct_upi")
     .maybeSingle();
@@ -269,7 +269,11 @@ serve(async (req) => {
     model: GEMINI_MODEL,
   };
 
-  const rpcRes = await db.rpc("service_submit_direct_upi_payment_proof", {
+  const isCafeReservation =
+    paymentRow.kind === "table_reservation" &&
+    (paymentRow.metadata as Record<string, unknown> | null)?.payment_flow === "cafe_table_reservation";
+
+  const proofArgs = {
     p_payment_id: paymentId,
     p_user_id: userId,
     p_datevra_order_id: String(paymentRow.datevra_order_id ?? datevraOrderId),
@@ -279,7 +283,6 @@ serve(async (req) => {
     p_screenshot_mime_type: fileCheck.mimeType,
     p_screenshot_file_size: bytes.byteLength,
     p_paid_at_claimed: paidAtIso,
-    p_user_confirmed_paid: true,
     p_ocr_extracted_utr: screenshotUtr.normalized,
     p_ocr_payment_date: analysis.payment_date,
     p_ocr_amount_paise: extractedAmountPaise,
@@ -287,7 +290,14 @@ serve(async (req) => {
     p_ai_generated_probability: analysis.ai_generated_probability,
     p_edited_or_composited_probability: analysis.edited_or_composited_probability,
     p_image_analysis: imageAnalysis,
-  });
+  };
+
+  const rpcRes = isCafeReservation
+    ? await db.rpc("service_submit_direct_upi_cafe_payment_proof", proofArgs)
+    : await db.rpc("service_submit_direct_upi_payment_proof", {
+        ...proofArgs,
+        p_user_confirmed_paid: true,
+      });
 
   if (rpcRes.error || !rpcRes.data) {
     // Clean up uploaded object if DB rejected the submission (e.g. duplicate UTR)
