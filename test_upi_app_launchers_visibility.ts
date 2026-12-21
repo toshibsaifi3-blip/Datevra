@@ -39,7 +39,7 @@ test("buildDirectUpiFallbackIntentUri builds RFC %20 URI with authorized VPA and
   assert.ok(uri.includes(`pn=${encodeURIComponent(DATEVRA_UPI_PAYEE_NAME)}`));
   assert.ok(uri.includes("am=588.82"));
   assert.ok(uri.includes("cu=INR"));
-  assert.ok(uri.includes("tr=DVR_MEM_TEST_01"));
+  assert.ok(uri.includes("tr=DVRMEMTEST01"));
   assert.ok(!uri.includes("+"), "URI must use %20 encoding, not +");
 
   assert.equal(buildDirectUpiFallbackIntentUri({ amountPaise: 0, orderRef: "DVR_1" }), null);

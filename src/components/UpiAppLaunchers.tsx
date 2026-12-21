@@ -1,5 +1,5 @@
 import { ExternalLink } from "lucide-react";
-import { resolveDirectUpiIntentUri } from "../lib/upiDirect";
+import { resolveDirectUpiIntentUri, sanitizeUpiIntentUri } from "../lib/upiDirect";
 
 export interface UpiAppLaunchersProps {
   intentUri?: string | null;
@@ -51,12 +51,14 @@ export function UpiAppLaunchers({
   note,
   isLoading = false,
 }: UpiAppLaunchersProps) {
-  const effectiveUri = resolveDirectUpiIntentUri({
-    intentUri,
-    amountPaise,
-    orderRef,
-    note,
-  });
+  const effectiveUri =
+    sanitizeUpiIntentUri(intentUri) ??
+    resolveDirectUpiIntentUri({
+      intentUri,
+      amountPaise,
+      orderRef,
+      note,
+    });
   const queryIndex = effectiveUri ? effectiveUri.indexOf("?") : -1;
   const query = effectiveUri && queryIndex >= 0 ? effectiveUri.slice(queryIndex) : "";
   const isIOS = detectIOS();
@@ -82,6 +84,15 @@ export function UpiAppLaunchers({
             ? "On iPhone, tap your installed UPI app below. The amount and Datevra details stay pre-filled."
             : "Choose any UPI app. The amount and Datevra payment details stay pre-filled."}
       </p>
+      {!isIOS && effectiveUri && !isLoading && (
+        <a
+          href={effectiveUri}
+          className="w-full btn-gold rounded-full px-5 py-3 min-h-[48px] text-sm font-semibold inline-flex items-center justify-center gap-2"
+        >
+          <span>Pay with any UPI app</span>
+          <ExternalLink size={15} aria-hidden />
+        </a>
+      )}
       <div className="grid grid-cols-2 gap-2.5 w-full">
         {apps.map((app) => (
           <button
@@ -97,15 +108,6 @@ export function UpiAppLaunchers({
           </button>
         ))}
       </div>
-      {!isIOS && effectiveUri && !isLoading && (
-        <a
-          href={effectiveUri}
-          className="w-full btn-gold rounded-full px-5 py-3 min-h-[48px] text-sm font-semibold inline-flex items-center justify-center gap-2"
-        >
-          <span>Pay with any UPI app</span>
-          <ExternalLink size={15} aria-hidden />
-        </a>
-      )}
       {isIOS && (
         <p className="text-xs text-mist text-center">
           If an app does not open, scan the QR code above with another device.

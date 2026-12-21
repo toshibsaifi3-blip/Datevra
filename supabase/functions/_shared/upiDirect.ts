@@ -143,8 +143,13 @@ export function sanitizeUpiIntentUri(uri: string | null | undefined): string | n
       params.set("tr", normalizedRef);
     }
 
-    // Keep URI-space encoding compatible with UPI clients (%20, not '+').
-    return `upi://pay?${params.toString().replace(/\+/g, "%20")}`;
+    // Keep URI-space encoding compatible with UPI clients (%20, not '+')
+    // and preserve the literal '@' in Datevra's authorized VPA (`pa=...`).
+    const normalizedQuery = params
+      .toString()
+      .replace(/\+/g, "%20")
+      .replace(/(^|&)pa=[^&]*/, `$1pa=${DATEVRA_UPI_ID}`);
+    return `upi://pay?${normalizedQuery}`;
   } catch {
     return null;
   }
@@ -168,10 +173,12 @@ export function buildDirectUpiFallbackIntentUri(
   const paise = Math.round(rawPaise);
   if (!Number.isSafeInteger(paise) || paise <= 0) return null;
 
-  const cleanRef = (input.orderRef ?? "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 35);
+  const rawRef = (input.orderRef ?? "").trim();
+  // NPCI requires `tr` to be strictly alphanumeric (1–35 chars); keep original ref in `tn`.
+  const cleanRef = rawRef.replace(/[^A-Za-z0-9]/g, "").slice(0, 35);
   const amountStr = (paise / 100).toFixed(2);
   const baseNote = sanitizeNote(input.note || "Datevra payment");
-  const fullNote = sanitizeNote(cleanRef && !baseNote.includes(cleanRef) ? `${baseNote} ${cleanRef}` : baseNote);
+  const fullNote = sanitizeNote(rawRef && !baseNote.includes(rawRef) ? `${baseNote} ${rawRef}` : baseNote);
 
   const uri =
     `upi://pay?pa=${DATEVRA_UPI_ID}` +
