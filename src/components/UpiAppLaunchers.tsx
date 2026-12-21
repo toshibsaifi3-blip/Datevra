@@ -7,10 +7,12 @@ export function UpiAppLaunchers({ intentUri }: { intentUri: string }) {
   const apps = [
     { name: "Google Pay", scheme: "tez://upi/pay" },
     { name: "PhonePe", scheme: "phonepe://pay" },
-    { name: "Paytm", scheme: "paytmmp://upi/pay" },
+    { name: "Paytm", scheme: "paytmmp://pay" },
     { name: "Navi", scheme: "navi://pay" },
     { name: "BHIM", scheme: "bhim://upi/pay" },
     { name: "Amazon Pay", scheme: "amazonpay://upi/pay" },
+    { name: "CRED", scheme: "credpay://upi/pay" },
+    { name: "super.money", scheme: "super://pay" },
   ];
   const query = intentUri.slice("upi://pay".length);
   const openApp = (scheme: string) => {
