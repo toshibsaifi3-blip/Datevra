@@ -118,7 +118,6 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
     [] as DateExperience[],
   );
 
-  const [unavailableNoticeOpen, setUnavailableNoticeOpen] = useState(false);
 
   // Experience Application modal state (active only when premiumEnabled is true)
   const [applyingTarget, setApplyingTarget] = useState<{ cafe: Cafe; exp: DateExperience } | null>(null);
@@ -146,11 +145,6 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
       return { spec, cafe, dynamicExperiences };
     });
   }, [allCafes, allExperiences, premiumEnabled]);
-
-  const handleReservationUnavailable = () => {
-    setUnavailableNoticeOpen(true);
-    toast("Table reservation payments are temporarily unavailable. Please check back soon.", "gold");
-  };
 
   const openApplyModal = (cafe: Cafe, exp: DateExperience) => {
     if (!user) {
@@ -238,11 +232,6 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
       )}
 
       <section className="relative max-w-6xl mx-auto px-4 sm:px-5 py-8 sm:py-10 md:py-14">
-        {unavailableNoticeOpen && (
-          <div className="mb-6 glass rounded-2xl border border-champagne/30 px-4 py-3 text-xs sm:text-sm text-champagne text-center">
-            Table reservation payments are temporarily unavailable. Please check back soon.
-          </div>
-        )}
         {/* ============================================================== */}
         {/* CAFÉ CARDS (Café Hot Stag & Karma La Cafe only)               */}
         {/* ============================================================== */}
@@ -364,10 +353,10 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
                       <div className="mt-7 pt-5 border-t border-white/10 flex flex-col sm:flex-row items-center gap-2.5">
                         <button
                           type="button"
-                          onClick={handleReservationUnavailable}
-                          className="btn-ghost opacity-70 rounded-full px-6 py-3 min-h-[44px] inline-flex items-center justify-center text-sm font-semibold w-full sm:flex-1 touch-manipulation"
+                          onClick={() => navigate("/cafe-reservation", { state: { cafeId: spec.cafeId } })}
+                          className="btn-gold rounded-full px-6 py-3 min-h-[44px] inline-flex items-center justify-center text-sm font-semibold w-full sm:flex-1 touch-manipulation"
                         >
-                          Online Payments Unavailable
+                          Reserve a Table
                         </button>
                         <Link
                           to={`/cafes/${spec.cafeId}`}
@@ -376,9 +365,6 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
                           Café details
                         </Link>
                       </div>
-                      <p className="text-[0.7rem] text-mist/75 text-center mt-2.5">
-                        Online reservation payments are temporarily unavailable while we upgrade our payment provider.
-                      </p>
                     </div>
                   </motion.article>
                 </Reveal>
@@ -398,7 +384,7 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
               How Datevra reservations work
             </h3>
             <p className="mt-3 text-sm text-ivory-dim/85 leading-relaxed relative">
-              Table booking payments (₹499/-) are temporarily unavailable while Datevra transitions to a new payment provider. Existing confirmed bookings remain visible in your Bookings history.
+              Choose your venue and preferred time, pay the reservation fee by UPI, and receive automatic confirmation after your payment receipt passes verification.
             </p>
           </div>
         </Reveal>
