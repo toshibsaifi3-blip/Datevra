@@ -170,6 +170,11 @@ export function createPresenceLifecycle(deps: PresenceLifecycleDeps) {
     void goInactive({ keepalive: false });
   };
 
+  const onPageShow = () => {
+    if (destroyed) return;
+    if (isActivePage()) goActive(true);
+  };
+
   const onPageHideOrUnload = () => {
     if (destroyed) return;
     void goInactive({ keepalive: true });
@@ -192,6 +197,7 @@ export function createPresenceLifecycle(deps: PresenceLifecycleDeps) {
       window.addEventListener("blur", onBlur);
       window.addEventListener("online", onOnline);
       window.addEventListener("offline", onOffline);
+      window.addEventListener("pageshow", onPageShow);
       window.addEventListener("pagehide", onPageHideOrUnload);
       window.addEventListener("beforeunload", onPageHideOrUnload);
     }
@@ -222,6 +228,7 @@ export function createPresenceLifecycle(deps: PresenceLifecycleDeps) {
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
+      window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("pagehide", onPageHideOrUnload);
       window.removeEventListener("beforeunload", onPageHideOrUnload);
     }
