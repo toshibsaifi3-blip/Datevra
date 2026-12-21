@@ -3066,6 +3066,7 @@ async function leaveVisitor(
 }
 
 async function getLiveVisitorStats(_adminId?: string): Promise<LiveVisitorStats | null> {
+  ensureLiveVisitorChannel();
   if (visitorRpcAvailable === false) return null;
   const rpcRes = await sb().rpc("admin_get_live_visitor_stats");
   if (rpcRes.error) {
@@ -3091,7 +3092,11 @@ function ensureLiveVisitorChannel(): void {
         liveVisitorListeners.forEach((cb) => cb(stats ?? undefined));
       },
     );
-  ch.subscribe();
+  ch.subscribe((status) => {
+    if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+      if (liveVisitorChannel === ch) liveVisitorChannel = null;
+    }
+  });
   liveVisitorChannel = ch;
 }
 
