@@ -9,12 +9,12 @@ import { UpiAppLaunchers } from "../../components/UpiAppLaunchers";
 import {
   DATEVRA_UPI_BANK, DATEVRA_UPI_PAYEE_NAME,
   ALLOWED_SCREENSHOT_MIME_TYPES, MAX_SCREENSHOT_BYTES,
-  sanitizeUpiIntentUri, validateAndNormalizeUtr,
+  resolveDirectUpiIntentUri, validateAndNormalizeUtr,
 } from "../../lib/upiDirect";
 
 type CafeOrder = {
   paymentId: string; datevraOrderId: string; amount: number; amountPaise: number;
-  upiIntentUri: string; upiId?: string; payeeName?: string; bankName?: string;
+  upiIntentUri?: string | null; upiId?: string; payeeName?: string; bankName?: string;
 };
 type CafeRecord = { id: string; name: string; city?: string; address?: string; reservationFee?: number };
 type Confirmation = { booking_id?: string; confirmation_message?: string; reservation_status?: string; date?: string; time?: string; guest_count?: number };
@@ -66,7 +66,23 @@ export default function CafeReservationCheckout() {
     if (user?.email && !contactEmail) setContactEmail(user.email);
   }, [user?.id]);
 
-  const upiUri = useMemo(() => order ? sanitizeUpiIntentUri(order.upiIntentUri) : null, [order]);
+  const resolvedOrderPaise = order
+    ? Number.isSafeInteger(Number(order.amountPaise)) && Number(order.amountPaise) > 0
+      ? Number(order.amountPaise)
+      : Math.round(Number(order.amount) * 100)
+    : null;
+  const upiUri = useMemo(
+    () =>
+      order
+        ? resolveDirectUpiIntentUri({
+            intentUri: order.upiIntentUri,
+            amountPaise: resolvedOrderPaise,
+            orderRef: order.datevraOrderId,
+            note: "Datevra Cafe Reservation",
+          })
+        : null,
+    [order, resolvedOrderPaise],
+  );
 
   const createOrder = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -93,8 +109,22 @@ export default function CafeReservationCheckout() {
         }
         throw new Error(message);
       }
-      if (!data?.paymentId || !data?.upiIntentUri) throw new Error(data?.message || "Could not prepare the UPI payment.");
-      setOrder(data as CafeOrder);
+      const serverPaise = Number(data?.amountPaise ?? 0);
+      const serverAmount = Number(data?.amount ?? 0);
+      const resolvedPaise =
+        Number.isSafeInteger(serverPaise) && serverPaise > 0
+          ? serverPaise
+          : Number.isFinite(serverAmount) && serverAmount > 0
+            ? Math.round(serverAmount * 100)
+            : 0;
+      if (!data?.paymentId || !data?.datevraOrderId || resolvedPaise <= 0) {
+        throw new Error(data?.message || "Could not prepare the UPI payment.");
+      }
+      setOrder({
+        ...(data as CafeOrder),
+        amountPaise: resolvedPaise,
+        amount: resolvedPaise / 100,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create the reservation order.");
     } finally { setLoading(false); }
@@ -173,14 +203,14 @@ export default function CafeReservationCheckout() {
         </div>
         <button disabled={loading||!cafe} className="w-full btn-gold rounded-full py-3 font-semibold disabled:opacity-50">{loading?"Preparing secure UPI order…":"Continue to payment"}</button>
       </form> : <section className="grid md:grid-cols-2 gap-5">
-        <div className="glass rounded-3xl p-5 flex flex-col items-center gap-3">
+        <div className="glass rounded-3xl p-5 flex flex-col items-center gap-3 min-w-0">
           {upiUri ? <UpiQrCode intentUri={upiUri} downloadFileName={`datevra-cafe-${order.datevraOrderId}.png`} size={250}/> : <p className="text-sm text-mist">UPI QR is unavailable.</p>}
           <p className="text-2xl font-display text-gradient-gold">{formatInr(order.amount)}</p>
-          <UpiAppLaunchers intentUri={order.upiIntentUri} amountPaise={order.amountPaise} orderRef={order.datevraOrderId}/>
+          <UpiAppLaunchers intentUri={order.upiIntentUri} amountPaise={resolvedOrderPaise} orderRef={order.datevraOrderId} note="Datevra Cafe Reservation"/>
           <div className="w-full text-xs space-y-2 border-t border-white/10 pt-3">
             <p className="flex justify-between gap-2"><span className="text-mist">Payee</span><b className="text-ivory">{order.payeeName ?? DATEVRA_UPI_PAYEE_NAME}</b></p>
             <p className="flex justify-between gap-2"><span className="text-mist">Bank</span><b className="text-ivory">{order.bankName ?? DATEVRA_UPI_BANK}</b></p>
-            <p className="flex justify-between gap-2"><span className="text-mist">Order reference</span><b className="font-mono text-ivory">{order.datevraOrderId}</b></p>
+            <p className="flex justify-between gap-2"><span className="text-mist">Order reference</span><b className="font-mono text-ivory break-all">{order.datevraOrderId}</b></p>
           </div>
         </div>
         <form onSubmit={submitProof} className="glass rounded-3xl p-5 space-y-4">

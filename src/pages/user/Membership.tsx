@@ -27,6 +27,7 @@ import {
 } from "../../components/ui";
 import { markSelectKeychainPending } from "../../components/SelectMugKeychain";
 import { UpiQrCode } from "../../components/UpiQrCode";
+import { UpiAppLaunchers } from "../../components/UpiAppLaunchers";
 
 const PassCelebrationOverlay = lazy(() => import("../../components/PassCelebrationOverlay"));
 import { SubscriptionComparisonTable } from "../../components/SubscriptionComparisonTable";
@@ -48,6 +49,7 @@ import {
   DATEVRA_UPI_BANK,
   DATEVRA_UPI_PAYEE_NAME,
   MAX_SCREENSHOT_BYTES,
+  resolveDirectUpiIntentUri,
   sanitizeUpiIntentUri,
   validateAndNormalizeUtr,
 } from "../../lib/upiDirect";
@@ -731,6 +733,13 @@ export default function Membership() {
         totalPaise: activeOrder.amountPaise,
       }
     : checkoutPrice;
+  const effectiveUpiUri = resolveDirectUpiIntentUri({
+    intentUri: activeOrder?.upiIntentUri ?? trackedStatus?.upiIntentUri,
+    amountPaise: activeOrder?.amountPaise ?? activeOrderBreakdown.totalPaise,
+    orderRef: activeOrder?.datevraOrderId ?? trackedStatus?.datevraOrderId,
+    note: checkoutPlan ? `Datevra ${checkoutPlan.name}` : "Datevra Membership",
+  });
+  const displayUpiUri = safeUpiUri ?? effectiveUpiUri;
 
   return (
     <div className="relative max-w-6xl mx-auto px-4 sm:px-5 py-8 sm:py-10 overflow-x-clip">
@@ -1219,15 +1228,15 @@ export default function Membership() {
                 {/* QR + Payee Info Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
                   <div className="flex flex-col items-center justify-center p-4 rounded-2xl bg-black/35 border border-white/10">
-                    {safeUpiUri ? (
+                    {displayUpiUri ? (
                       <UpiQrCode
-                        intentUri={safeUpiUri}
+                        intentUri={displayUpiUri}
                         downloadFileName={`datevra-${checkoutPlan.id}-${activeOrder.datevraOrderId}.png`}
                         size={260}
                       />
                     ) : (
                       <p className="text-xs text-mist text-center py-8">
-                        UPI QR is available on direct UPI orders. Use the checkout link below to pay.
+                        UPI QR is available on direct UPI orders. Use the payment apps below to pay.
                       </p>
                     )}
                     <p className="text-[0.7rem] text-mist text-center mt-2">
@@ -1284,9 +1293,9 @@ export default function Membership() {
 
                     {/* Action buttons */}
                     <div className="flex flex-wrap items-center gap-2">
-                      {safeUpiUri ? (
+                      {displayUpiUri ? (
                         <a
-                          href={safeUpiUri}
+                          href={displayUpiUri}
                           className="btn-gold rounded-full px-5 py-2.5 min-h-[44px] text-sm font-medium inline-flex items-center justify-center gap-2 flex-1"
                         >
                           <Smartphone className="w-4 h-4" />
@@ -1313,6 +1322,13 @@ export default function Membership() {
                         <span>Copy Ref</span>
                       </button>
                     </div>
+
+                    <UpiAppLaunchers
+                      intentUri={activeOrder.upiIntentUri}
+                      amountPaise={activeOrder.amountPaise}
+                      orderRef={activeOrder.datevraOrderId}
+                      note={`Datevra ${checkoutPlan.name}`}
+                    />
 
                     <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[0.72rem] text-amber-100/90 leading-relaxed flex gap-2">
                       <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />

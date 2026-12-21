@@ -150,6 +150,60 @@ export function sanitizeUpiIntentUri(uri: string | null | undefined): string | n
   }
 }
 
+export interface BuildFallbackUpiIntentInput {
+  amountPaise: number | null | undefined;
+  orderRef?: string | null;
+  note?: string | null;
+}
+
+/**
+ * Reconstructs a compliant `upi://pay` URI with Datevra's authoritative VPA and `%20` encoding
+ * when a server order response omits or corrupts `upiIntentUri`. Never invents an amount.
+ */
+export function buildDirectUpiFallbackIntentUri(
+  input: BuildFallbackUpiIntentInput,
+): string | null {
+  const rawPaise = Number(input.amountPaise);
+  if (!Number.isFinite(rawPaise)) return null;
+  const paise = Math.round(rawPaise);
+  if (!Number.isSafeInteger(paise) || paise <= 0) return null;
+
+  const cleanRef = (input.orderRef ?? "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 35);
+  const amountStr = (paise / 100).toFixed(2);
+  const baseNote = sanitizeNote(input.note || "Datevra payment");
+  const fullNote = sanitizeNote(cleanRef && !baseNote.includes(cleanRef) ? `${baseNote} ${cleanRef}` : baseNote);
+
+  const uri =
+    `upi://pay?pa=${DATEVRA_UPI_ID}` +
+    `&pn=${encodeURIComponent(DATEVRA_UPI_PAYEE_NAME)}` +
+    (cleanRef ? `&tr=${encodeURIComponent(cleanRef)}` : "") +
+    `&am=${amountStr}` +
+    `&cu=${DATEVRA_UPI_CURRENCY}` +
+    `&tn=${encodeURIComponent(fullNote || "Datevra payment")}`;
+
+  return sanitizeUpiIntentUri(uri);
+}
+
+/**
+ * Returns the sanitized server-provided UPI URI, or safely reconstructs it from the
+ * authoritative order amount in paise and order reference.
+ */
+export function resolveDirectUpiIntentUri(input: {
+  intentUri?: string | null;
+  amountPaise?: number | null;
+  orderRef?: string | null;
+  note?: string | null;
+}): string | null {
+  return (
+    sanitizeUpiIntentUri(input.intentUri) ??
+    buildDirectUpiFallbackIntentUri({
+      amountPaise: input.amountPaise,
+      orderRef: input.orderRef,
+      note: input.note,
+    })
+  );
+}
+
 export function extractUpiIntentParams(uri: string): {
   pa: string;
   pn: string;

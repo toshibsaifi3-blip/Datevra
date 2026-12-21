@@ -7,7 +7,7 @@ import { PLANS } from "../../data/seed";
 import { formatInrPaise, getMembershipPriceBreakdown } from "../../lib/membershipPricing";
 import { UpiQrCode } from "../../components/UpiQrCode";
 import { UpiAppLaunchers } from "../../components/UpiAppLaunchers";
-import { DATEVRA_UPI_PAYEE_NAME, DATEVRA_UPI_BANK, ALLOWED_SCREENSHOT_MIME_TYPES, MAX_SCREENSHOT_BYTES, sanitizeUpiIntentUri, validateAndNormalizeUtr } from "../../lib/upiDirect";
+import { DATEVRA_UPI_PAYEE_NAME, DATEVRA_UPI_BANK, ALLOWED_SCREENSHOT_MIME_TYPES, MAX_SCREENSHOT_BYTES, resolveDirectUpiIntentUri, validateAndNormalizeUtr } from "../../lib/upiDirect";
 import type { CreateDirectUpiOrderResult } from "../../lib/types";
 
 export default function MembershipCheckout() {
@@ -68,7 +68,12 @@ export default function MembershipCheckout() {
   const basePaise = order?.baseAmountPaise ?? getMembershipPriceBreakdown(plan.price).basePaise;
   const gstPaise = order?.gstAmountPaise ?? getMembershipPriceBreakdown(plan.price).gstPaise;
   const totalPaise = order?.amountPaise ?? basePaise + gstPaise;
-  const upiUri = order?.upiIntentUri ? sanitizeUpiIntentUri(order.upiIntentUri) : null;
+  const upiUri = resolveDirectUpiIntentUri({
+    intentUri: order?.upiIntentUri,
+    amountPaise: totalPaise,
+    orderRef: order?.datevraOrderId,
+    note: `Datevra ${plan.name}`,
+  });
 
   const submitProof = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -96,13 +101,19 @@ export default function MembershipCheckout() {
       <div className="flex justify-between gap-3 text-sm"><span className="text-mist">GST (18%)</span><span className="text-ivory">{formatInrPaise(gstPaise)}</span></div>
       <div className="border-t border-white/10 pt-4 flex justify-between items-center gap-3"><span className="text-ivory font-semibold">Total payable</span><span className="font-display text-3xl text-gradient-gold">{formatInrPaise(totalPaise)}</span></div>
     </section>
-    {loading && <p className="text-sm text-mist">Preparing your exact UPI payment…</p>}
+    {loading && !order && (
+      <section className="glass rounded-3xl p-5 sm:p-6 space-y-4">
+        <p className="text-sm text-mist text-center">Preparing your exact UPI payment…</p>
+        <UpiAppLaunchers amountPaise={totalPaise} note={`Datevra ${plan.name}`} isLoading />
+      </section>
+    )}
     {error && <p role="alert" className="text-sm text-rose-300 flex gap-2"><AlertCircle size={17}/>{error}</p>}
     {order && <section className="grid md:grid-cols-2 gap-5">
-      <div className="glass rounded-3xl p-5 flex flex-col items-center gap-3">
-        {upiUri ? <UpiQrCode intentUri={upiUri} downloadFileName={`datevra-${plan.id}-${order.datevraOrderId}.png`} size={250}/> : <p className="text-sm text-mist">UPI QR is unavailable for this order. Use the UPI details below in your app.</p>}
-        <p className="text-xs text-mist text-center">Scan using any supported UPI app. Confirm the amount before paying.</p><UpiAppLaunchers intentUri={order.upiIntentUri} amountPaise={order.amountPaise} orderRef={order.datevraOrderId}/>
-        <div className="w-full text-xs space-y-2 border-t border-white/10 pt-3"><p className="flex justify-between gap-2"><span className="text-mist">Payee</span><b className="text-ivory">{order.payeeName ?? DATEVRA_UPI_PAYEE_NAME}</b></p><p className="flex justify-between gap-2"><span className="text-mist">Bank</span><b className="text-ivory">{order.bankName ?? DATEVRA_UPI_BANK}</b></p><p className="flex justify-between gap-2"><span className="text-mist">Order reference</span><b className="text-ivory font-mono">{order.datevraOrderId}</b></p></div>
+      <div className="glass rounded-3xl p-5 flex flex-col items-center gap-3 min-w-0">
+        {upiUri ? <UpiQrCode intentUri={upiUri} downloadFileName={`datevra-${plan.id}-${order.datevraOrderId}.png`} size={250}/> : <p className="text-sm text-mist">UPI QR is unavailable for this order. Use the payment apps below.</p>}
+        <p className="text-xs text-mist text-center">Scan using any supported UPI app. Confirm the amount before paying.</p>
+        <UpiAppLaunchers intentUri={order.upiIntentUri} amountPaise={totalPaise} orderRef={order.datevraOrderId} note={`Datevra ${plan.name}`}/>
+        <div className="w-full text-xs space-y-2 border-t border-white/10 pt-3"><p className="flex justify-between gap-2"><span className="text-mist">Payee</span><b className="text-ivory">{order.payeeName ?? DATEVRA_UPI_PAYEE_NAME}</b></p><p className="flex justify-between gap-2"><span className="text-mist">Bank</span><b className="text-ivory">{order.bankName ?? DATEVRA_UPI_BANK}</b></p><p className="flex justify-between gap-2"><span className="text-mist">Order reference</span><b className="text-ivory font-mono break-all">{order.datevraOrderId}</b></p></div>
       </div>
       <form onSubmit={submitProof} className="glass rounded-3xl p-5 space-y-4">
         <div className="flex items-center gap-2"><ShieldCheck className="text-champagne"/><h2 className="font-display text-xl text-ivory">Submit payment proof</h2></div>
