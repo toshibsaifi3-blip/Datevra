@@ -1,9 +1,7 @@
-import { useState } from "react";
-import { ExternalLink, Copy, Check } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 
 /** Opens the same merchant/order/amount in the UPI app selected by the customer. */
 export function UpiAppLaunchers({ intentUri }: { intentUri: string }) {
-  const [copied, setCopied] = useState(false);
   const apps = [
     { name: "Google Pay", scheme: "gpay://upi/pay" },
     { name: "PhonePe", scheme: "phonepe://pay" },
@@ -19,15 +17,6 @@ export function UpiAppLaunchers({ intentUri }: { intentUri: string }) {
   const openApp = (scheme: string) => {
     // Keep navigation synchronous in the tap handler so Safari permits app switching.
     window.location.href = scheme + query;
-  };
-  const copyVpa = async () => {
-    const vpa = new URLSearchParams(intentUri.split("?")[1] ?? "").get("pa") ?? "";
-    try {
-      await navigator.clipboard.writeText(vpa);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
   };
 
   return (
@@ -50,11 +39,7 @@ export function UpiAppLaunchers({ intentUri }: { intentUri: string }) {
           Pay with any UPI app<ExternalLink size={15}/>
         </a>
       )}
-      {isIOS && <p className="text-xs text-mist text-center">If an app does not open, use the QR code with another device or copy the UPI ID below.</p>}
-      <button type="button" onClick={copyVpa} className="w-full text-xs text-champagne underline inline-flex justify-center items-center gap-2">
-        {copied ? <Check size={14}/> : <Copy size={14}/>}
-        {copied ? "UPI ID copied" : "Copy UPI ID"}
-      </button>
+      {isIOS && <p className="text-xs text-mist text-center">If an app does not open, scan the QR code above with another device.</p>}
     </div>
   );
 }

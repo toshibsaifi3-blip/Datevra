@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
   RefreshCw,
+  ExternalLink,
   ShieldCheck,
   AlertCircle,
   Clock,
@@ -45,7 +46,6 @@ import {
 import {
   ALLOWED_SCREENSHOT_MIME_TYPES,
   DATEVRA_UPI_BANK,
-  DATEVRA_UPI_ID,
   DATEVRA_UPI_PAYEE_NAME,
   MAX_SCREENSHOT_BYTES,
   sanitizeUpiIntentUri,
@@ -54,16 +54,17 @@ import {
 import {
   describeDirectUpiPaymentStatus,
   extractDirectUpiReturnOrderId,
+  sanitizeLaunchUrl,
 } from "../../lib/directUpiCheckout";
 import { fmtDate, fmtExpiry, timeAgo, useDbRefresh } from "./shared";
 import type {
   CreateDirectUpiOrderResult,
+  DirectUpiPaymentStatusResult,
   MembershipPlan,
   Payment,
   PlanId,
   Subscription,
   UpiPaymentProof,
-  DirectUpiPaymentStatusResult,
 } from "../../lib/types";
 
 const PAY_TONE: Record<Payment["status"], "gold" | "rose" | "muted" | "green"> = {
@@ -98,7 +99,7 @@ export default function Membership() {
   const passInputRef = useRef<HTMLInputElement | null>(null);
   const pendingPassCursorRef = useRef<number | null>(null);
 
-  // Datevra native direct UPI checkout and return tracking
+  // Direct Amount-Prefilled UPI Checkout Modal & Return Tracking State
   const [checkoutPlan, setCheckoutPlan] = useState<MembershipPlan | null>(null);
   const [creatingOrder, setCreatingOrder] = useState(false);
   const [activeOrder, setActiveOrder] = useState<CreateDirectUpiOrderResult | null>(null);
@@ -116,7 +117,6 @@ export default function Membership() {
   const [proofError, setProofError] = useState<string | null>(null);
   const [submittedProof, setSubmittedProof] = useState<UpiPaymentProof | null>(null);
   const [existingProofs, setExistingProofs] = useState<UpiPaymentProof[]>([]);
-  const [issuedPaymentPassCode, setIssuedPaymentPassCode] = useState<string | null>(null);
 
   const [celebrationState, setCelebrationState] = useState<{
     ownerUserId: string;
@@ -182,7 +182,6 @@ export default function Membership() {
         const res = await db.getDirectUpiPaymentStatus(lookup, user.id);
         if (!mountedRef.current) return;
         setTrackedStatus(res);
-        if (res.membershipPassCode) setIssuedPaymentPassCode(res.membershipPassCode);
         if (res.status === "verified") {
           refreshData();
           await refresh().catch(() => undefined);
@@ -489,7 +488,6 @@ export default function Membership() {
   };
 
   const resetProofForm = () => {
-    setIssuedPaymentPassCode(null);
     setProofUtr("");
     setProofPaidAt("");
     setProofFile(null);
@@ -509,7 +507,10 @@ export default function Membership() {
       toast(`${futureHigherTier.name} is already scheduled. A lower-tier upgrade is unavailable.`, "rose");
       return;
     }
-    navigate("/membership/checkout", { state: { planId: targetPlan.id } });
+    setCheckoutPlan(targetPlan);
+    setActiveOrder(null);
+    setStatusError(null);
+    resetProofForm();
   };
 
   const resumePendingUpiOrder = (pending: DirectUpiPaymentStatusResult) => {
@@ -532,7 +533,6 @@ export default function Membership() {
       gatewayPaymentId: pending.gatewayPaymentId ?? "",
       checkoutUrl: pending.checkoutUrl ?? "",
       upiIntentUri: pending.upiIntentUri ?? null,
-      upiId: DATEVRA_UPI_ID,
       payeeName: DATEVRA_UPI_PAYEE_NAME,
       bankName: DATEVRA_UPI_BANK,
       checkoutMode: "direct_upi",
@@ -636,14 +636,14 @@ export default function Membership() {
     e.preventDefault();
     if (!activeOrder || proofSubmitting) return;
     setProofError(null);
-    if (!proofPaidAt) {
-      setProofError("Enter the payment date and time shown on your UPI receipt.");
-      return;
-    }
 
     const utrCheck = validateAndNormalizeUtr(proofUtr);
     if (!utrCheck.valid) {
       setProofError(utrCheck.error ?? "Enter a valid UPI UTR / reference number.");
+      return;
+    }
+    if (!proofPaidAt) {
+      setProofError("Please enter the payment date and time from today's UPI receipt.");
       return;
     }
     if (!proofFile) {
@@ -670,7 +670,6 @@ export default function Membership() {
       );
       if (!mountedRef.current) return;
       setSubmittedProof(result.proof);
-      if (result.passCode) setIssuedPaymentPassCode(result.passCode);
       setExistingProofs((prev) => [result.proof, ...prev.filter((p) => p.id !== result.proof.id)]);
       setProofFile(null);
       setProofUtr("");
@@ -679,12 +678,12 @@ export default function Membership() {
       await fetchDirectUpiStatus({ paymentId: activeOrder.paymentId }, true);
       refreshData();
 
-      if (result.passIssued || result.passCode) {
-        toast(result.passCode ? "Payment verified. Your one-time membership passcode is ready to copy and redeem." : "Payment verified. Your membership pass is being prepared.", "gold");
+      if (result.autoReconciled) {
+        toast("Payment matched against bank records and your membership is active!", "gold");
       } else if (result.proof.duplicateScreenshotDetected || result.proof.verificationStatus === "flagged") {
         toast("Proof received and flagged for additional verification review.", "rose");
       } else {
-        toast("Payment proof submitted. Your UTR and screenshot are being checked.", "gold");
+        toast("Payment proof submitted. Awaiting bank verification.", "gold");
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Could not submit payment proof.";
@@ -721,6 +720,7 @@ export default function Membership() {
         }
       : null;
   const bannerPresentation = bannerStatus ? describeDirectUpiPaymentStatus(bannerStatus) : null;
+  const safeLaunchUrl = sanitizeLaunchUrl(activeOrder?.checkoutUrl ?? trackedStatus?.checkoutUrl);
   const safeUpiUri = sanitizeUpiIntentUri(
     activeOrder?.upiIntentUri ?? trackedStatus?.upiIntentUri,
   );
@@ -870,23 +870,6 @@ export default function Membership() {
                     </div>
                     <p className="text-sm text-ivory font-medium">{bannerPresentation.headline}</p>
                     <p className="text-xs text-mist leading-relaxed">{bannerPresentation.detail}</p>
-                    {bannerStatus.membershipPassCode && (
-                      <div className="mt-3 rounded-xl border border-champagne/25 bg-champagne/5 p-3 space-y-2">
-                        <p className="text-xs text-mist">Your one-time membership passcode</p>
-                        <p className="font-mono text-lg tracking-wider text-champagne break-all">{bannerStatus.membershipPassCode}</p>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await navigator.clipboard.writeText(bannerStatus.membershipPassCode!);
-                            setCopiedField("membership-pass");
-                          }}
-                          className="btn-gold rounded-full px-4 py-2 text-xs font-semibold"
-                        >
-                          {copiedField === "membership-pass" ? "Copied" : "Copy passcode"}
-                        </button>
-                        <p className="text-[0.7rem] text-mist">Redeem once to start your membership. No expiry date.</p>
-                      </div>
-                    )}
                     {statusError && (
                       <p className="text-xs text-rose-300 flex items-center gap-1.5 pt-1">
                         <AlertCircle className="w-3.5 h-3.5 shrink-0" />
@@ -918,6 +901,18 @@ export default function Membership() {
                         </span>
                       </button>
                     )}
+                    {!bannerPresentation.isFinal &&
+                      !bannerStatus.upiIntentUri &&
+                      sanitizeLaunchUrl(bannerStatus.checkoutUrl) && (
+                        <a
+                          href={sanitizeLaunchUrl(bannerStatus.checkoutUrl)!}
+                          rel="noopener noreferrer"
+                          className="btn-gold rounded-full px-5 py-2.5 min-h-[44px] text-xs font-medium inline-flex items-center gap-1.5"
+                        >
+                          <span>Open UPI Checkout</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
                     {bannerPresentation.canRetry && bannerStatus.planId && (
                       <button
                         type="button"
@@ -962,7 +957,7 @@ export default function Membership() {
                       ? `Active on ${plan?.name ?? "higher tier"}`
                       : data?.sub
                         ? `Upgrade to ${p.name} · Pay using UPI`
-                        : "Continue to checkout";
+                        : `Pay using UPI · ${formatInrPaise(getMembershipPriceBreakdown(p.price).totalPaise)}`;
 
               return (
                 <Reveal key={p.id} delay={i * 0.08} className="h-full">
@@ -993,8 +988,25 @@ export default function Membership() {
                         <span className="font-display text-4xl text-gradient-gold font-semibold">
                           {formatInrPaise(getMembershipPriceBreakdown(p.price).basePaise)}
                         </span>
-                        <span className="text-sm text-mist"> /month</span>
+                        <span className="text-sm text-mist"> /month excl. GST</span>
                       </p>
+                      <p className="mt-1 text-xs text-champagne/90">+ 18% GST at checkout</p>
+                      <div className="mt-2 space-y-1 text-xs text-mist">
+                        <p className="flex justify-between gap-2">
+                          <span>Plan price (excl. GST)</span>
+                          <span>{formatInrPaise(getMembershipPriceBreakdown(p.price).basePaise)}</span>
+                        </p>
+                        <p className="flex justify-between gap-2">
+                          <span>GST (18%)</span>
+                          <span>{formatInrPaise(getMembershipPriceBreakdown(p.price).gstPaise)}</span>
+                        </p>
+                        <p className="flex justify-between gap-2 border-t border-white/10 pt-1 text-ivory">
+                          <span>Total payable</span>
+                          <span className="font-medium">
+                            {formatInrPaise(getMembershipPriceBreakdown(p.price).totalPaise)}
+                          </span>
+                        </p>
+                      </div>
                       <div className="ornament-divider my-6 max-w-[9rem]">
                         <span className="text-sm">✦</span>
                       </div>
@@ -1170,8 +1182,7 @@ export default function Membership() {
                   <ShieldCheck className="w-4 h-4 text-champagne shrink-0 mt-0.5" />
                   <span>
                     Generate your exact amount-prefilled UPI QR code &amp; payment link for{" "}
-                    <strong className="text-ivory">{DATEVRA_UPI_PAYEE_NAME}</strong> (
-                    <span className="font-mono text-champagne">{DATEVRA_UPI_ID}</span>). Your membership
+                    <strong className="text-ivory">{DATEVRA_UPI_PAYEE_NAME}</strong>. Your membership
                     activates only after bank credit verification.
                   </span>
                 </div>
@@ -1239,23 +1250,6 @@ export default function Membership() {
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-mist">UPI ID</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            copyText(activeOrder.upiId ?? DATEVRA_UPI_ID, "upi_id", "UPI ID")
-                          }
-                          className="font-mono text-champagne inline-flex items-center gap-1.5 hover:underline"
-                        >
-                          <span>{activeOrder.upiId ?? DATEVRA_UPI_ID}</span>
-                          {copiedField === "upi_id" ? (
-                            <Check className="w-3.5 h-3.5" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
                         <span className="text-mist">Payment Reference</span>
                         <button
                           type="button"
@@ -1298,17 +1292,16 @@ export default function Membership() {
                           <Smartphone className="w-4 h-4" />
                           <span>Pay using UPI</span>
                         </a>
+                      ) : safeLaunchUrl ? (
+                        <a
+                          href={safeLaunchUrl}
+                          rel="noopener noreferrer"
+                          className="btn-gold rounded-full px-5 py-2.5 min-h-[44px] text-sm font-medium inline-flex items-center justify-center gap-2 flex-1"
+                        >
+                          <span>Pay using UPI</span>
+                          <ExternalLink className="w-4 h-4" />
+                        </a>
                       ) : null}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          copyText(activeOrder.upiId ?? DATEVRA_UPI_ID, "upi_btn", "UPI ID")
-                        }
-                        className="btn-ghost rounded-full px-4 py-2.5 min-h-[44px] text-xs inline-flex items-center gap-1.5"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Copy UPI ID</span>
-                      </button>
                       <button
                         type="button"
                         onClick={() =>
@@ -1352,28 +1345,11 @@ export default function Membership() {
 
                 {/* UTR + Screenshot Submission Form */}
                 {trackedStatus?.status === "verified" ? (
-                  <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-sm text-emerald-200 space-y-3">
-                    <div className="flex items-center gap-2.5">
-                      <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-                      <span>Payment verified! Your {checkoutPlan.name} membership pass is ready.</span>
-                    </div>
-                    {trackedStatus.membershipPassCode && (
-                      <div className="rounded-xl border border-champagne/25 bg-black/20 p-3 space-y-2">
-                        <p className="text-xs text-mist">Your one-time membership passcode</p>
-                        <p className="font-mono text-lg tracking-wider text-champagne break-all">{trackedStatus.membershipPassCode}</p>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await navigator.clipboard.writeText(trackedStatus.membershipPassCode!);
-                            setCopiedField("membership-pass");
-                          }}
-                          className="btn-gold rounded-full px-4 py-2 text-xs font-semibold"
-                        >
-                          {copiedField === "membership-pass" ? "Copied" : "Copy passcode"}
-                        </button>
-                        <p className="text-[0.7rem] text-mist">Redeem this code to start your membership. It can be used once and has no expiry date.</p>
-                      </div>
-                    )}
+                  <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-sm text-emerald-200 flex items-center gap-2.5">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                    <span>
+                      Bank payment verified! Your {checkoutPlan.name} membership is active.
+                    </span>
                   </div>
                 ) : (
                   <form
@@ -1414,29 +1390,11 @@ export default function Membership() {
                         <span>
                           Proof submitted for UTR <strong className="font-mono">{submittedProof.utr}</strong>.{" "}
                           {submittedProof.verificationStatus === "verified"
-                            ? "Payment checks passed. Your membership pass is ready to redeem."
+                            ? "Automatically matched against bank records!"
                             : submittedProof.duplicateScreenshotDetected
                               ? "Warning: this screenshot matched an earlier submission and has been flagged for manual review."
-                               : "Checking the submitted UTR and screenshot."}
+                              : "Awaiting verification against our bank statement."}
                         </span>
-                      </div>
-                    )}
-
-                    {issuedPaymentPassCode && (
-                      <div className="rounded-2xl border border-champagne/30 bg-champagne/5 p-4 space-y-3">
-                        <p className="text-xs uppercase tracking-[0.16em] text-rosegold font-semibold">Your one-time membership passcode</p>
-                        <p className="font-mono text-lg sm:text-xl tracking-wider text-champagne break-all">{issuedPaymentPassCode}</p>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await navigator.clipboard.writeText(issuedPaymentPassCode);
-                            setCopiedField("membership-pass");
-                          }}
-                          className="btn-gold rounded-full px-5 py-2 text-xs font-semibold"
-                        >
-                          {copiedField === "membership-pass" ? "Copied" : "Copy passcode"}
-                        </button>
-                        <p className="text-[0.7rem] text-mist">Redeem this code on the Membership page to start your plan. It can be redeemed once and never expires.</p>
                       </div>
                     )}
 
@@ -1454,7 +1412,7 @@ export default function Membership() {
                       </label>
 
                       <label className="block space-y-1.5 text-xs">
-                        <span className="text-mist">Payment date and time (today)</span>
+                        <span className="text-mist">Payment date and time (today) *</span>
                         <input
                           required
                           type="datetime-local"
@@ -1492,8 +1450,8 @@ export default function Membership() {
                         <strong className="text-ivory">
                           {formatInrPaise(activeOrder.amountPaise)}
                         </strong>{" "}
-                        to {DATEVRA_UPI_PAYEE_NAME} ({DATEVRA_UPI_ID}) and understand my membership
-                        starts when you redeem the membership passcode.
+                        to <strong className="text-ivory">{DATEVRA_UPI_PAYEE_NAME}</strong> and understand my membership
+                        activates only after bank verification.
                       </span>
                     </label>
 
@@ -1506,7 +1464,7 @@ export default function Membership() {
 
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                       <span className="text-[0.7rem] text-mist">
-                        Screenshot is checked for UTR, date, amount and image-manipulation risk before submission.
+                        Screenshots are stored privately and reviewed strictly by authorized admins.
                       </span>
                       <button
                         type="submit"

@@ -7,7 +7,7 @@ import { getSupabase } from "../../lib/supabase";
 import { UpiQrCode } from "../../components/UpiQrCode";
 import { UpiAppLaunchers } from "../../components/UpiAppLaunchers";
 import {
-  DATEVRA_UPI_BANK, DATEVRA_UPI_ID, DATEVRA_UPI_PAYEE_NAME,
+  DATEVRA_UPI_BANK, DATEVRA_UPI_PAYEE_NAME,
   ALLOWED_SCREENSHOT_MIME_TYPES, MAX_SCREENSHOT_BYTES,
   sanitizeUpiIntentUri, validateAndNormalizeUtr,
 } from "../../lib/upiDirect";
@@ -155,7 +155,6 @@ export default function CafeReservationCheckout() {
           {upiUri && <UpiAppLaunchers intentUri={upiUri}/>}
           <div className="w-full text-xs space-y-2 border-t border-white/10 pt-3">
             <p className="flex justify-between gap-2"><span className="text-mist">Payee</span><b className="text-ivory">{order.payeeName ?? DATEVRA_UPI_PAYEE_NAME}</b></p>
-            <p className="flex justify-between gap-2"><span className="text-mist">UPI ID</span><b className="text-champagne">{order.upiId ?? DATEVRA_UPI_ID}</b></p>
             <p className="flex justify-between gap-2"><span className="text-mist">Bank</span><b className="text-ivory">{order.bankName ?? DATEVRA_UPI_BANK}</b></p>
             <p className="flex justify-between gap-2"><span className="text-mist">Order reference</span><b className="font-mono text-ivory">{order.datevraOrderId}</b></p>
           </div>
