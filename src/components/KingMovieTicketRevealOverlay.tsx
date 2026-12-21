@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Crown, Heart, Mail, X } from "lucide-react";
 import {
@@ -14,12 +15,12 @@ export interface KingMovieTicketRevealOverlayProps {
   onComplete: () => void;
 }
 
-const REDUCED_MOTION_AUTO_CLOSE_MS = 2400;
+const REDUCED_MOTION_AUTO_CLOSE_MS = 2600;
 
 /**
  * Full-screen ~5.6s cinematic reveal for a newly issued KING movie ticket.
- * Uses GPU-composited Framer Motion transforms/opacity for smooth playback
- * on iPhone Safari, Android Chrome, and desktop browsers.
+ * Portaled directly into `document.body` so ancestor overflow/transform rules
+ * on iPhone Safari, Android, and desktop never clip or trap the overlay.
  */
 export default function KingMovieTicketRevealOverlay({
   open,
@@ -39,7 +40,6 @@ export default function KingMovieTicketRevealOverlay({
     onComplete();
   }, [onComplete]);
 
-  // Reset guard whenever overlay opens for a presentation/replay
   useEffect(() => {
     if (!open || !request) return;
     finishedRef.current = false;
@@ -55,10 +55,9 @@ export default function KingMovieTicketRevealOverlay({
     };
     window.addEventListener("keydown", onKeyDown);
 
-    // Move focus to the non-blocking CTA for keyboard accessibility
     const focusTimer = window.setTimeout(() => {
       viewTicketBtnRef.current?.focus({ preventScroll: true });
-    }, 120);
+    }, 140);
 
     return () => {
       document.body.style.overflow = prevOverflow;
@@ -68,40 +67,43 @@ export default function KingMovieTicketRevealOverlay({
     };
   }, [open, request, reducedMotion, handleClose]);
 
+  if (typeof document === "undefined") return null;
+
   const movieTitle = request?.event_title?.trim() || "KING";
   const firstName = getTicketGreetingFirstName(request?.full_name);
 
-  return (
+  return createPortal(
     <AnimatePresence>
       {open && request && (
         <motion.div
-          key={`king-ticket-reveal-${request.id}`}
+          key={`king-ticket-reveal-${request.id}-${request.ticket_qr_token ?? request.ticket_reference ?? "issued"}`}
           role="dialog"
           aria-modal="true"
           aria-label={`${movieTitle} movie ticket confirmation`}
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#09040e] text-ivory px-4 py-8 sm:px-6 overflow-y-auto"
+          data-testid="king-ticket-reveal-overlay"
+          className="fixed inset-0 z-[9999] flex h-[100dvh] w-full items-center justify-center overflow-y-auto bg-[#08030c] px-4 py-8 text-ivory sm:px-6"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: reducedMotion ? 0.2 : 0.45, ease: [0.22, 1, 0.36, 1] }}
         >
-          {/* Ambient dark burgundy / rose-gold radial stage lighting */}
+          {/* Ambient dark burgundy / rose-gold / champagne stage glow */}
           <motion.div
             aria-hidden="true"
-            className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_60%_45%_at_50%_46%,rgba(218,128,154,0.22),transparent_70%),radial-gradient(ellipse_45%_40%_at_20%_20%,rgba(130,42,88,0.26),transparent_72%),radial-gradient(ellipse_50%_45%_at_80%_80%,rgba(198,138,219,0.14),transparent_74%)]"
+            className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_62%_48%_at_50%_46%,rgba(226,136,160,0.28),transparent_68%),radial-gradient(ellipse_48%_42%_at_18%_18%,rgba(140,44,96,0.3),transparent_72%),radial-gradient(ellipse_50%_46%_at_82%_82%,rgba(198,138,219,0.18),transparent_74%)]"
             initial={{ opacity: reducedMotion ? 0.9 : 0 }}
-            animate={{ opacity: reducedMotion ? 0.9 : [0, 0.85, 1] }}
-            transition={{ duration: reducedMotion ? 0.1 : 1.4, ease: "easeOut" }}
+            animate={{ opacity: reducedMotion ? 0.9 : [0, 0.95, 1, 0.88] }}
+            transition={{ duration: reducedMotion ? 0.1 : 5.4, ease: "easeInOut" }}
           />
 
-          {/* Elegant diagonal rose-gold opening light sweep */}
+          {/* Primary full-viewport diagonal rose-gold opening light sweep */}
           {!reducedMotion && (
             <motion.div
               aria-hidden="true"
-              className="pointer-events-none fixed inset-y-0 -left-1/3 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-[#f3c4bc]/25 to-transparent"
+              className="pointer-events-none fixed inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-[#f5cdc6]/32 to-transparent"
               initial={{ x: "0%" }}
-              animate={{ x: "480%" }}
-              transition={{ duration: 1.55, delay: 0.15, ease: [0.22, 1, 0.36, 1] }}
+              animate={{ x: "420%" }}
+              transition={{ duration: 1.45, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
             />
           )}
 
@@ -110,89 +112,103 @@ export default function KingMovieTicketRevealOverlay({
             type="button"
             onClick={handleClose}
             aria-label="Skip ticket animation"
-            className="fixed top-4 right-4 sm:top-6 sm:right-6 z-20 inline-flex items-center gap-1.5 rounded-full border border-[#f0aba1]/30 bg-black/50 px-3.5 py-2 text-xs font-medium text-[#f4d4ce] backdrop-blur-md hover:border-[#f0aba1]/65 hover:text-ivory transition"
+            className="fixed right-4 top-[max(1rem,env(safe-area-inset-top))] z-30 inline-flex items-center gap-1.5 rounded-full border border-[#f0aba1]/35 bg-black/60 px-3.5 py-2 text-xs font-medium text-[#f4d4ce] backdrop-blur-md transition hover:border-[#f0aba1]/70 hover:text-ivory sm:right-6 sm:top-6"
           >
             <span>Skip</span>
             <X size={14} aria-hidden="true" />
           </button>
 
           {/* Centerpiece reveal stage */}
-          <div className="relative z-10 w-full max-w-[680px] flex flex-col items-center gap-6 my-auto">
-            {/* Dark Datevra luxury reveal frame */}
+          <div className="relative z-10 my-auto flex w-full max-w-[700px] flex-col items-center gap-6">
             <motion.div
-              className="relative w-full rounded-[2rem] border border-[#e3a39a]/35 bg-gradient-to-b from-[#1d0e1a]/95 via-[#140913]/95 to-[#0e0610]/95 p-5 sm:p-8 shadow-[0_32px_90px_-24px_rgba(0,0,0,0.95),0_0_48px_-18px_rgba(232,126,158,0.42)] overflow-hidden"
-              initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.94, y: 18 }}
+              className="relative w-full overflow-hidden rounded-[2rem] border border-[#e6aba2]/40 bg-gradient-to-b from-[#1f0f1b]/95 via-[#140913]/95 to-[#0e0610]/95 p-5 shadow-[0_36px_96px_-22px_rgba(0,0,0,0.95),0_0_54px_-16px_rgba(232,126,158,0.48)] sm:p-8"
+              initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.92, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 12 }}
-              transition={{ duration: reducedMotion ? 0.2 : 0.75, delay: reducedMotion ? 0 : 0.35, ease: [0.22, 1, 0.36, 1] }}
+              transition={{
+                duration: reducedMotion ? 0.2 : 0.75,
+                delay: reducedMotion ? 0 : 0.32,
+                ease: [0.22, 1, 0.36, 1],
+              }}
             >
-              {/* Soft breathing edge aura */}
+              {/* Soft breathing rose-gold edge glow */}
               {!reducedMotion && (
                 <motion.div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 rounded-[2rem] ring-1 ring-[#f3c4bc]/30"
-                  animate={{ opacity: [0.25, 0.75, 0.35] }}
-                  transition={{ duration: 2.8, delay: 1.4, ease: "easeInOut" }}
+                  className="pointer-events-none absolute inset-0 rounded-[2rem] ring-1 ring-[#f3c4bc]/40"
+                  animate={{ opacity: [0.2, 0.85, 0.35, 0.75] }}
+                  transition={{ duration: 4.2, delay: 1.0, ease: "easeInOut" }}
                 />
               )}
 
-              {/* Header: Envelope + "TICKET CONFIRMED!" + Crown + Personalized Greeting */}
-              <div className="flex items-start gap-3.5 sm:gap-4 mb-5 sm:mb-6">
+              {/* Header: glowing envelope + "TICKET CONFIRMED!" + crown + greeting */}
+              <div className="mb-5 flex items-start gap-3.5 sm:mb-6 sm:gap-4">
                 <motion.div
-                  className="shrink-0 mt-0.5 flex h-12 w-12 items-center justify-center rounded-2xl border border-[#f0aba1]/45 bg-[#f0aba1]/12 text-[#f3b5ac] shadow-[0_0_28px_-4px_rgba(240,171,161,0.85)]"
-                  initial={reducedMotion ? false : { opacity: 0, scale: 0.75, rotate: -8 }}
+                  className="mt-0.5 flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#f0aba1]/50 bg-[#f0aba1]/12 text-[#f3b5ac] shadow-[0_0_28px_-4px_rgba(240,171,161,0.9)]"
+                  initial={reducedMotion ? false : { opacity: 0, scale: 0.7, rotate: -10 }}
                   animate={{ opacity: 1, scale: 1, rotate: 0 }}
-                  transition={{ duration: 0.65, delay: 0.55, ease: [0.22, 1, 0.36, 1] }}
+                  transition={{ duration: 0.65, delay: 0.48, ease: [0.22, 1, 0.36, 1] }}
                 >
                   <Mail size={24} aria-hidden="true" />
                 </motion.div>
 
                 <div className="min-w-0">
                   <motion.h2
-                    className="flex flex-wrap items-center gap-2.5 font-display text-[1.75rem] sm:text-[2.25rem] leading-tight font-semibold uppercase tracking-[0.06em] text-ivory"
-                    initial={reducedMotion ? false : { opacity: 0, y: 10, letterSpacing: "0.14em" }}
+                    className="flex flex-wrap items-center gap-2.5 font-display text-[1.7rem] font-semibold uppercase leading-tight tracking-[0.06em] text-ivory sm:text-[2.25rem]"
+                    initial={reducedMotion ? false : { opacity: 0, y: 12, letterSpacing: "0.16em" }}
                     animate={{ opacity: 1, y: 0, letterSpacing: "0.06em" }}
-                    transition={{ duration: 0.75, delay: 0.7, ease: [0.22, 1, 0.36, 1] }}
+                    transition={{ duration: 0.8, delay: 0.65, ease: [0.22, 1, 0.36, 1] }}
                   >
                     <span>Ticket Confirmed!</span>
                     <Crown
                       size={22}
-                      className="text-[#f3b5ac] drop-shadow-[0_0_14px_rgba(243,181,172,0.85)] shrink-0"
+                      className="shrink-0 text-[#f3b5ac] drop-shadow-[0_0_16px_rgba(243,181,172,0.9)]"
                       aria-hidden="true"
                     />
                   </motion.h2>
 
                   <motion.p
-                    className="text-sm sm:text-[0.95rem] text-ivory-dim mt-1.5 leading-relaxed"
+                    className="mt-1.5 text-sm leading-relaxed text-ivory-dim sm:text-[0.95rem]"
                     initial={reducedMotion ? false : { opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.6, delay: 1.05, ease: [0.22, 1, 0.36, 1] }}
+                    transition={{ duration: 0.6, delay: 0.98, ease: [0.22, 1, 0.36, 1] }}
                   >
-                    Hi <span className="text-ivory font-medium">{firstName}</span>, here&apos;s your{" "}
-                    <strong className="text-ivory font-semibold">free movie ticket</strong> for{" "}
-                    <strong className="text-ivory font-semibold">{movieTitle}</strong>, exclusively from Datevra.{" "}
+                    Hi <span className="font-medium text-ivory">{firstName}</span>, here&apos;s your{" "}
+                    <strong className="font-semibold text-ivory">free movie ticket</strong> for{" "}
+                    <strong className="font-semibold text-ivory">{movieTitle}</strong>, exclusively from Datevra.{" "}
                     <Heart
                       size={14}
-                      className="inline-block text-[#f3b5ac] align-[-2px]"
+                      className="inline-block align-[-2px] text-[#f3b5ac]"
                       aria-hidden="true"
                     />
                   </motion.p>
                 </div>
               </div>
 
-              {/* 3D Flip + Unfold Ticket Stage */}
+              {/* Dramatic 3D Ticket Flip + Unfold Stage */}
               <div className="w-full [perspective:1400px]">
                 <motion.div
                   className="w-full origin-center [transform-style:preserve-3d]"
                   initial={
                     reducedMotion
                       ? { opacity: 1 }
-                      : { opacity: 0, rotateY: -62, rotateX: 9, scale: 0.86, y: 18 }
+                      : { opacity: 0, rotateY: -102, rotateX: 12, scale: 0.72, y: 24 }
                   }
-                  animate={{ opacity: 1, rotateY: 0, rotateX: 0, scale: 1, y: 0 }}
+                  animate={
+                    reducedMotion
+                      ? { opacity: 1 }
+                      : {
+                          opacity: [0, 1, 1],
+                          rotateY: [-102, 7, 0],
+                          rotateX: [12, -2, 0],
+                          scale: [0.72, 1.03, 1],
+                          y: [24, -4, 0],
+                        }
+                  }
                   transition={{
-                    duration: reducedMotion ? 0.15 : 1.15,
-                    delay: reducedMotion ? 0 : 0.95,
+                    duration: reducedMotion ? 0.15 : 1.3,
+                    delay: reducedMotion ? 0 : 0.85,
+                    times: [0, 0.72, 1],
                     ease: [0.16, 1, 0.3, 1],
                   }}
                 >
@@ -208,7 +224,7 @@ export default function KingMovieTicketRevealOverlay({
                 </motion.div>
               </div>
 
-              {/* Subtle progress hairline matching the 5.6s timeline */}
+              {/* Subtle 5.6s cinematic progress hairline */}
               {!reducedMotion && (
                 <div
                   aria-hidden="true"
@@ -229,10 +245,10 @@ export default function KingMovieTicketRevealOverlay({
 
             {/* Immediate CTA to transition into the interactive digital ticket view */}
             <motion.div
-              className="flex flex-wrap items-center justify-center gap-3"
+              className="flex flex-wrap items-center justify-center gap-3 pb-[env(safe-area-inset-bottom)]"
               initial={reducedMotion ? false : { opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: reducedMotion ? 0 : 1.25 }}
+              transition={{ duration: 0.5, delay: reducedMotion ? 0 : 1.2 }}
             >
               <button
                 ref={viewTicketBtnRef}
@@ -246,6 +262,7 @@ export default function KingMovieTicketRevealOverlay({
           </div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

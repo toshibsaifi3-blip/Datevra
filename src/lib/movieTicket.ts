@@ -77,14 +77,12 @@ export function parseTicketQrPayload(raw: string | null | undefined): string | n
 }
 
 /**
- * Digital E-Ticket is displayed ONLY when the request is genuinely issued
- * (`status === "ticket_sent"`) and essential booking details are populated from DB.
+ * Digital E-Ticket is displayed and revealed ONLY when the request is genuinely issued
+ * (`status === "ticket_sent"`). Supports nullable `show_date` (matching migration 065
+ * and the reference ticket pass displaying "—"). Never triggers for pending/approved/rejected.
  */
 export function isTicketIssued(req: MovieTicketRequestRecord | null | undefined): boolean {
-  if (!req || req.status !== "ticket_sent") return false;
-  return Boolean(
-    req.ticket_reference?.trim() && req.venue?.trim() && req.show_date?.trim(),
-  );
+  return Boolean(req && req.status === "ticket_sent");
 }
 
 /**
@@ -96,7 +94,7 @@ export function hasVerifiableTicketQr(req: MovieTicketRequestRecord | null | und
 
 export function formatTicketDate(dateStr: string | null | undefined): string {
   const cleaned = dateStr?.trim();
-  if (!cleaned) return "To be announced";
+  if (!cleaned) return "—";
   // Parse YYYY-MM-DD safely without UTC off-by-one shifts
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(cleaned);
   const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(cleaned);
@@ -152,6 +150,7 @@ export interface StorageLike {
 }
 
 export const TICKET_REVEAL_DURATION_MS = 5600;
+export const KING_TICKET_REVEAL_EVENT = "datevra:replay-king-ticket-reveal";
 const TICKET_REVEAL_STORAGE_PREFIX = "datevra:movie-ticket-reveal:v1";
 
 function resolveDefaultStorage(): StorageLike | null {
@@ -212,8 +211,8 @@ export function markTicketRevealSeen(
 }
 
 /**
- * Returns true strictly when an issued ticket with real DB details has never been
- * revealed to this member on this device yet.
+ * Returns true strictly when an issued ticket has never been revealed
+ * to this member on this device yet.
  */
 export function shouldAutoPlayTicketReveal(
   userId: string | null | undefined,
@@ -229,4 +228,15 @@ export function getTicketGreetingFirstName(fullName: string | null | undefined):
   const first = fullName?.trim().split(/\s+/)[0] ?? "";
   return first || "there";
 }
+
+/** Triggers a manual replay of the single global full-screen reveal overlay. */
+export function triggerKingTicketReplay(request: MovieTicketRequestRecord): void {
+  if (typeof window === "undefined" || !isTicketIssued(request)) return;
+  window.dispatchEvent(
+    new CustomEvent<MovieTicketRequestRecord>(KING_TICKET_REVEAL_EVENT, {
+      detail: request,
+    }),
+  );
+}
+
 

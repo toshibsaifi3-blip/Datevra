@@ -135,21 +135,16 @@ export function KingMovieTicketFoilPass({
     <div
       className="relative w-full overflow-hidden rounded-[1.15rem] border border-[#f5d5cf]/55 text-[#1b1016] bg-[linear-gradient(118deg,#d7aba3_0%,#f3dad4_24%,#e8c3bd_48%,#f8e5df_72%,#d8ada6_100%)] shadow-[0_22px_50px_-20px_rgba(0,0,0,0.9),0_0_28px_-10px_rgba(232,140,174,0.45)]"
     >
-      {/* Subtle animated rose-gold foil sheen sweep */}
+      {/* Subtle animated rose-gold foil sheen sweep across completed pass */}
       {!reducedMotion && (
         <motion.div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 bg-gradient-to-r from-transparent via-white/45 to-transparent -skew-x-12 z-20"
+          className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 bg-gradient-to-r from-transparent via-white/50 to-transparent -skew-x-12 z-20"
           initial={{ x: "0%" }}
-          animate={{ x: animated ? ["0%", "380%", "380%", "0%"] : "380%" }}
+          animate={{ x: "420%" }}
           transition={
             animated
-              ? {
-                  duration: 3.4,
-                  delay: 1.5,
-                  times: [0, 0.45, 0.99, 1],
-                  ease: [0.22, 1, 0.36, 1],
-                }
+              ? { duration: 1.25, delay: 3.75, ease: [0.22, 1, 0.36, 1] }
               : { duration: 1.8, delay: 0.25, ease: [0.22, 1, 0.36, 1] }
           }
         />
@@ -271,13 +266,31 @@ export function KingMovieTicketFoilPass({
 
           {qrPayload && qrDataUrl ? (
             <>
-              <div className="rounded-xl bg-white p-2 shadow-[0_8px_20px_-10px_rgba(27,16,22,0.5)] ring-1 ring-[#1b1016]/10">
+              <motion.div
+                className="relative rounded-xl bg-white p-2 shadow-[0_8px_20px_-10px_rgba(27,16,22,0.5)] ring-1 ring-[#1b1016]/10"
+                animate={
+                  shouldStagger
+                    ? {
+                        boxShadow: [
+                          "0 8px 20px -10px rgba(27,16,22,0.5), 0 0 0 0 rgba(232,74,168,0)",
+                          "0 8px 24px -8px rgba(27,16,22,0.45), 0 0 26px 4px rgba(232,126,158,0.55)",
+                          "0 8px 20px -10px rgba(27,16,22,0.5), 0 0 14px 1px rgba(232,126,158,0.28)",
+                        ],
+                      }
+                    : undefined
+                }
+                transition={
+                  shouldStagger
+                    ? { duration: 1.4, delay: 3.45, ease: "easeInOut" }
+                    : undefined
+                }
+              >
                 <img
                   src={qrDataUrl}
                   alt={`Scannable E-Ticket QR code for ${movieTitle} (${ticketRef})`}
                   className="h-36 w-36 sm:h-[104px] sm:w-[104px] md:h-[112px] md:w-[112px] object-contain block"
                 />
-              </div>
+              </motion.div>
               <p className="mt-2 text-xs font-bold tracking-[0.06em] text-[#180d12]">
                 E-Ticket
               </p>

@@ -194,15 +194,14 @@ describe("Change 2 — Digital KING movie ticket helpers, QR security, and DB mi
     assert.ok(dataUrl.length > 500);
   });
 
-  it("gates ticket pass rendering strictly on ticket_sent + required DB fields", () => {
+  it("gates ticket pass rendering strictly on ticket_sent and supports nullable show_date", () => {
     assert.equal(isTicketIssued(makeTicket({ status: "pending" })), false);
     assert.equal(isTicketIssued(makeTicket({ status: "approved" })), false);
     assert.equal(isTicketIssued(makeTicket({ status: "rejected" })), false);
-    assert.equal(isTicketIssued(makeTicket({ ticket_reference: "" })), false);
-    assert.equal(isTicketIssued(makeTicket({ venue: null })), false);
-    assert.equal(isTicketIssued(makeTicket({ show_date: "   " })), false);
     assert.equal(isTicketIssued(makeTicket()), true);
+    assert.equal(isTicketIssued(makeTicket({ show_date: null })), true);
     assert.equal(hasVerifiableTicketQr(makeTicket()), true);
+    assert.equal(hasVerifiableTicketQr(makeTicket({ show_date: null })), true);
     assert.equal(hasVerifiableTicketQr(makeTicket({ ticket_qr_token: null })), false);
     assert.equal(hasVerifiableTicketQr(makeTicket({ status: "approved" })), false);
   });
@@ -210,7 +209,7 @@ describe("Change 2 — Digital KING movie ticket helpers, QR security, and DB mi
   it("formats date, time, seats, and sanitizes external ticket URLs safely", () => {
     assert.equal(formatTicketDate("2026-12-25").includes("2026"), true);
     assert.equal(formatTicketDate("2026-12-25").includes("25"), true);
-    assert.equal(formatTicketDate(null), "To be announced");
+    assert.equal(formatTicketDate(null), "—");
     assert.equal(formatTicketTime("19:30"), "7:30 PM");
     assert.equal(formatTicketTime("09:05:00"), "9:05 AM");
     assert.equal(formatTicketTime("00:15"), "12:15 AM");
@@ -242,9 +241,11 @@ describe("Change 2 — Digital KING movie ticket helpers, QR security, and DB mi
     assert.equal(sql.includes("extensions.gen_random_bytes"), false);
   });
 
-  it("wires KingMovieTicketCard, KingMovieTicketRevealOverlay, FreeMovieTicket, and MovieTicketRequests cleanly", () => {
+  it("wires KingMovieTicketCard, KingMovieTicketRevealOverlay portal, global host, FreeMovieTicket, and MovieTicketRequests cleanly", () => {
     const card = read("src/components/KingMovieTicketCard.tsx");
     const overlay = read("src/components/KingMovieTicketRevealOverlay.tsx");
+    const host = read("src/components/KingMovieTicketCelebrationHost.tsx");
+    const layout = read("src/components/layout.tsx");
     const member = read("src/pages/user/FreeMovieTicket.tsx");
     const admin = read("src/pages/admin/MovieTicketRequests.tsx");
 
@@ -262,6 +263,9 @@ describe("Change 2 — Digital KING movie ticket helpers, QR security, and DB mi
     assert.equal(card.includes("api.qrserver.com"), false);
     assert.equal(card.includes("noopener noreferrer"), true);
 
+    assert.equal(overlay.includes("createPortal"), true);
+    assert.equal(overlay.includes("document.body"), true);
+    assert.equal(overlay.includes("z-[9999]"), true);
     assert.equal(overlay.includes("TICKET_REVEAL_DURATION_MS"), true);
     assert.equal(overlay.includes("useReducedMotion"), true);
     assert.equal(overlay.includes('role="dialog"'), true);
@@ -269,17 +273,25 @@ describe("Change 2 — Digital KING movie ticket helpers, QR security, and DB mi
     assert.equal(overlay.includes("View My Ticket"), true);
     assert.equal(overlay.includes("Escape"), true);
     assert.equal(overlay.includes("[perspective:1400px]"), true);
-    assert.equal(overlay.includes("rotateY: -62"), true);
+    assert.equal(overlay.includes("rotateY: [-102, 7, 0]"), true);
     assert.equal(overlay.includes("KingMovieTicketFoilPass"), true);
     assert.equal(overlay.includes("style={{"), false);
     assert.equal(overlay.includes("Hi Toshib"), false);
     assert.equal(overlay.includes(".insert("), false);
     assert.equal(overlay.includes(".update("), false);
 
+    assert.equal(host.includes("shouldAutoPlayTicketReveal"), true);
+    assert.equal(host.includes("markTicketRevealSeen"), true);
+    assert.equal(host.includes("postgres_changes"), true);
+    assert.equal(host.includes("KING_TICKET_REVEAL_EVENT"), true);
+    assert.equal(host.includes('navigate("/free-movie-ticket")'), true);
+    assert.equal(host.includes(".insert("), false);
+    assert.equal(host.includes(".update("), false);
+
+    assert.equal(layout.includes("<KingMovieTicketCelebrationHost />"), true);
+
     assert.equal(member.includes("KingMovieTicketCard"), true);
-    assert.equal(member.includes("KingMovieTicketRevealOverlay"), true);
-    assert.equal(member.includes("shouldAutoPlayTicketReveal"), true);
-    assert.equal(member.includes("markTicketRevealSeen"), true);
+    assert.equal(member.includes("triggerKingTicketReplay"), true);
     assert.equal(member.includes("onReplayReveal"), true);
     assert.equal(member.includes("postgres_changes"), true);
     assert.equal(member.includes("isTicketIssued(latest)"), true);

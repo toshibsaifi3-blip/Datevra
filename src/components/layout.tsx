@@ -41,6 +41,7 @@ import { useBackend, useAsync } from "../lib/data";
 import { partnerOf } from "../pages/user/shared";
 import { useMobileViewportState } from "../lib/mobileViewport";
 import DateOfferCelebrationHost from "./DateOfferCelebrationHost";
+import KingMovieTicketCelebrationHost from "./KingMovieTicketCelebrationHost";
 
 /* ============================== ScrollToTop ============================== */
 
@@ -699,6 +700,7 @@ export function UserShell() {
       </div>
       {!hideBottomNavForKeyboard && <BottomNav badges={badges} />}
       <DateOfferCelebrationHost />
+      <KingMovieTicketCelebrationHost />
       <AnimatePresence>
         {mobileOpen && (
           <>
