@@ -8,6 +8,7 @@ import {
   formatSeatLabel,
   formatTicketDate,
   formatTicketTime,
+  getMovieTicketStatusMeta,
   getTicketGreetingFirstName,
   hasVerifiableTicketQr,
   isTicketIssued,
@@ -303,6 +304,10 @@ describe("Change 2 — Digital KING movie ticket helpers, QR security, and DB mi
     assert.equal(member.includes("Replay reveal"), false);
     assert.equal(member.includes("postgres_changes"), true);
     assert.equal(member.includes("isTicketIssued(latest)"), true);
+    assert.equal(member.includes("getMovieTicketStatusMeta"), true);
+    assert.equal(member.includes("statusMeta.heading"), true);
+    assert.equal(member.includes("statusMeta.badge"), true);
+    assert.equal(member.includes("· Movie ticket"), false);
     assert.equal(member.includes('latest.status === "approved"'), true);
     assert.equal(member.includes("safe-area-inset-bottom"), true);
 
@@ -312,6 +317,28 @@ describe("Change 2 — Digital KING movie ticket helpers, QR security, and DB mi
     assert.equal(admin.includes("seat_count"), true);
     assert.equal(admin.includes("Ticket URL (optional)"), true);
     assert.equal(admin.includes("noopener noreferrer"), true);
+  });
+
+  it("derives exact dynamic headings and status badges for all four ticket request statuses", () => {
+    const pending = getMovieTicketStatusMeta("pending", "KING");
+    assert.equal(pending.heading, "KING · TICKET PENDING");
+    assert.equal(pending.badge, "Pending review");
+
+    const approved = getMovieTicketStatusMeta("approved", "KING");
+    assert.equal(approved.heading, "KING · APPROVED");
+    assert.equal(approved.badge, "Approved — awaiting ticket issuance");
+
+    const confirmed = getMovieTicketStatusMeta("ticket_sent", "KING");
+    assert.equal(confirmed.heading, "KING · TICKET CONFIRMED");
+    assert.equal(confirmed.badge, "Ticket confirmed");
+
+    const rejected = getMovieTicketStatusMeta("rejected", "KING");
+    assert.equal(rejected.heading, "KING · TICKET NOT APPROVED");
+    assert.equal(rejected.badge, "Rejected");
+
+    // Works dynamically for non-default title casing and fallback
+    assert.equal(getMovieTicketStatusMeta("pending", "King").heading, "KING · TICKET PENDING");
+    assert.equal(getMovieTicketStatusMeta("pending", null).heading, "KING · TICKET PENDING");
   });
 
   it("ships optimized official KING poster assets (AVIF + JPG) and removes old poster with fake credits", () => {

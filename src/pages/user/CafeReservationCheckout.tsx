@@ -80,7 +80,19 @@ export default function CafeReservationCheckout() {
       const { data, error: invokeError } = await client.functions.invoke("cafe-upi-create-order", {
         body: { cafeId, reservationDate: date, preferredTime: time, guestCount: guests, contactName, contactEmail, note },
       });
-      if (invokeError) throw new Error(invokeError.message || "Could not prepare payment.");
+      if (invokeError) {
+        let message = invokeError.message || "Could not prepare payment.";
+        try {
+          const ctx = (invokeError as { context?: Response }).context;
+          if (ctx && typeof ctx.json === "function") {
+            const body = (await ctx.clone().json()) as { message?: unknown };
+            if (typeof body?.message === "string" && body.message.trim()) message = body.message.trim();
+          }
+        } catch {
+          // Keep fallback message when body is not JSON.
+        }
+        throw new Error(message);
+      }
       if (!data?.paymentId || !data?.upiIntentUri) throw new Error(data?.message || "Could not prepare the UPI payment.");
       setOrder(data as CafeOrder);
     } catch (err) {
@@ -106,7 +118,19 @@ export default function CafeReservationCheckout() {
       form.set("confirmedPaid", "true");
       form.set("screenshot", file);
       const { data, error: invokeError } = await client.functions.invoke("upi-submit-proof", { body: form });
-      if (invokeError) throw new Error(invokeError.message || "Could not verify the payment proof.");
+      if (invokeError) {
+        let message = invokeError.message || "Could not verify the payment proof.";
+        try {
+          const ctx = (invokeError as { context?: Response }).context;
+          if (ctx && typeof ctx.json === "function") {
+            const body = (await ctx.clone().json()) as { message?: unknown };
+            if (typeof body?.message === "string" && body.message.trim()) message = body.message.trim();
+          }
+        } catch {
+          // Keep fallback message when body is not JSON.
+        }
+        throw new Error(message);
+      }
       if (data?.reservation_status !== "CONFIRMED" || !data?.booking_id) {
         throw new Error(data?.message || "Payment proof was not accepted. Please check the UTR, date and screenshot.");
       }

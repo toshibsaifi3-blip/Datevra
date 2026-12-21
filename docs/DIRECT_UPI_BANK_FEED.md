@@ -12,7 +12,7 @@ Set these in Supabase Dashboard → Edge Functions → Secrets:
 
 - `GEMINI_API_KEY` — Google AI Studio API key used by `upi-submit-proof` for screenshot OCR and synthetic/edit-risk screening.
 - `DATEVRA_DIRECT_UPI_BANK_WEBHOOK_SECRET` — long random secret shared only with the bank or approved transaction-feed relay.
-- `DATEVRA_PAYMENT_VISION_MODEL` — optional; defaults to `gemini-2.5-flash`.
+- `DATEVRA_PAYMENT_VISION_MODEL` — optional; defaults to `gemini-3.5-flash-lite`.
 
 Never put these values in frontend code or GitHub.
 

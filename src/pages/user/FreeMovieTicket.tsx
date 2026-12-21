@@ -13,6 +13,7 @@ import { useAuth } from "../../context/AuthContext";
 import { getSupabase } from "../../lib/supabase";
 import KingMovieTicketCard from "../../components/KingMovieTicketCard";
 import {
+  getMovieTicketStatusMeta,
   isTicketIssued,
   type MovieTicketRequestRecord,
 } from "../../lib/movieTicket";
@@ -55,13 +56,6 @@ const STATES = [
   "Lakshadweep",
   "Dadra and Nagar Haveli and Daman and Diu",
 ];
-
-const labels = {
-  pending: "Pending review",
-  approved: "Approved",
-  rejected: "Not approved",
-  ticket_sent: "Ticket confirmed",
-};
 
 const INFO_CARDS = [
   ["Ticket benefit", "Complimentary KING movie ticket"],
@@ -171,6 +165,9 @@ export default function FreeMovieTicket() {
 
   const latest = rows[0];
   const latestIssued = isTicketIssued(latest);
+  const statusMeta = latest
+    ? getMovieTicketStatusMeta(latest.status, latest.event_title)
+    : null;
 
   return (
     <div className="w-full max-w-6xl mx-auto space-y-5 sm:space-y-6 pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-12 overflow-x-clip">
@@ -342,17 +339,17 @@ export default function FreeMovieTicket() {
               </div>
               <p className="text-sm text-mist">Loading…</p>
             </div>
-          ) : latestIssued && latest ? (
+          ) : latestIssued && latest && statusMeta ? (
             <div className="space-y-3 min-w-0">
-              <div className="flex items-center justify-between gap-2 px-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Ticket className="text-rosegold shrink-0" size={22} aria-hidden="true" />
-                  <h2 className="font-display text-[clamp(1.3rem,2.2vw,1.6rem)] leading-tight text-ivory truncate">
-                    Your request status
+                  <h2 className="font-display text-[clamp(1.15rem,2vw,1.45rem)] leading-tight text-ivory break-words">
+                    {statusMeta.heading}
                   </h2>
                 </div>
-                <span className="shrink-0 text-xs text-emerald-300 font-medium">
-                  {labels[latest.status]}
+                <span className={`shrink-0 text-xs font-medium ${statusMeta.toneClass}`}>
+                  {statusMeta.badge}
                 </span>
               </div>
               <KingMovieTicketCard request={latest} notchBgClassName="bg-[#150a13]" />
@@ -366,22 +363,12 @@ export default function FreeMovieTicket() {
                 </h2>
               </div>
 
-              {latest ? (
+              {latest && statusMeta ? (
                 <div className="rounded-2xl border border-rosegold/25 bg-[#0d0612] p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <b className="text-ivory">
-                      {latest.event_title} · Movie ticket
-                    </b>
-                    <span
-                      className={`text-xs font-medium ${
-                        latest.status === "rejected"
-                          ? "text-rose-300"
-                          : latest.status === "approved"
-                            ? "text-sky-300"
-                            : "text-champagne"
-                      }`}
-                    >
-                      {labels[latest.status]}
+                    <b className="text-ivory">{statusMeta.heading}</b>
+                    <span className={`text-xs font-medium ${statusMeta.toneClass}`}>
+                      {statusMeta.badge}
                     </span>
                   </div>
                   <p className="text-xs text-mist">

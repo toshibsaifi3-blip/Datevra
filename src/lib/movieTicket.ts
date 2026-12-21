@@ -149,3 +149,48 @@ export function getTicketGreetingFirstName(fullName: string | null | undefined):
   const first = fullName?.trim().split(/\s+/)[0] ?? "";
   return first || "there";
 }
+
+export interface MovieTicketStatusMeta {
+  heading: string;
+  badge: string;
+  toneClass: string;
+}
+
+/**
+ * Derives the exact status-card heading and status badge from the real
+ * Supabase `movie_ticket_requests.status` value. Never treats approval
+ * as ticket issuance.
+ */
+export function getMovieTicketStatusMeta(
+  status: MovieTicketStatus,
+  eventTitle?: string | null,
+): MovieTicketStatusMeta {
+  const title = eventTitle?.trim().toUpperCase() || "KING";
+  switch (status) {
+    case "pending":
+      return {
+        heading: `${title} · TICKET PENDING`,
+        badge: "Pending review",
+        toneClass: "text-champagne",
+      };
+    case "approved":
+      return {
+        heading: `${title} · APPROVED`,
+        badge: "Approved — awaiting ticket issuance",
+        toneClass: "text-sky-300",
+      };
+    case "ticket_sent":
+      return {
+        heading: `${title} · TICKET CONFIRMED`,
+        badge: "Ticket confirmed",
+        toneClass: "text-emerald-300",
+      };
+    case "rejected":
+      return {
+        heading: `${title} · TICKET NOT APPROVED`,
+        badge: "Rejected",
+        toneClass: "text-rose-300",
+      };
+  }
+}
+
