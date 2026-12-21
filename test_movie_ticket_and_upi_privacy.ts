@@ -262,8 +262,11 @@ describe("Change 2 — Digital KING movie ticket helpers, QR security, and DB mi
     assert.equal(getTicketGreetingFirstName("   Meera  "), "Meera");
     assert.equal(getTicketGreetingFirstName(""), "there");
 
-    // Static issued ticket pass card preserves real QR and reference controls
-    assert.equal(card.includes("king_movie_keyart_1797889951943.jpg"), true);
+    // Static issued ticket pass card preserves official KING poster, real QR, and reference controls
+    assert.equal(card.includes("king_official_poster.avif"), true);
+    assert.equal(card.includes("king_official_poster.jpg"), true);
+    assert.equal(card.includes("object-contain"), true);
+    assert.equal(card.includes("opacity-100"), true);
     assert.equal(card.includes("Ticket Confirmed!"), true);
     assert.equal(card.includes("E-Ticket"), true);
     assert.equal(card.includes("buildTicketQrPayload"), true);
@@ -280,7 +283,11 @@ describe("Change 2 — Digital KING movie ticket helpers, QR security, and DB mi
     assert.equal(card.includes("api.qrserver.com"), false);
     assert.equal(card.includes("noopener noreferrer"), true);
 
-    // Static two-column FreeMovieTicket layout preserves required headings and functionality
+    // Static two-column FreeMovieTicket layout preserves official poster, required headings, and functionality
+    assert.equal(member.includes("king_official_poster.avif"), true);
+    assert.equal(member.includes("king_official_poster.jpg"), true);
+    assert.equal(member.includes("object-contain"), true);
+    assert.equal(member.includes("opacity-100"), true);
     assert.equal(member.includes("Ticket benefit"), true);
     assert.equal(member.includes("For Datevra members"), true);
     assert.equal(member.includes("Limited availability"), true);
@@ -296,8 +303,8 @@ describe("Change 2 — Digital KING movie ticket helpers, QR security, and DB mi
     assert.equal(member.includes("Replay reveal"), false);
     assert.equal(member.includes("postgres_changes"), true);
     assert.equal(member.includes("isTicketIssued(latest)"), true);
-    assert.equal(member.includes('status==="approved"'), true);
-    assert.equal(member.includes("pb-24"), true);
+    assert.equal(member.includes('latest.status === "approved"'), true);
+    assert.equal(member.includes("safe-area-inset-bottom"), true);
 
     // Admin validation flow untouched
     assert.equal(admin.includes("admin_validate_movie_ticket"), true);
@@ -307,9 +314,13 @@ describe("Change 2 — Digital KING movie ticket helpers, QR security, and DB mi
     assert.equal(admin.includes("noopener noreferrer"), true);
   });
 
-  it("ships clean generated KING key art file and removes old poster with fake credits", () => {
+  it("ships optimized official KING poster assets (AVIF + JPG) and removes old poster with fake credits", () => {
     assert.equal(
-      fs.existsSync(path.join(ROOT, "src/assets/images/king_movie_keyart_1797889951943.jpg")),
+      fs.existsSync(path.join(ROOT, "src/assets/images/king_official_poster.avif")),
+      true,
+    );
+    assert.equal(
+      fs.existsSync(path.join(ROOT, "src/assets/images/king_official_poster.jpg")),
       true,
     );
     assert.equal(

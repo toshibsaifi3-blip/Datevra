@@ -138,23 +138,8 @@ export const POPULAR_GLOBAL_CITIES: readonly string[] = [
   "Tokyo, Japan",
 ] as const;
 
-/**
- * Rejects placeholder/non-geographical values such as "Worldwide" so they can
- * never be stored or displayed as a city, state, or country.
- */
-export function isNonGeographicalLocation(raw: string | null | undefined): boolean {
-  const clean = (raw ?? "").trim().toLowerCase();
-  return clean === "worldwide" || clean === "__worldwide__";
-}
-
-/**
- * Cleans a city/location string, returning `""` if blank or non-geographical.
- */
-export function sanitizeRealLocation(raw: string | null | undefined): string {
-  const clean = (raw ?? "").trim();
-  if (!clean || isNonGeographicalLocation(clean)) return "";
-  return clean;
-}
+import { isNonGeographicalLocation, sanitizeRealLocation } from "./locationUtils";
+export { isNonGeographicalLocation, sanitizeRealLocation };
 
 export function foldLocationText(raw: string): string {
   return raw

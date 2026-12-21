@@ -29,7 +29,7 @@ import {
   INTERESTED_OPTIONS,
   validateBasicIdentity,
 } from "../../lib/profileFields";
-import { sanitizeRealLocation } from "../../data/worldLocations";
+import { sanitizeRealLocation } from "../../data/locationUtils";
 import type { Gender, InterestedIn, Subscription } from "../../lib/types";
 
 const reduceMotion =

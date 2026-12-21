@@ -30,7 +30,7 @@ import {
   validateBasicIdentity,
   type BasicIdentityErrors,
 } from "../../lib/profileFields";
-import { sanitizeRealLocation } from "../../data/worldLocations";
+import { sanitizeRealLocation } from "../../data/locationUtils";
 import type { Gender, InterestedIn, UserProfile } from "../../lib/types";
 
 const STEPS = [

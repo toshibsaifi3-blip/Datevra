@@ -71,7 +71,7 @@ import {
   validateAndNormalizeUtr,
   validateScreenshotFile,
 } from "./upiDirect";
-import { sanitizeRealLocation } from "../data/worldLocations";
+import { sanitizeRealLocation } from "../data/locationUtils";
 import { isExpiryActive, isValidPlanId, resolveActivePlanId } from "./membershipTier";
 import { derivePublicMemberCode } from "./subscriptionPlans";
 import {

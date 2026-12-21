@@ -42,7 +42,7 @@ import type {
   DirectUpiPaymentEvent,
 } from "../types";
 import { PLANS } from "../../data/seed";
-import { sanitizeRealLocation } from "../../data/worldLocations";
+import { sanitizeRealLocation } from "../../data/locationUtils";
 import { resolveActivePlanId } from "../membershipTier";
 import { derivePublicMemberCode } from "../subscriptionPlans";
 

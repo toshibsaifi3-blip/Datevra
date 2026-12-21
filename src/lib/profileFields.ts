@@ -1,5 +1,5 @@
 import { profileCompleteness } from "./supabase/mappers";
-import { sanitizeRealLocation } from "../data/worldLocations";
+import { sanitizeRealLocation } from "../data/locationUtils";
 import type { Gender, InterestedIn, UserProfile } from "./types";
 
 export const GENDERS: { id: Gender; label: string }[] = [
