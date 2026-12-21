@@ -101,7 +101,7 @@ export default function MembershipCheckout() {
     {order && <section className="grid md:grid-cols-2 gap-5">
       <div className="glass rounded-3xl p-5 flex flex-col items-center gap-3">
         {upiUri ? <UpiQrCode intentUri={upiUri} downloadFileName={`datevra-${plan.id}-${order.datevraOrderId}.png`} size={250}/> : <p className="text-sm text-mist">UPI QR is unavailable for this order. Use the UPI details below in your app.</p>}
-        <p className="text-xs text-mist text-center">Scan using any supported UPI app. Confirm the amount before paying.</p>{upiUri&&<UpiAppLaunchers intentUri={upiUri}/>}
+        <p className="text-xs text-mist text-center">Scan using any supported UPI app. Confirm the amount before paying.</p><UpiAppLaunchers intentUri={order.upiIntentUri} amountPaise={order.amountPaise} orderRef={order.datevraOrderId}/>
         <div className="w-full text-xs space-y-2 border-t border-white/10 pt-3"><p className="flex justify-between gap-2"><span className="text-mist">Payee</span><b className="text-ivory">{order.payeeName ?? DATEVRA_UPI_PAYEE_NAME}</b></p><p className="flex justify-between gap-2"><span className="text-mist">Bank</span><b className="text-ivory">{order.bankName ?? DATEVRA_UPI_BANK}</b></p><p className="flex justify-between gap-2"><span className="text-mist">Order reference</span><b className="text-ivory font-mono">{order.datevraOrderId}</b></p></div>
       </div>
       <form onSubmit={submitProof} className="glass rounded-3xl p-5 space-y-4">
