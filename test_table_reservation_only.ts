@@ -89,8 +89,14 @@ describe("Change 3 — Table Reservation Only (₹499/-) & Dormant Premium Exper
     assert.ok(expPublicSrc.includes("Reserve a Table by Datevra"));
     assert.ok(expPublicSrc.includes("and have a nice experience."));
     assert.ok(expPublicSrc.includes("Table Booking: ₹{reservationFee"));
-    assert.ok(expPublicSrc.includes("Online Payments Unavailable"));
-    assert.ok(expPublicSrc.includes("Table reservation payments are temporarily unavailable. Please check back soon."));
+    assert.ok(expPublicSrc.includes("Reserve a Table"));
+    assert.ok(expPublicSrc.includes('navigate("/cafe-reservation"'));
+    assert.ok(!expPublicSrc.includes("Online Payments Unavailable"));
+    assert.ok(!expPublicSrc.includes("Table reservation payments are temporarily unavailable."));
+
+    const adminBookingsSrc = read("src/pages/admin/Bookings.tsx");
+    assert.ok(adminBookingsSrc.includes("Table reservations, experience reservations, and Date Invitation reservations will appear here automatically."));
+    assert.ok(adminBookingsSrc.includes("Direct UPI checkout is available."));
     assert.ok(!expPublicSrc.includes("/reservation-payment"));
     assert.ok(expPublicSrc.includes("Café details"));
   });
