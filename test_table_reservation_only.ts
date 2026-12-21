@@ -90,7 +90,7 @@ describe("Change 3 — Table Reservation Only (₹499/-) & Dormant Premium Exper
     assert.ok(expPublicSrc.includes("and have a nice experience."));
     assert.ok(expPublicSrc.includes("Table Booking: ₹{reservationFee"));
     assert.ok(expPublicSrc.includes("Reserve a Table"));
-    assert.ok(expPublicSrc.includes('navigate("/cafe-reservation"'));
+    assert.ok(expPublicSrc.includes("cafe-reservation?cafeId="));
     assert.ok(!expPublicSrc.includes("Online Payments Unavailable"));
     assert.ok(!expPublicSrc.includes("Table reservation payments are temporarily unavailable."));
 
