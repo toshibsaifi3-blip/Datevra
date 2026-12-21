@@ -101,7 +101,7 @@ DECLARE
   v_payment public.payments%ROWTYPE;
   v_proof public.upi_payment_proofs%ROWTYPE;
   v_meta jsonb;
-  v_utr text := upper(regexp_replace(COALESCE(p_utr,''),'\\s+','','g'));
+  v_utr text := upper(regexp_replace(COALESCE(p_utr,''),'\s+','','g'));
   v_now timestamptz := now();
   v_booking_id uuid;
   v_cafe_name text;
@@ -128,7 +128,7 @@ BEGIN
   IF v_payment.datevra_order_id IS DISTINCT FROM p_datevra_order_id THEN RAISE EXCEPTION 'ORDER_REFERENCE_MISMATCH'; END IF;
   v_meta := v_payment.metadata;
   IF v_meta->>'payment_flow' <> 'cafe_table_reservation' THEN RAISE EXCEPTION 'INVALID_PAYMENT_PURPOSE'; END IF;
-  IF upper(regexp_replace(COALESCE(p_ocr_extracted_utr,''),'\\s+','','g')) <> v_utr THEN RAISE EXCEPTION 'OCR_UTR_MISMATCH'; END IF;
+  IF upper(regexp_replace(COALESCE(p_ocr_extracted_utr,''),'\s+','','g')) <> v_utr THEN RAISE EXCEPTION 'OCR_UTR_MISMATCH'; END IF;
   IF p_ocr_payment_date IS NULL OR p_ocr_payment_date <> (v_now AT TIME ZONE 'Asia/Kolkata')::date
      OR p_ocr_payment_date <> (p_paid_at_claimed AT TIME ZONE 'Asia/Kolkata')::date THEN RAISE EXCEPTION 'OCR_DATE_MISMATCH'; END IF;
   IF p_ocr_confidence IS NULL OR p_ocr_confidence < 0.80 OR p_ocr_confidence > 1 THEN RAISE EXCEPTION 'OCR_CONFIDENCE_TOO_LOW'; END IF;
