@@ -176,7 +176,7 @@ export default function CafeReservationCheckout() {
         <div className="glass rounded-3xl p-5 flex flex-col items-center gap-3">
           {upiUri ? <UpiQrCode intentUri={upiUri} downloadFileName={`datevra-cafe-${order.datevraOrderId}.png`} size={250}/> : <p className="text-sm text-mist">UPI QR is unavailable.</p>}
           <p className="text-2xl font-display text-gradient-gold">{formatInr(order.amount)}</p>
-          {upiUri && <UpiAppLaunchers intentUri={upiUri}/>}
+          <UpiAppLaunchers intentUri={order.upiIntentUri} amountPaise={order.amountPaise} orderRef={order.datevraOrderId}/>
           <div className="w-full text-xs space-y-2 border-t border-white/10 pt-3">
             <p className="flex justify-between gap-2"><span className="text-mist">Payee</span><b className="text-ivory">{order.payeeName ?? DATEVRA_UPI_PAYEE_NAME}</b></p>
             <p className="flex justify-between gap-2"><span className="text-mist">Bank</span><b className="text-ivory">{order.bankName ?? DATEVRA_UPI_BANK}</b></p>
