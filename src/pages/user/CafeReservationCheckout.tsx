@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, CheckCircle2, ExternalLink, ShieldCheck, Upload } from "lucide-react";
+import {ArrowLeft, CheckCircle2, ShieldCheck, Upload} from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useBackend } from "../../lib/data";
 import { getSupabase } from "../../lib/supabase";
 import { UpiQrCode } from "../../components/UpiQrCode";
+import { UpiAppLaunchers } from "../../components/UpiAppLaunchers";
 import {
   DATEVRA_UPI_BANK, DATEVRA_UPI_ID, DATEVRA_UPI_PAYEE_NAME,
   ALLOWED_SCREENSHOT_MIME_TYPES, MAX_SCREENSHOT_BYTES,
@@ -151,7 +152,7 @@ export default function CafeReservationCheckout() {
         <div className="glass rounded-3xl p-5 flex flex-col items-center gap-3">
           {upiUri ? <UpiQrCode intentUri={upiUri} downloadFileName={`datevra-cafe-${order.datevraOrderId}.png`} size={250}/> : <p className="text-sm text-mist">UPI QR is unavailable.</p>}
           <p className="text-2xl font-display text-gradient-gold">{formatInr(order.amount)}</p>
-          {upiUri && <a href={upiUri} target="_blank" rel="noopener noreferrer" className="btn-gold rounded-full px-5 py-2.5 text-sm inline-flex items-center gap-2">Open UPI app <ExternalLink size={15}/></a>}
+          {upiUri && <UpiAppLaunchers intentUri={upiUri}/>}
           <div className="w-full text-xs space-y-2 border-t border-white/10 pt-3">
             <p className="flex justify-between gap-2"><span className="text-mist">Payee</span><b className="text-ivory">{order.payeeName ?? DATEVRA_UPI_PAYEE_NAME}</b></p>
             <p className="flex justify-between gap-2"><span className="text-mist">UPI ID</span><b className="text-champagne">{order.upiId ?? DATEVRA_UPI_ID}</b></p>
