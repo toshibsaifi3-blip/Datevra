@@ -5,9 +5,9 @@ import { ExternalLink, Copy, Check } from "lucide-react";
 export function UpiAppLaunchers({ intentUri }: { intentUri: string }) {
   const [copied, setCopied] = useState(false);
   const apps = [
-    { name: "Google Pay", scheme: "tez://upi/pay" },
+    { name: "Google Pay", scheme: "gpay://upi/pay" },
     { name: "PhonePe", scheme: "phonepe://pay" },
-    { name: "Paytm", scheme: "paytmmp://pay" },
+    { name: "Paytm", scheme: "paytmmp://upi/pay" },
     { name: "Navi", scheme: "navi://upi/pay" },
     { name: "BHIM", scheme: "bhim://upi/pay" },
     { name: "Amazon Pay", scheme: "amazonpay://upi/pay" },
