@@ -144,7 +144,7 @@ export function sanitizeUpiIntentUri(uri: string | null | undefined): string | n
     }
 
     // Keep URI-space encoding compatible with UPI clients (%20, not '+').
-    return `upi://pay?${params.toString().replace(/\\+/g, "%20")}`;
+    return `upi://pay?${params.toString().replace(/\+/g, "%20")}`;
   } catch {
     return null;
   }
