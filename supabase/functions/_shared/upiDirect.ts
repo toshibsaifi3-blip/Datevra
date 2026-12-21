@@ -102,6 +102,7 @@ export function buildUpiIntentUri(input: BuildUpiIntentInput): string {
   return (
     `upi://pay?pa=${DATEVRA_UPI_ID}` +
     `&pn=${encodeURIComponent(DATEVRA_UPI_PAYEE_NAME)}` +
+    (cleanOrderId ? `&tr=${encodeURIComponent(cleanOrderId)}` : "") +
     `&am=${amountStr}` +
     `&cu=${DATEVRA_UPI_CURRENCY}` +
     `&tn=${encodeURIComponent(safeNote)}`

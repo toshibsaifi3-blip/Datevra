@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, ShieldCheck, Upload, AlertCircle, CheckCircle2, ExternalLink } from "lucide-react";
+import {ArrowLeft, ShieldCheck, Upload, AlertCircle, CheckCircle2} from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useBackend } from "../../lib/data";
 import { PLANS } from "../../data/seed";
 import { formatInrPaise, getMembershipPriceBreakdown } from "../../lib/membershipPricing";
 import { UpiQrCode } from "../../components/UpiQrCode";
+import { UpiAppLaunchers } from "../../components/UpiAppLaunchers";
 import { DATEVRA_UPI_ID, DATEVRA_UPI_PAYEE_NAME, DATEVRA_UPI_BANK, ALLOWED_SCREENSHOT_MIME_TYPES, MAX_SCREENSHOT_BYTES, sanitizeUpiIntentUri, validateAndNormalizeUtr } from "../../lib/upiDirect";
 import type { CreateDirectUpiOrderResult } from "../../lib/types";
 
@@ -100,7 +101,7 @@ export default function MembershipCheckout() {
     {order && <section className="grid md:grid-cols-2 gap-5">
       <div className="glass rounded-3xl p-5 flex flex-col items-center gap-3">
         {upiUri ? <UpiQrCode intentUri={upiUri} downloadFileName={`datevra-${plan.id}-${order.datevraOrderId}.png`} size={250}/> : <p className="text-sm text-mist">UPI QR is unavailable for this order. Use the UPI details below in your app.</p>}
-        <p className="text-xs text-mist text-center">Scan using any supported UPI app. Confirm the amount before paying.</p>{upiUri&&<a href={upiUri} target="_blank" rel="noopener noreferrer" className="btn-gold rounded-full px-5 py-2.5 text-sm inline-flex items-center gap-2">Open UPI app <ExternalLink size={15}/></a>}
+        <p className="text-xs text-mist text-center">Scan using any supported UPI app. Confirm the amount before paying.</p>{upiUri&&<UpiAppLaunchers intentUri={upiUri}/>}
         <div className="w-full text-xs space-y-2 border-t border-white/10 pt-3"><p className="flex justify-between gap-2"><span className="text-mist">Payee</span><b className="text-ivory">{order.payeeName ?? DATEVRA_UPI_PAYEE_NAME}</b></p><p className="flex justify-between gap-2"><span className="text-mist">UPI ID</span><b className="text-champagne">{order.upiId ?? DATEVRA_UPI_ID}</b></p><p className="flex justify-between gap-2"><span className="text-mist">Bank</span><b className="text-ivory">{order.bankName ?? DATEVRA_UPI_BANK}</b></p><p className="flex justify-between gap-2"><span className="text-mist">Order reference</span><b className="text-ivory font-mono">{order.datevraOrderId}</b></p></div>
       </div>
       <form onSubmit={submitProof} className="glass rounded-3xl p-5 space-y-4">
