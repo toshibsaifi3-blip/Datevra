@@ -30,6 +30,13 @@ test("UPI app launchers use platform-specific deep links and show the Android ge
   assert.match(launchers, /sanitizeUpiIntentUri/);
 });
 
+test("both UPI order APIs normalize the database URI before returning it", () => {
+  const membershipOrder = read("supabase/functions/direct-upi-create-order/index.ts");
+  const cafeOrder = read("supabase/functions/cafe-upi-create-order/index.ts");
+  assert.match(membershipOrder, /sanitizeUpiIntentUri\(rawUpiIntentUri\)/);
+  assert.match(cafeOrder, /sanitizeUpiIntentUri\(rawUpiIntentUri\)/);
+});
+
 test("server-side proof submission OCR-matches UTR, date and amount before storing proof", () => {
   const edge = read("supabase/functions/upi-submit-proof/index.ts");
   assert.match(edge, /GEMINI_API_KEY/);
