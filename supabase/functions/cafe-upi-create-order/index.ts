@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { callerUserId, corsPreflight, json, serviceRole, UnauthorizedError } from "../_shared/supabase.ts";
-import { DATEVRA_UPI_BANK, DATEVRA_UPI_ID, DATEVRA_UPI_PAYEE_NAME } from "../_shared/upiDirect.ts";
+import { DATEVRA_UPI_BANK, DATEVRA_UPI_ID, DATEVRA_UPI_PAYEE_NAME, sanitizeUpiIntentUri } from "../_shared/upiDirect.ts";
 
 function orderId(): string {
   const bytes = new Uint8Array(6);
@@ -54,8 +54,9 @@ serve(async (req) => {
   }
   const row = result.data as Record<string, unknown>;
   const amountPaise = Number(row.amount_paise ?? 0);
-  const upiIntentUri = String(row.upi_intent_uri ?? "");
-  if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0 || !upiIntentUri.startsWith("upi://pay?")) {
+  const rawUpiIntentUri = String(row.upi_intent_uri ?? "");
+  const upiIntentUri = sanitizeUpiIntentUri(rawUpiIntentUri);
+  if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0 || !upiIntentUri) {
     return json({ error: "INVALID_ORDER", message: "Could not prepare the UPI QR for this reservation." }, 500);
   }
   return json({
