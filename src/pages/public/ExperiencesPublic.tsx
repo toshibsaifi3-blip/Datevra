@@ -353,7 +353,7 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
                       <div className="mt-7 pt-5 border-t border-white/10 flex flex-col sm:flex-row items-center gap-2.5">
                         <button
                           type="button"
-                          onClick={() => navigate("/cafe-reservation", { state: { cafeId: spec.cafeId } })}
+                          onClick={() => navigate(`/cafe-reservation?cafeId=${encodeURIComponent(spec.cafeId)}`, { state: { cafeId: spec.cafeId } })}
                           className="btn-gold rounded-full px-6 py-3 min-h-[44px] inline-flex items-center justify-center text-sm font-semibold w-full sm:flex-1 touch-manipulation"
                         >
                           Reserve a Table
