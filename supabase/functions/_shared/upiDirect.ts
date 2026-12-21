@@ -88,6 +88,12 @@ export function buildUpiIntentUri(input: BuildUpiIntentInput): string {
 
   const amountStr = (paise / 100).toFixed(2);
   const cleanOrderId = (input.datevraOrderId ?? "").trim();
+  // NPCI requires UPI transaction references to be strictly alphanumeric.
+  // Keep the original Datevra order ID in tn, but use a compliant tr value.
+  const upiTransactionRef = cleanOrderId.replace(/[^A-Za-z0-9]/g, "");
+  if (cleanOrderId && (!upiTransactionRef || upiTransactionRef.length > 35)) {
+    throw new Error("INVALID_UPI_REFERENCE: UPI transaction reference must be 1–35 alphanumeric characters.");
+  }
   const shouldIncludeOrderRef = input.includeOrderRef ?? Boolean(cleanOrderId);
 
   let note = baseNote;
@@ -102,7 +108,7 @@ export function buildUpiIntentUri(input: BuildUpiIntentInput): string {
   return (
     `upi://pay?pa=${DATEVRA_UPI_ID}` +
     `&pn=${encodeURIComponent(DATEVRA_UPI_PAYEE_NAME)}` +
-    (cleanOrderId ? `&tr=${encodeURIComponent(cleanOrderId)}` : "") +
+    (upiTransactionRef ? `&tr=${encodeURIComponent(upiTransactionRef)}` : "") +
     `&am=${amountStr}` +
     `&cu=${DATEVRA_UPI_CURRENCY}` +
     `&tn=${encodeURIComponent(safeNote)}`
@@ -126,7 +132,19 @@ export function sanitizeUpiIntentUri(uri: string | null | undefined): string | n
     if (pa !== DATEVRA_UPI_ID) return null;
     if (cu !== DATEVRA_UPI_CURRENCY) return null;
     if (!/^\d+(\.\d{1,2})?$/.test(am) || Number(am) <= 0) return null;
-    return trimmed;
+
+    // Repair legacy/database-generated references containing underscores or
+    // other punctuation before the URI is used by app links or QR generation.
+    const refs = params.getAll("tr");
+    if (refs.length > 1) return null;
+    if (refs.length === 1) {
+      const normalizedRef = refs[0].replace(/[^A-Za-z0-9]/g, "");
+      if (!normalizedRef || normalizedRef.length > 35) return null;
+      params.set("tr", normalizedRef);
+    }
+
+    // Keep URI-space encoding compatible with UPI clients (%20, not '+').
+    return `upi://pay?${params.toString().replace(/\\+/g, "%20")}`;
   } catch {
     return null;
   }
