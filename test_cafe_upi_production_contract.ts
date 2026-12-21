@@ -19,6 +19,8 @@ describe("Production café UPI reservation contract", () => {
     const createOrder = read("supabase/functions/cafe-upi-create-order/index.ts");
     const proof = read("supabase/functions/upi-submit-proof/index.ts");
     const migration = read("db/migrations/20261221090000_cafe_direct_upi_automated_reservations.sql");
+    const rpcHardening = read("db/migrations/20261221120000_harden_public_rpc_execute_privileges.sql");
+    const legacyOrderFix = read("db/migrations/20261221130000_fix_legacy_pending_orders_blocking_direct_upi.sql");
     assert.match(createOrder, /callerUserId\(req\)/);
     assert.match(createOrder, /service_create_cafe_upi_order/);
     assert.match(proof, /analyzeScreenshot\(bytes, fileCheck\.mimeType\)/);
@@ -28,6 +30,12 @@ describe("Production café UPI reservation contract", () => {
     assert.match(migration, /'reservation_status','CONFIRMED'/);
     assert.match(migration, /'confirmation_message','Your table is booked\.'/);
     assert.match(migration, /REVOKE ALL ON FUNCTION public\.service_submit_direct_upi_cafe_payment_proof/);
+    assert.match(rpcHardening, /REVOKE ALL ON FUNCTION public\._like_quota_window\(uuid\)/);
+    assert.match(rpcHardening, /REVOKE ALL ON FUNCTION public\._has_active_membership\(uuid\)/);
+    assert.match(rpcHardening, /REVOKE EXECUTE ON FUNCTION public\.get_my_blocked_users\(\)/);
+    assert.match(rpcHardening, /REVOKE EXECUTE ON FUNCTION public\.get_received_likes_summary\(\)/);
+    assert.match(legacyOrderFix, /AND gateway = 'direct_upi'/);
+    assert.doesNotMatch(legacyOrderFix, /PENDING_PAYMENT_EXISTS/);
   });
 
   it("maps table bookings into the admin live reservation history", () => {
