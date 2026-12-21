@@ -13,6 +13,23 @@ test("Datevra membership checkout uses native direct UPI and requires same-day r
   assert.doesNotMatch(page, /createYoupiMembershipOrder|youpi_pg|youpi_order/);
 });
 
+test("UPI transaction references are NPCI-compliant and legacy underscore references are normalized", () => {
+  const shared = read("supabase/functions/_shared/upiDirect.ts");
+  assert.match(shared, /replace\(\/\[\^A-Za-z0-9\]\/g, ""\)/);
+  assert.match(shared, /normalizedRef\.length > 35/);
+  assert.match(shared, /upiTransactionRef/);
+});
+
+test("UPI app launchers use platform-specific deep links and show the Android generic chooser first", () => {
+  const launchers = read("src/components/UpiAppLaunchers.tsx");
+  assert.match(launchers, /gpay:\/\/upi\/pay/);
+  assert.match(launchers, /tez:\/\/upi\/pay/);
+  assert.match(launchers, /phonepe:\/\/upi\/pay/);
+  assert.match(launchers, /phonepe:\/\/pay/);
+  assert.match(launchers, /Pay with any UPI app/);
+  assert.match(launchers, /sanitizeUpiIntentUri/);
+});
+
 test("server-side proof submission OCR-matches UTR, date and amount before storing proof", () => {
   const edge = read("supabase/functions/upi-submit-proof/index.ts");
   assert.match(edge, /GEMINI_API_KEY/);
