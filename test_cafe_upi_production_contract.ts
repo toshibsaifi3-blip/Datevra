@@ -9,6 +9,9 @@ describe("Production café UPI reservation contract", () => {
     const app = read("src/App.tsx");
     const checkout = read("src/pages/user/CafeReservationCheckout.tsx");
     assert.match(app, /path="cafe-reservation" element={<CafeReservationCheckout \/>}/);
+    const experiences = read("src/pages/public/ExperiencesPublic.tsx");
+    assert.match(experiences, /cafe-reservation\\?cafeId=/);
+    assert.match(checkout, /new URLSearchParams\(location\.search\)\.get\("cafeId"\)/);
     assert.match(checkout, /functions\.invoke\("cafe-upi-create-order"/);
     assert.match(checkout, /functions\.invoke\("upi-submit-proof"/);
     assert.match(checkout, /reservation_status !== "CONFIRMED"/);
