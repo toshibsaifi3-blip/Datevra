@@ -373,7 +373,7 @@ export default function Payments() {
   // Payment Verification with in-flight guard
   const onVerify = async (p: Payment) => {
     if (p.gateway === "direct_upi") {
-      toast("Direct UPI activates automatically only after signed bank reconciliation.", "gold");
+      toast("Open payment details and use Confirm Payment & Issue Pass after confirming the payment.", "gold");
       return;
     }
     if (submittingIds.has(p.id)) return;
