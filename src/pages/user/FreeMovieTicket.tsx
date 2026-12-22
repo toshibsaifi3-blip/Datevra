@@ -6,6 +6,7 @@ import {
   AlertCircle,
   BadgeCheck,
   XCircle,
+  Calendar,
 } from "lucide-react";
 import kingPosterAvif from "../../assets/images/king_official_poster.avif";
 import kingPosterJpg from "../../assets/images/king_official_poster.jpg";
@@ -13,8 +14,14 @@ import { useAuth } from "../../context/AuthContext";
 import { getSupabase } from "../../lib/supabase";
 import KingMovieTicketCard from "../../components/KingMovieTicketCard";
 import {
+  formatTicketDate,
+  formatTicketTime,
+  getCurrentIstDateTime,
   getMovieTicketStatusMeta,
   isTicketIssued,
+  to24HourTime,
+  validatePreferredMovieSchedule,
+  type Meridiem,
   type MovieTicketRequestRecord,
 } from "../../lib/movieTicket";
 
@@ -63,6 +70,15 @@ const INFO_CARDS = [
   ["Limited availability", "Subject to approval and seats"],
 ] as const;
 
+const HOURS_12 = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, "0"));
+const MINUTES_60 = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0"));
+
+function hour12PeriodTo24(hour12: string, period: Meridiem): number {
+  const h = Number(hour12);
+  if (!Number.isInteger(h) || h < 1 || h > 12) return -1;
+  return (h % 12) + (period === "PM" ? 12 : 0);
+}
+
 export default function FreeMovieTicket() {
   const { user, session } = useAuth();
   const sb = getSupabase();
@@ -78,6 +94,18 @@ export default function FreeMovieTicket() {
   const [phone, setPhone] = useState(user?.phone ?? "");
   const [email, setEmail] = useState(user?.email ?? "");
   const [state, setState] = useState("");
+  const [preferredDate, setPreferredDate] = useState("");
+  const [prefHour, setPrefHour] = useState("");
+  const [prefMinute, setPrefMinute] = useState("");
+  const [prefPeriod, setPrefPeriod] = useState<Meridiem | "">("");
+  const [istNow, setIstNow] = useState(() => getCurrentIstDateTime());
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setIstNow(getCurrentIstDateTime());
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     setName([user?.firstName, user?.lastName].filter(Boolean).join(" "));
@@ -125,6 +153,79 @@ export default function FreeMovieTicket() {
     (r) => r.status === "pending" || r.status === "approved",
   );
 
+  const isSelectedTodayIst = preferredDate === istNow.date;
+  const isAmDisabled = isSelectedTodayIst && istNow.hour24 >= 12;
+
+  const isHourDisabled = (h12: string) => {
+    if (!isSelectedTodayIst || !prefPeriod) return false;
+    const h24 = hour12PeriodTo24(h12, prefPeriod);
+    return h24 < istNow.hour24;
+  };
+
+  const isMinuteDisabled = (min: string) => {
+    if (!isSelectedTodayIst || !prefPeriod || !prefHour) return false;
+    const h24 = hour12PeriodTo24(prefHour, prefPeriod);
+    if (h24 < istNow.hour24) return true;
+    return h24 === istNow.hour24 && Number(min) < istNow.minute;
+  };
+
+  const handlePreferredDateChange = (nextDate: string) => {
+    const freshIst = getCurrentIstDateTime();
+    setIstNow(freshIst);
+    setPreferredDate(nextDate);
+    setError("");
+    if (nextDate === freshIst.date) {
+      let nextPeriod = prefPeriod;
+      let nextHour = prefHour;
+      let nextMinute = prefMinute;
+      if (nextPeriod === "AM" && freshIst.hour24 >= 12) {
+        nextPeriod = "";
+        nextHour = "";
+        nextMinute = "";
+      } else if (nextPeriod && nextHour) {
+        const h24 = hour12PeriodTo24(nextHour, nextPeriod);
+        if (h24 < freshIst.hour24) {
+          nextHour = "";
+          nextMinute = "";
+        } else if (h24 === freshIst.hour24 && nextMinute && Number(nextMinute) < freshIst.minute) {
+          nextMinute = "";
+        }
+      }
+      if (nextPeriod !== prefPeriod) setPrefPeriod(nextPeriod);
+      if (nextHour !== prefHour) setPrefHour(nextHour);
+      if (nextMinute !== prefMinute) setPrefMinute(nextMinute);
+    }
+  };
+
+  const handlePrefPeriodChange = (nextPeriod: Meridiem | "") => {
+    const freshIst = getCurrentIstDateTime();
+    setIstNow(freshIst);
+    setPrefPeriod(nextPeriod);
+    setError("");
+    if (preferredDate === freshIst.date && nextPeriod && prefHour) {
+      const h24 = hour12PeriodTo24(prefHour, nextPeriod);
+      if (h24 < freshIst.hour24) {
+        setPrefHour("");
+        setPrefMinute("");
+      } else if (h24 === freshIst.hour24 && prefMinute && Number(prefMinute) < freshIst.minute) {
+        setPrefMinute("");
+      }
+    }
+  };
+
+  const handlePrefHourChange = (nextHour: string) => {
+    const freshIst = getCurrentIstDateTime();
+    setIstNow(freshIst);
+    setPrefHour(nextHour);
+    setError("");
+    if (preferredDate === freshIst.date && prefPeriod && nextHour && prefMinute) {
+      const h24 = hour12PeriodTo24(nextHour, prefPeriod);
+      if (h24 === freshIst.hour24 && Number(prefMinute) < freshIst.minute) {
+        setPrefMinute("");
+      }
+    }
+  };
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
@@ -133,6 +234,16 @@ export default function FreeMovieTicket() {
       setError("Please sign in again.");
       return;
     }
+
+    const now = new Date();
+    setIstNow(getCurrentIstDateTime(now));
+    const time24 = to24HourTime(prefHour, prefMinute, prefPeriod);
+    const schedule = validatePreferredMovieSchedule(preferredDate, time24, now);
+    if (!schedule.ok) {
+      setError(schedule.error);
+      return;
+    }
+
     setBusy(true);
     const { data, error: insertError } = await sb
       .from("movie_ticket_requests")
@@ -144,15 +255,22 @@ export default function FreeMovieTicket() {
         phone: phone.trim(),
         email: email.trim(),
         state,
+        requested_show_date: schedule.date,
+        requested_show_time: schedule.time24,
       })
       .select("*")
       .single();
     setBusy(false);
     if (insertError) {
+      const msg = insertError.message || "";
       setError(
         insertError.code === "23505"
           ? "You already have an active request. Check its status below."
-          : insertError.message,
+          : msg.includes("PREFERRED_SCHEDULE_IN_PAST_IST")
+            ? "Preferred date and show time cannot be in the past (IST)."
+            : msg.includes("PREFERRED_DATE_AND_TIME_REQUIRED")
+              ? "Please select both a preferred date and a preferred show time (IST)."
+              : msg,
       );
       return;
     }
@@ -160,6 +278,10 @@ export default function FreeMovieTicket() {
       data as MovieTicketRequestRecord,
       ...p.filter((x) => x.id !== (data as MovieTicketRequestRecord).id),
     ]);
+    setPreferredDate("");
+    setPrefHour("");
+    setPrefMinute("");
+    setPrefPeriod("");
     setOk(true);
   };
 
@@ -302,6 +424,73 @@ export default function FreeMovieTicket() {
             </select>
           </label>
 
+          <label className="block text-sm text-ivory">
+            Preferred Date
+            <input
+              required
+              type="date"
+              min={istNow.date}
+              value={preferredDate}
+              onChange={(e) => handlePreferredDateChange(e.target.value)}
+              className="mt-1.5 w-full input-lux rounded-xl px-4 py-3 bg-[#160d20] text-base sm:text-sm [color-scheme:dark]"
+            />
+          </label>
+
+          <fieldset className="block space-y-1.5">
+            <legend className="text-sm text-ivory">
+              Preferred Show Time <span className="text-xs text-mist">(AM/PM · IST)</span>
+            </legend>
+            <div className="grid grid-cols-3 gap-2">
+              <select
+                required
+                aria-label="Preferred hour"
+                value={prefHour}
+                onChange={(e) => handlePrefHourChange(e.target.value)}
+                className="w-full input-lux rounded-xl px-3 py-3 bg-[#160d20] text-base sm:text-sm"
+              >
+                <option value="">Hour</option>
+                {HOURS_12.map((h) => (
+                  <option key={h} value={h} disabled={isHourDisabled(h)}>
+                    {h}
+                  </option>
+                ))}
+              </select>
+              <select
+                required
+                aria-label="Preferred minute"
+                value={prefMinute}
+                onChange={(e) => {
+                  setPrefMinute(e.target.value);
+                  setError("");
+                }}
+                className="w-full input-lux rounded-xl px-3 py-3 bg-[#160d20] text-base sm:text-sm"
+              >
+                <option value="">Min</option>
+                {MINUTES_60.map((m) => (
+                  <option key={m} value={m} disabled={isMinuteDisabled(m)}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+              <select
+                required
+                aria-label="AM or PM"
+                value={prefPeriod}
+                onChange={(e) => handlePrefPeriodChange(e.target.value as Meridiem | "")}
+                className="w-full input-lux rounded-xl px-3 py-3 bg-[#160d20] text-base sm:text-sm"
+              >
+                <option value="">AM/PM</option>
+                <option value="AM" disabled={isAmDisabled}>
+                  AM
+                </option>
+                <option value="PM">PM</option>
+              </select>
+            </div>
+            <p className="text-[11px] text-mist leading-snug">
+              All times are in IST (Asia/Kolkata). Past dates and times cannot be selected. This preference is separate from your final confirmed ticket schedule.
+            </p>
+          </fieldset>
+
           {error && (
             <p role="alert" className="text-sm text-rose-300 flex gap-2 leading-snug">
               <AlertCircle size={18} className="shrink-0 mt-0.5" aria-hidden="true" />
@@ -353,6 +542,29 @@ export default function FreeMovieTicket() {
                 </span>
               </div>
               <KingMovieTicketCard request={latest} notchBgClassName="bg-[#150a13]" />
+              {(latest.requested_show_date || latest.requested_show_time) && (
+                <div className="rounded-2xl border border-rosegold/25 bg-[#120918] px-4 py-3 text-xs space-y-1.5">
+                  <p className="text-[11px] uppercase tracking-[0.14em] text-rosegold font-medium flex items-center gap-1.5">
+                    <Calendar size={13} aria-hidden="true" />
+                    Your requested preference (IST)
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-ivory">
+                    <p>
+                      <span className="text-mist">Preferred Date: </span>
+                      {latest.requested_show_date ? formatTicketDate(latest.requested_show_date) : "Not specified"}
+                    </p>
+                    <p>
+                      <span className="text-mist">Preferred Show Time: </span>
+                      {formatTicketTime(latest.requested_show_time)
+                        ? `${formatTicketTime(latest.requested_show_time)} IST`
+                        : "Not specified"}
+                    </p>
+                  </div>
+                  <p className="text-[11px] text-mist">
+                    Shown for reference only — your confirmed show schedule is on the ticket pass above.
+                  </p>
+                </div>
+              )}
             </div>
           ) : (
             <div className="rounded-3xl border border-rosegold/35 bg-[#120918] opacity-100 p-5 sm:p-6 lg:p-7 space-y-4">
@@ -374,6 +586,31 @@ export default function FreeMovieTicket() {
                   <p className="text-xs text-mist">
                     Submitted {new Date(latest.created_at).toLocaleString("en-IN")}
                   </p>
+                  <div className="rounded-xl border border-white/10 bg-[#120918] p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <div>
+                      <p className="text-[11px] uppercase tracking-[0.12em] text-mist">
+                        Preferred Date
+                      </p>
+                      <p className="text-sm text-ivory mt-0.5 font-medium">
+                        {latest.requested_show_date
+                          ? formatTicketDate(latest.requested_show_date)
+                          : "Not specified"}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] uppercase tracking-[0.12em] text-mist">
+                        Preferred Show Time
+                      </p>
+                      <p className="text-sm text-ivory mt-0.5 font-medium">
+                        {formatTicketTime(latest.requested_show_time)
+                          ? `${formatTicketTime(latest.requested_show_time)} IST`
+                          : "Not specified"}
+                      </p>
+                    </div>
+                    <p className="sm:col-span-2 text-[11px] text-mist leading-snug">
+                      Requested preference — separate from your final confirmed movie ticket schedule.
+                    </p>
+                  </div>
                   {latest.status === "pending" && (
                     <p className="text-sm text-ivory-dim flex items-start gap-2 leading-relaxed">
                       <Clock3

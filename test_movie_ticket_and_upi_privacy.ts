@@ -8,13 +8,20 @@ import {
   formatSeatLabel,
   formatTicketDate,
   formatTicketTime,
+  getCurrentIstDateTime,
   getMovieTicketStatusMeta,
   getTicketGreetingFirstName,
   hasVerifiableTicketQr,
+  isPreferredDatePastInIst,
+  isPreferredShowTimePastInIst,
   isTicketIssued,
+  isValidIsoDate,
   isValidTicketQrToken,
+  parse24HourTimeTo12Hour,
   parseTicketQrPayload,
   sanitizeExternalTicketUrl,
+  to24HourTime,
+  validatePreferredMovieSchedule,
   type MovieTicketRequestRecord,
 } from "./src/lib/movieTicket";
 import {
@@ -354,5 +361,112 @@ describe("Change 2 — Digital KING movie ticket helpers, QR security, and DB mi
       fs.existsSync(path.join(ROOT, "src/assets/images/king_movie_poster_1797889933789.jpg")),
       false,
     );
+  });
+
+  it("validates IST preferred date and AM/PM show time helpers including midnight/noon edge cases", () => {
+    // 2026-12-22T10:05:00Z === 2026-12-22 15:35 IST (3:35 PM)
+    const nowUtc = new Date("2026-12-22T10:05:00.000Z");
+    const ist = getCurrentIstDateTime(nowUtc);
+    assert.equal(ist.date, "2026-12-22");
+    assert.equal(ist.hour24, 15);
+    assert.equal(ist.minute, 35);
+    assert.equal(ist.time24, "15:35");
+
+    // Midnight crossover: 2026-12-22T19:00:00Z === 2026-12-23 00:30 IST
+    const istNextDay = getCurrentIstDateTime(new Date("2026-12-22T19:00:00.000Z"));
+    assert.equal(istNextDay.date, "2026-12-23");
+    assert.equal(istNextDay.hour24, 0);
+    assert.equal(istNextDay.minute, 30);
+
+    // 12-hour AM/PM conversion
+    assert.equal(to24HourTime("12", "00", "AM"), "00:00:00");
+    assert.equal(to24HourTime("12", "15", "AM"), "00:15:00");
+    assert.equal(to24HourTime("12", "00", "PM"), "12:00:00");
+    assert.equal(to24HourTime("12", "45", "PM"), "12:45:00");
+    assert.equal(to24HourTime("07", "30", "PM"), "19:30:00");
+    assert.equal(to24HourTime("09", "05", "AM"), "09:05:00");
+    assert.equal(to24HourTime("13", "00", "PM"), null);
+    assert.equal(to24HourTime("07", "60", "PM"), null);
+    assert.equal(to24HourTime("", "30", "PM"), null);
+    assert.equal(to24HourTime("07", "30", ""), null);
+
+    assert.deepEqual(parse24HourTimeTo12Hour("00:15:00"), { hour12: "12", minute: "15", period: "AM" });
+    assert.deepEqual(parse24HourTimeTo12Hour("12:00"), { hour12: "12", minute: "00", period: "PM" });
+    assert.deepEqual(parse24HourTimeTo12Hour("19:30:00"), { hour12: "07", minute: "30", period: "PM" });
+
+    assert.equal(isValidIsoDate("2026-12-25"), true);
+    assert.equal(isValidIsoDate("2026-02-31"), false);
+    assert.equal(isValidIsoDate("25-12-2026"), false);
+
+    assert.equal(isPreferredDatePastInIst("2026-12-21", nowUtc), true);
+    assert.equal(isPreferredDatePastInIst("2026-12-22", nowUtc), false);
+    assert.equal(isPreferredDatePastInIst("2026-12-23", nowUtc), false);
+
+    assert.equal(isPreferredShowTimePastInIst("2026-12-22", "15:34:00", nowUtc), true);
+    assert.equal(isPreferredShowTimePastInIst("2026-12-22", "15:35:00", nowUtc), false);
+    assert.equal(isPreferredShowTimePastInIst("2026-12-22", "15:36:00", nowUtc), false);
+    assert.equal(isPreferredShowTimePastInIst("2026-12-23", "00:00:00", nowUtc), false);
+
+    assert.equal(validatePreferredMovieSchedule("", "19:30:00", nowUtc).ok, false);
+    assert.equal(validatePreferredMovieSchedule("2026-12-21", "19:30:00", nowUtc).ok, false);
+    assert.equal(validatePreferredMovieSchedule("2026-12-22", "15:30:00", nowUtc).ok, false);
+    assert.equal(validatePreferredMovieSchedule("2026-12-22", "", nowUtc).ok, false);
+    assert.deepEqual(validatePreferredMovieSchedule("2026-12-22", "15:35:00", nowUtc), {
+      ok: true,
+      date: "2026-12-22",
+      time24: "15:35:00",
+    });
+    assert.deepEqual(validatePreferredMovieSchedule("2026-12-25", "19:30:00", nowUtc), {
+      ok: true,
+      date: "2026-12-25",
+      time24: "19:30:00",
+    });
+  });
+
+  it("places Preferred Date and AM/PM Preferred Show Time below State and keeps them separate from confirmed ticket schedule", () => {
+    const member = read("src/pages/user/FreeMovieTicket.tsx");
+    const admin = read("src/pages/admin/MovieTicketRequests.tsx");
+    const migration = read("db/migrations/20261222143500_movie_ticket_preferred_schedule.sql");
+
+    // Placement: Preferred Date and Preferred Show Time appear strictly after the State select inside the form
+    const stateIdx = member.indexOf("Select your state");
+    const prefDateIdx = member.indexOf("Preferred Date");
+    const prefTimeIdx = member.indexOf("Preferred Show Time");
+    const submitIdx = member.indexOf("Submit request →");
+    assert.ok(stateIdx > -1 && prefDateIdx > stateIdx && prefTimeIdx > prefDateIdx && submitIdx > prefTimeIdx);
+
+    // Persisted separately from show_date / show_time
+    assert.equal(member.includes("requested_show_date: schedule.date"), true);
+    assert.equal(member.includes("requested_show_time: schedule.time24"), true);
+    assert.equal(member.includes("validatePreferredMovieSchedule"), true);
+    assert.equal(member.includes("min={istNow.date}"), true);
+    assert.equal(member.includes("AM/PM"), true);
+    assert.equal(member.includes("Asia/Kolkata"), true);
+    assert.equal(/\bshow_date\s*:/.test(member), false);
+    assert.equal(/\bshow_time\s*:/.test(member), false);
+
+    // Member submitted details display both requested fields
+    assert.equal(member.includes("latest.requested_show_date"), true);
+    assert.equal(member.includes("latest.requested_show_time"), true);
+
+    // Admin displays both requested fields separately from editable show_date/show_time
+    assert.equal(admin.includes("Preferred Date:"), true);
+    assert.equal(admin.includes("Preferred Show Time:"), true);
+    assert.equal(admin.includes("r.requested_show_date"), true);
+    assert.equal(admin.includes("r.requested_show_time"), true);
+    assert.equal(admin.includes("separate from confirmed schedule"), true);
+    assert.equal(admin.includes("draft(r.id,{requested_show_date"), false);
+    assert.equal(admin.includes("draft(r.id,{requested_show_time"), false);
+
+    // Backward-compatible migration: additive columns + BEFORE INSERT IST trigger only
+    assert.equal(migration.includes("add column if not exists requested_show_date date"), true);
+    assert.equal(migration.includes("add column if not exists requested_show_time time without time zone"), true);
+    assert.equal(migration.includes("at time zone 'Asia/Kolkata'"), true);
+    assert.equal(migration.includes("before insert on public.movie_ticket_requests"), true);
+    assert.equal(migration.includes("before update"), false);
+    assert.equal(migration.includes("alter table public.movie_ticket_requests drop"), false);
+    assert.equal(migration.includes("event_date"), true);
+    assert.equal(migration.includes("new.requested_show_date is null or new.requested_show_time is null"), true);
+    assert.equal(migration.includes("PREFERRED_DATE_AND_TIME_REQUIRED"), true);
   });
 });
