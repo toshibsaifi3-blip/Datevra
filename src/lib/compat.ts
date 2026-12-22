@@ -6,8 +6,7 @@ import type {
 } from "./types";
 import { sameSavedLocation, sanitizeRealLocation } from "../data/worldLocations";
 import { mapLegacyRelationshipGoal } from "../data/relationshipGoals";
-import { MIN_COMPATIBILITY_SCORE } from "./compatThreshold";
-export { MIN_COMPATIBILITY_SCORE } from "./compatThreshold";
+
 
 function normalizeRelationshipIntentionKey(value: string | null | undefined): string {
   const trimmed = (value ?? "").trim();
@@ -19,6 +18,8 @@ function normalizeRelationshipIntentionKey(value: string | null | undefined): st
  * Authoritative minimum compatibility percentage required to form a match.
  * Centralized single source of truth across UI indicators and matchmaking logic.
  */
+export const MIN_COMPATIBILITY_SCORE = 60;
+
 export const COMPATIBILITY_THRESHOLD_MESSAGE =
   `Not quite a match yet! You need at least ${MIN_COMPATIBILITY_SCORE}% compatibility to create a match. Keep discovering and find someone who connects with you better.`;
 
