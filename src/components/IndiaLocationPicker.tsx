@@ -204,7 +204,7 @@ export function IndiaLocationPicker({
               <span className="text-ivory">{triggerPrimaryLabel}</span>
               {matchedCurrent && (
                 <span className="text-mist/80 text-xs ml-1.5">
-                  · {formatSelectedLocationBadge(matchedCurrent)}
+                  · {worldApi?.formatSelectedLocationBadge(matchedCurrent) ?? ""}
                 </span>
               )}
             </>
@@ -368,7 +368,7 @@ export function IndiaLocationPicker({
               </p>
             ) : (
               visibleResults.map((loc) => {
-                const locValue = formatWorldLocationValue(loc);
+                const locValue = worldApi?.formatWorldLocationValue(loc) ?? loc.name;
                 const selected =
                   Boolean(matchedCurrent && matchedCurrent.id === loc.id) ||
                   cleanValue.toLowerCase() === locValue.toLowerCase();
@@ -452,7 +452,7 @@ export function IndiaCityMultiPicker({ selected, onChange }: IndiaCityMultiPicke
   const countries = useMemo(() => worldApi?.getWorldCountries() ?? [], [worldApi]);
   const popularCountries = useMemo(
     () =>
-      POPULAR_COUNTRY_CODES.map((code) => countries.find((c) => c.code === code)).filter(
+      (worldApi?.POPULAR_COUNTRY_CODES ?? []).map((code) => countries.find((c) => c.code === code)).filter(
         (c): c is WorldCountry => Boolean(c),
       ),
     [countries],
@@ -623,7 +623,7 @@ export function IndiaCityMultiPicker({ selected, onChange }: IndiaCityMultiPicke
         <p className="text-xs text-mist">Loading verified locations…</p>
       ) : (
         <div className="flex flex-wrap gap-2">
-          {POPULAR_GLOBAL_CITIES.map((c) => {
+          {(worldApi?.POPULAR_GLOBAL_CITIES ?? []).map((c) => {
             const on = selected.some(
               (x) => x.trim().toLowerCase() === c.toLowerCase(),
             );
