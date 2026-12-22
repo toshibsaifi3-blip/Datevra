@@ -1444,6 +1444,7 @@ export default function Membership() {
                             )}
                             {copiedField === "membership_pass" ? "Copied" : "Copy Passcode"}
                           </button>
+                          </div>
                         </div>
                         <p className="text-xs text-emerald-100/75">
                           Paste this code into the Redeem Membership Pass field above. Your membership starts after successful redemption.
