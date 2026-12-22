@@ -417,6 +417,26 @@ Rules:
   };
 }
 
+function ocrUtrMatchesEntered(ocrRaw: unknown, entered: string): boolean {
+  if (typeof ocrRaw !== "string") return false;
+  const raw = ocrRaw.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!raw) return false;
+  const expected = entered.toUpperCase().replace(/\s+/g, "");
+  if (raw === expected) return true;
+
+  // OCR frequently confuses visually similar glyphs in numeric UPI references.
+  // Apply these substitutions only when the customer-entered UTR is numeric.
+  if (/^\d+$/.test(expected)) {
+    const digits = raw.replace(/[OQD]/g, "0").replace(/[IL|]/g, "1")
+      .replace(/S/g, "5").replace(/B/g, "8").replace(/Z/g, "2").replace(/G/g, "6");
+    if (digits === expected) return true;
+    // Some OCR engines omit one or more leading zeroes on otherwise exact 12-digit UTRs.
+    if (/^0+$/.test(expected.slice(0, expected.length - digits.length)) &&
+        digits.length < expected.length && expected.endsWith(digits)) return true;
+  }
+  return false;
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return corsPreflight();
   if (req.method !== "POST") {
@@ -543,17 +563,19 @@ serve(async (req) => {
     );
   }
   let screenshotUtr = validateAndNormalizeUtr(analysis.utr);
+  let ocrUtrMatched = ocrUtrMatchesEntered(analysis.utr, utrCheck.normalized);
   let ocrRetryAttempted = false;
   let ocrRetrySucceeded = false;
 
   // A single OCR miss must not reject a genuine receipt. Retry only the UTR
   // transcription independently, then accept it only when the two reads agree
   // on receipt visibility, transaction date, amount, and fraud-risk thresholds.
-  if (!screenshotUtr.valid || screenshotUtr.normalized !== utrCheck.normalized || analysis.confidence < 0.80) {
+  if (!ocrUtrMatched || analysis.confidence < 0.80) {
     ocrRetryAttempted = true;
     try {
       const retryAnalysis = await analyzeScreenshot(bytes, fileCheck.mimeType, "retry");
       const retryUtr = validateAndNormalizeUtr(retryAnalysis.utr);
+      const retryUtrMatched = ocrUtrMatchesEntered(retryAnalysis.utr, utrCheck.normalized);
       const sameDate = Boolean(analysis.payment_date) && retryAnalysis.payment_date === analysis.payment_date;
       const firstAmountPaise = analysis.amount_inr === null ? null : Math.round(analysis.amount_inr * 100);
       const retryAmountPaise = retryAnalysis.amount_inr === null ? null : Math.round(retryAnalysis.amount_inr * 100);
@@ -566,8 +588,7 @@ serve(async (req) => {
       if (
         analysis.receipt_visible &&
         retryAnalysis.receipt_visible &&
-        retryUtr.valid &&
-        retryUtr.normalized === utrCheck.normalized &&
+        retryUtrMatched &&
         sameDate &&
         sameAmount &&
         analysis.confidence >= 0.80 &&
@@ -583,7 +604,8 @@ serve(async (req) => {
             retryAnalysis.edited_or_composited_probability,
           ),
         };
-        screenshotUtr = retryUtr;
+        screenshotUtr = { valid: true, normalized: utrCheck.normalized };
+        ocrUtrMatched = true;
         ocrRetrySucceeded = true;
       }
     } catch (retryError) {
@@ -609,10 +631,15 @@ serve(async (req) => {
   const rawImageText = new TextDecoder("latin1").decode(bytes).toLowerCase();
   const metadataMarkers = editorMarkers.filter((marker) => rawImageText.includes(marker));
 
-  if (!analysis.receipt_visible || analysis.confidence < 0.80 || !screenshotUtr.valid ||
-      screenshotUtr.normalized !== utrCheck.normalized) {
-    return json({ error: "SCREENSHOT_UTR_MISMATCH", message: "The UTR in the screenshot could not be confidently matched with the UTR you entered. Upload the original payment receipt." }, 422);
+  if (!analysis.receipt_visible || analysis.confidence < 0.80 || !ocrUtrMatched) {
+    return json({
+      error: "SCREENSHOT_UTR_UNCLEAR",
+      message: "We could not read the UTR clearly enough from this receipt. Please upload the original, uncropped payment receipt or check the UTR digits.",
+    }, 422);
   }
+  // Store the customer-entered canonical UTR after an exact or OCR-confusable match.
+  // Preserve the raw OCR reading separately for audit; do not show a false mismatch.
+  screenshotUtr = { valid: true, normalized: utrCheck.normalized };
   if (!analysis.payment_date || analysis.payment_date !== todayIndia || analysis.payment_date !== paidAtDate) {
     return json({ error: "SCREENSHOT_DATE_MISMATCH", message: "The screenshot payment date must match the payment date entered and today's date in India." }, 422);
   }
@@ -641,6 +668,7 @@ serve(async (req) => {
   const imageAnalysis = {
     receipt_visible: analysis.receipt_visible,
     utr: screenshotUtr.normalized,
+    ocr_raw_utr: analysis.utr,
     payment_date: analysis.payment_date,
     amount_inr: analysis.amount_inr,
     confidence: analysis.confidence,
