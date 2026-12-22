@@ -1491,7 +1491,6 @@ async function submitUpiPaymentProof(
   form.append("datevraOrderId", input.datevraOrderId);
   form.append("utr", input.utr);
   form.append("confirmedPaid", input.confirmedPaid ? "true" : "false");
-  if (input.paidAt) form.append("paidAt", input.paidAt);
   form.append("screenshot", input.file);
 
   const sessionRes = await sb().auth.getSession();
