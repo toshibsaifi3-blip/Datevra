@@ -109,6 +109,7 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
     (b) => b.getSettings().catch(() => null),
     [db],
     null as PlatformSettings | null,
+    { cacheKey: "public:settings" },
   );
 
   const premiumEnabled = Boolean(settings?.premiumExperiencesEnabled);
@@ -117,6 +118,7 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
     (b) => (premiumEnabled ? b.listExperiences() : Promise.resolve([] as DateExperience[])),
     [db, premiumEnabled],
     [] as DateExperience[],
+    { cacheKey: "public:experiences" },
   );
 
 
