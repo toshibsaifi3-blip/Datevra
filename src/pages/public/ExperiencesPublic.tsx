@@ -102,6 +102,7 @@ export default function ExperiencesPublic({ hideHero = false }: { hideHero?: boo
     (b) => b.listCafes(),
     [db],
     [] as Cafe[],
+    { cacheKey: "public:cafes" },
   );
 
   const { data: settings, loading: loadingSettings } = useAsync(
