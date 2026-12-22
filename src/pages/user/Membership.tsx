@@ -1425,12 +1425,12 @@ export default function Membership() {
                         </p>
                         <div className="flex flex-wrap items-center gap-2">
                           <code className="flex-1 min-w-0 break-all rounded-lg bg-black/35 px-3 py-2 text-base sm:text-lg tracking-wider text-ivory">
-                            {trackedStatus.membershipPassCode}
+                            {trackedStatus?.membershipPassCode || issuedPassCode}
                           </code>
                           <button
                             type="button"
                             onClick={() =>
-                              copyText(trackedStatus.membershipPassCode!, "membership_pass", "Membership passcode")
+                              copyText((trackedStatus?.membershipPassCode || issuedPassCode)!, "membership_pass", "Membership passcode")
                             }
                             className="btn-gold rounded-full px-4 py-2.5 min-h-[42px] text-xs font-semibold inline-flex items-center justify-center gap-2"
                           >
