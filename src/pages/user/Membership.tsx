@@ -27,6 +27,7 @@ import {
 } from "../../components/ui";
 import { markSelectKeychainPending } from "../../components/SelectMugKeychain";
 import { UpiQrCode } from "../../components/UpiQrCode";
+import { MembershipPassQrCode } from "../../components/MembershipPassQrCode";
 import { UpiAppLaunchers } from "../../components/UpiAppLaunchers";
 
 const PassCelebrationOverlay = lazy(() => import("../../components/PassCelebrationOverlay"));
@@ -924,7 +925,8 @@ export default function Membership() {
                               <Copy className="w-4 h-4" />
                             )}
                             {copiedField === "membership_pass" ? "Copied" : "Copy Passcode"}
-                          </button>
+                            </button>
+                          </div>
                         </div>
                         <p className="text-xs text-emerald-100/75">
                           Paste this code into the Redeem Membership Pass field above. Your membership starts after successful redemption.
@@ -1426,10 +1428,12 @@ export default function Membership() {
                         <p className="text-[0.68rem] uppercase tracking-[0.18em] text-emerald-200/80 font-semibold">
                           Your one-time membership passcode
                         </p>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <code className="flex-1 min-w-0 break-all rounded-lg bg-black/35 px-3 py-2 text-base sm:text-lg tracking-wider text-ivory">
-                            {trackedStatus?.membershipPassCode || issuedPassCode}
-                          </code>
+                        <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-4 items-center">
+                          <MembershipPassQrCode passCode={trackedStatus?.membershipPassCode || issuedPassCode || ""} />
+                          <div className="min-w-0 flex flex-wrap items-center gap-2">
+                            <code className="flex-1 min-w-0 break-all rounded-lg bg-black/35 px-3 py-2 text-base sm:text-lg tracking-wider text-ivory">
+                              {trackedStatus?.membershipPassCode || issuedPassCode}
+                            </code>
                           <button
                             type="button"
                             onClick={() =>
