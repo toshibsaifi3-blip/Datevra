@@ -21,14 +21,14 @@ const IOS_UPI_APPS = [
 ] as const;
 
 const ANDROID_UPI_APPS = [
-  { name: "Google Pay", scheme: "tez://upi/pay" },
-  { name: "PhonePe", scheme: "phonepe://pay" },
-  { name: "Paytm", scheme: "paytmmp://pay" },
-  { name: "Navi", scheme: "navi://pay" },
-  { name: "BHIM", scheme: "bhim://upi/pay" },
-  { name: "Amazon Pay", scheme: "amazonpay://upi/pay" },
-  { name: "CRED", scheme: "credpay://upi/pay" },
-  { name: "super.money", scheme: "super://pay" },
+  { name: "Google Pay", packageName: "com.google.android.apps.nbu.paisa.user" },
+  { name: "PhonePe", packageName: "com.phonepe.app" },
+  { name: "Paytm", packageName: "net.one97.paytm" },
+  { name: "Navi", packageName: "com.naviapp" },
+  { name: "BHIM", packageName: "in.org.npci.upiapp" },
+  { name: "Amazon Pay", packageName: "in.amazon.mShop.android.shopping" },
+  { name: "CRED", packageName: "com.dreamplug.androidapp" },
+  { name: "super.money", packageName: "in.super.money" },
 ] as const;
 
 function detectIOS(): boolean {
@@ -62,13 +62,22 @@ export function UpiAppLaunchers({
   const queryIndex = effectiveUri ? effectiveUri.indexOf("?") : -1;
   const query = effectiveUri && queryIndex >= 0 ? effectiveUri.slice(queryIndex) : "";
   const isIOS = detectIOS();
+  const isAndroid = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
   const apps = isIOS ? IOS_UPI_APPS : ANDROID_UPI_APPS;
   const canLaunch = Boolean(effectiveUri && query) && !isLoading;
 
-  const openApp = (scheme: string) => {
-    if (!canLaunch) return;
-    // Keep navigation synchronous inside the tap handler so mobile Safari allows app switching.
-    window.location.href = scheme + query;
+  const openApp = (app: (typeof ANDROID_UPI_APPS)[number] | (typeof IOS_UPI_APPS)[number]) => {
+    if (!canLaunch || !effectiveUri) return;
+    // Android Chrome supports package-targeted intent URLs. This avoids app-specific
+    // non-standard schemes that frequently fail to resolve from mobile browsers.
+    if (isAndroid && "packageName" in app) {
+      const intentUrl = `intent://pay${query}#Intent;scheme=upi;package=${app.packageName};end`;
+      window.location.href = intentUrl;
+      return;
+    }
+    // iOS uses each installed app's registered UPI URL scheme.
+    if ("scheme" in app) window.location.href = app.scheme + query;
+    else window.location.href = effectiveUri;
   };
 
   return (
@@ -82,7 +91,7 @@ export function UpiAppLaunchers({
           ? "Preparing your exact order payment link…"
           : isIOS
             ? "On iPhone, tap your installed UPI app below. The amount and Datevra details stay pre-filled."
-            : "Choose any UPI app. The amount and Datevra payment details stay pre-filled."}
+            : "Choose your installed UPI app. Android opens the selected app directly when supported; otherwise use the universal UPI option."}
       </p>
       {!isIOS && effectiveUri && !isLoading && (
         <a
@@ -100,7 +109,7 @@ export function UpiAppLaunchers({
             type="button"
             disabled={!canLaunch}
             aria-disabled={!canLaunch}
-            onClick={() => openApp(app.scheme)}
+            onClick={() => openApp(app)}
             className="btn-ghost rounded-xl px-3 py-3 min-h-[48px] w-full min-w-0 text-sm font-semibold text-ivory border border-white/20 inline-flex items-center justify-center gap-1.5 text-center leading-tight disabled:opacity-60 disabled:cursor-wait"
           >
             <span className="truncate">{app.name}</span>
@@ -108,11 +117,9 @@ export function UpiAppLaunchers({
           </button>
         ))}
       </div>
-      {isIOS && (
-        <p className="text-xs text-mist text-center">
-          If an app does not open, scan the QR code above with another device.
-        </p>
-      )}
+      <p className="text-xs text-mist text-center">
+        If a selected app is not installed or cannot open, use “Pay with any UPI app” or scan the QR code.
+      </p>
     </section>
   );
 }
