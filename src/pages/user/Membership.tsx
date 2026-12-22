@@ -687,12 +687,14 @@ export default function Membership() {
       await fetchDirectUpiStatus({ paymentId: activeOrder.paymentId }, true);
       refreshData();
 
-      if (result.autoReconciled) {
-        toast("Payment matched against bank records and your membership is active!", "gold");
+      if (result.passIssued || result.passCode) {
+        toast("Payment verified. Your membership passcode is ready to copy and redeem.", "gold");
+      } else if (result.autoReconciled) {
+        toast("Payment verified. Check your membership page for the passcode and redeem it to activate your membership.", "gold");
       } else if (result.proof.duplicateScreenshotDetected || result.proof.verificationStatus === "flagged") {
         toast("Proof received and flagged for additional verification review.", "rose");
       } else {
-        toast("Payment proof submitted. Awaiting bank verification.", "gold");
+        toast("Payment proof submitted. Awaiting verification.", "gold");
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Could not submit payment proof.";
@@ -886,6 +888,35 @@ export default function Membership() {
                     </div>
                     <p className="text-sm text-ivory font-medium">{bannerPresentation.headline}</p>
                     <p className="text-xs text-mist leading-relaxed">{bannerPresentation.detail}</p>
+                    {trackedStatus?.status === "verified" && trackedStatus.membershipPassCode && (
+                      <div className="mt-3 rounded-xl border border-emerald-300/25 bg-emerald-500/10 p-3 space-y-2">
+                        <p className="text-[0.68rem] uppercase tracking-[0.18em] text-emerald-200/80 font-semibold">
+                          Your one-time membership passcode
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <code className="flex-1 min-w-0 break-all rounded-lg bg-black/35 px-3 py-2 text-base tracking-wider text-ivory">
+                            {trackedStatus.membershipPassCode}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              copyText(trackedStatus.membershipPassCode!, "membership_pass", "Membership passcode")
+                            }
+                            className="btn-gold rounded-full px-4 py-2.5 min-h-[42px] text-xs font-semibold inline-flex items-center justify-center gap-2"
+                          >
+                            {copiedField === "membership_pass" ? (
+                              <Check className="w-4 h-4" />
+                            ) : (
+                              <Copy className="w-4 h-4" />
+                            )}
+                            {copiedField === "membership_pass" ? "Copied" : "Copy Passcode"}
+                          </button>
+                        </div>
+                        <p className="text-xs text-emerald-100/75">
+                          Paste this code into the Redeem Membership Pass field above. Your membership starts after successful redemption.
+                        </p>
+                      </div>
+                    )}
                     {statusError && (
                       <p className="text-xs text-rose-300 flex items-center gap-1.5 pt-1">
                         <AlertCircle className="w-3.5 h-3.5 shrink-0" />
