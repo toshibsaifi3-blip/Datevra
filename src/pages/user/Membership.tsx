@@ -211,11 +211,14 @@ export default function Membership() {
   // A verified payment remains linked to its issued pass in membership_passes.
   useEffect(() => {
     if (!user || !data?.payments?.length) return;
-    const verifiedPayment = data.payments.find(
-      (payment) => payment.gateway === "direct_upi" && payment.kind === "membership" && payment.status === "verified",
+    const latestDirectUpiPayment = data.payments.find(
+      (payment) =>
+        payment.gateway === "direct_upi" &&
+        payment.kind === "membership" &&
+        (payment.status === "pending" || payment.status === "verified"),
     );
-    if (!verifiedPayment) return;
-    void fetchDirectUpiStatus({ paymentId: verifiedPayment.id }, true);
+    if (!latestDirectUpiPayment) return;
+    void fetchDirectUpiStatus({ paymentId: latestDirectUpiPayment.id }, true);
   }, [user?.id, data?.payments, fetchDirectUpiStatus]);
 
   // Auto-poll pending UPI payment every 5s while user is inspecting a live order
