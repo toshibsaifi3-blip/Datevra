@@ -127,8 +127,7 @@ BEGIN
     RETURN v_payment;
   END IF;
 END;
-$function$
-
+$function$;
 
 CREATE OR REPLACE FUNCTION datevra_internal.activate_direct_upi_membership_locked(p_payment_id uuid, p_actor_type text, p_actor_id uuid, p_utr text, p_note text)
  RETURNS jsonb
@@ -537,5 +536,4 @@ UPDATE public.payments
     'queued', v_queued
   );
 END;
-$function$
-
+$function$;
