@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
-import { json, serviceRole } from "../_shared/supabase.ts";
+import { json, serviceRole, resolveCorsOrigin } from "../_shared/supabase.ts";
 import { DATEVRA_UPI_ID, validateAndNormalizeUtr } from "../_shared/upiDirect.ts";
 
 const BANK_NAME = "Indian Overseas Bank";
@@ -26,7 +26,8 @@ async function sha256Hex(value: string): Promise<string> {
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: {
-    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Origin": resolveCorsOrigin(req),
+    "Vary": "Origin",
     "Access-Control-Allow-Headers": "content-type,x-datevra-bank-timestamp,x-datevra-bank-signature",
     "Access-Control-Allow-Methods": "POST,OPTIONS",
   }});

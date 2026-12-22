@@ -572,8 +572,6 @@ serve(async (req) => {
     amount_paise: screenshotAmountPaise,
     utr_candidates: analysis.utr_candidates,
     confidence: analysis.confidence,
-    ai_generated_probability: 0,
-    edited_or_composited_probability: 0,
     reasons: analysis.reasons,
     ocr_retry_attempted: ocrRetryAttempted,
     ocr_retry_succeeded: ocrRetrySucceeded,
