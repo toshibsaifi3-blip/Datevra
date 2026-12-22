@@ -1018,7 +1018,7 @@ export default function Membership() {
                     : isDowngrade
                       ? `Active on ${plan?.name ?? "higher tier"}`
                       : data?.sub
-                        ? `Upgrade to ${p.name} · Pay using UPI`
+                        ? `Upgrade to ${p.name} · ${formatInrPaise(getMembershipPriceBreakdown(p.price - (plan?.price ?? 0)).totalPaise)}`
                         : `Pay using UPI · ${formatInrPaise(getMembershipPriceBreakdown(p.price).totalPaise)}`;
 
               return (
