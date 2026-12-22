@@ -1184,7 +1184,6 @@ export default function Membership() {
         {checkoutPlan && (
           <div className="space-y-5">
             {!proofOnlyMode && (
-            {/* Exact Pricing & GST Summary */}
             <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2.5 text-sm">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-mist">Membership Tier</span>
