@@ -384,7 +384,7 @@ export type DirectUpiGatewayStatus =
   | "EXPIRED"
   | "CANCELLED";
 
-export type AdminReviewDirectUpiDecision = "hold" | "reject";
+export type AdminReviewDirectUpiDecision = "approve" | "hold" | "reject";
 
 export interface DirectUpiPaymentEvent {
   id: string;
