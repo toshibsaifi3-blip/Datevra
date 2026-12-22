@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { useAuth } from "../../context/AuthContext";
@@ -6,7 +6,7 @@ import { useAsync, useBackend } from "../../lib/data";
 import { Avatar, Badge, EmptyState, Modal, Reveal, Skeleton, useToast } from "../../components/ui";
 import { MembershipTierBadge, TierAccentBar } from "../../components/MembershipTierBadge";
 import { resolveMembershipTier } from "../../lib/membershipTier";
-import { computeCompatibility } from "../../lib/compat";
+
 import { getRelationshipIntentionOption } from "../../data/relationshipGoals";
 import { RelationshipIntentionIcon } from "../../components/RelationshipIntentionsDropdown";
 import { isUserOnline, usePresenceClock } from "../../lib/presence";
@@ -34,6 +34,7 @@ export default function Matches() {
 
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [viewing, setViewing] = useState<MatchRow | null>(null);
+  const [fallbackViewingFactors, setFallbackViewingFactors] = useState<string[]>([]);
   const [busyProposalId, setBusyProposalId] = useState<string | null>(null);
   const [unmatching, setUnmatching] = useState(false);
   const busyProposalRef = useRef<string | null>(null);
@@ -135,10 +136,30 @@ export default function Matches() {
     }
   };
 
+  useEffect(() => {
+    if (!viewing || viewing.match.factors.length > 0) {
+      setFallbackViewingFactors([]);
+      return;
+    }
+    let active = true;
+    void import("../../lib/compat")
+      .then(({ computeCompatibility }) => {
+        if (active) {
+          setFallbackViewingFactors(computeCompatibility(me, viewing.profile, data.prefs).factors);
+        }
+      })
+      .catch(() => {
+        if (active) setFallbackViewingFactors([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [viewing, me, data.prefs]);
+
   const viewingFactors = viewing
     ? viewing.match.factors.length > 0
       ? viewing.match.factors
-      : computeCompatibility(me, viewing.profile, data.prefs).factors
+      : fallbackViewingFactors
     : [];
   const viewingTier = viewing ? resolveMembershipTier(viewing.profile) : null;
 
