@@ -106,6 +106,7 @@ export default function Membership() {
   const [creatingOrder, setCreatingOrder] = useState(false);
   const [activeOrder, setActiveOrder] = useState<CreateDirectUpiOrderResult | null>(null);
   const [trackedStatus, setTrackedStatus] = useState<DirectUpiPaymentStatusResult | null>(null);
+  const [issuedPassCode, setIssuedPassCode] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [pollingStatus, setPollingStatus] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -184,6 +185,7 @@ export default function Membership() {
         const res = await db.getDirectUpiPaymentStatus(lookup, user.id);
         if (!mountedRef.current) return;
         setTrackedStatus(res);
+        if (res.membershipPassCode) setIssuedPassCode(res.membershipPassCode);
         if (res.status === "verified") {
           refreshData();
           await refresh().catch(() => undefined);
@@ -511,6 +513,8 @@ export default function Membership() {
     }
     setCheckoutPlan(targetPlan);
     setActiveOrder(null);
+    setTrackedStatus(null);
+    setIssuedPassCode(null);
     setStatusError(null);
     resetProofForm();
   };
@@ -672,13 +676,9 @@ export default function Membership() {
       );
       if (!mountedRef.current) return;
       setSubmittedProof(result.proof);
-      // Keep the pass returned by the proof RPC immediately; the status refresh below
-      // also reloads it from membership_passes so it survives page refreshes.
-      if (result.passCode) {
-        setTrackedStatus((prev) =>
-          prev ? { ...prev, membershipPassCode: result.passCode ?? null } : prev,
-        );
-      }
+      // The proof RPC can issue the pass before a status lookup has populated trackedStatus.
+      // Store it independently so the member sees it immediately, even if the follow-up read is slow.
+      if (result.passCode) setIssuedPassCode(result.passCode);
       setExistingProofs((prev) => [result.proof, ...prev.filter((p) => p.id !== result.proof.id)]);
       setProofFile(null);
       setProofUtr("");
@@ -895,12 +895,12 @@ export default function Membership() {
                         </p>
                         <div className="flex flex-wrap items-center gap-2">
                           <code className="flex-1 min-w-0 break-all rounded-lg bg-black/35 px-3 py-2 text-base tracking-wider text-ivory">
-                            {trackedStatus.membershipPassCode}
+                            {trackedStatus?.membershipPassCode || issuedPassCode}
                           </code>
                           <button
                             type="button"
                             onClick={() =>
-                              copyText(trackedStatus.membershipPassCode!, "membership_pass", "Membership passcode")
+                              copyText((trackedStatus?.membershipPassCode || issuedPassCode)!, "membership_pass", "Membership passcode")
                             }
                             className="btn-gold rounded-full px-4 py-2.5 min-h-[42px] text-xs font-semibold inline-flex items-center justify-center gap-2"
                           >
@@ -1398,7 +1398,7 @@ export default function Membership() {
                 </div>
 
                 {/* UTR + Screenshot Submission Form */}
-                {trackedStatus?.status === "verified" ? (
+                {trackedStatus?.status === "verified" || Boolean(issuedPassCode) ? (
                   <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-sm text-emerald-200 space-y-3">
                     <div className="flex items-start gap-2.5">
                       <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
@@ -1407,7 +1407,7 @@ export default function Membership() {
                         Copy the passcode below and redeem it in the Membership Pass section to activate your membership.
                       </span>
                     </div>
-                    {trackedStatus.membershipPassCode ? (
+                    {(trackedStatus?.membershipPassCode || issuedPassCode) ? (
                       <div className="rounded-xl border border-emerald-300/25 bg-black/25 p-3 space-y-2">
                         <p className="text-[0.68rem] uppercase tracking-[0.18em] text-emerald-200/80 font-semibold">
                           Your one-time membership passcode
