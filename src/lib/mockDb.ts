@@ -74,11 +74,7 @@ import {
 import { sanitizeRealLocation } from "../data/locationUtils";
 import { isExpiryActive, isValidPlanId, resolveActivePlanId } from "./membershipTier";
 import { derivePublicMemberCode } from "./subscriptionPlans";
-import {
-  computeCompatibility,
-  evaluateMatchEligibility,
-  MIN_COMPATIBILITY_SCORE,
-} from "./compat";
+const MIN_COMPATIBILITY_SCORE = 60;
 import { enrichCafeWithVerifiedResearch, isDemoCafe, DEMO_CAFE_IDS, sanitizeCafeList, sanitizeExperienceList } from "./cafeFilter";
 import { resolveCafeReservationFee } from "./reservationCheckout";
 import {
@@ -371,14 +367,19 @@ function seed(): DbShape {
   const iso = (ms: number) => new Date(ms).toISOString();
 
   const meera = DEMO_PROFILES.find((p) => p.id === "u-meera")!;
-  const compat = computeCompatibility(demoUser, meera, defaultPrefs("Mumbai"));
 
   const match: Match = {
     id: "m-seed-1",
     userA: "you-1",
     userB: "u-meera",
-    compatibility: compat.score,
-    factors: compat.factors,
+    compatibility: 63 + Math.round((meera.profileComplete / 100) * 5),
+    factors: [
+      "You both love Filter coffee",
+      "Both seeking “Serious Relationship”",
+      "Within your preferred age range",
+      "Both in Mumbai",
+      "Shared lifestyle: Non-smoker",
+    ],
     createdAt: iso(now - 86400000 * 2),
   };
   const convo: Conversation = {
@@ -1283,7 +1284,7 @@ export function hasPassed(from: string, to: string): boolean {
   return load().passes.some((p) => p.from === from && p.to === to);
 }
 
-export function sendLike(fromUserId: string, toUserId: string): SendLikeResult {
+export async function sendLike(fromUserId: string, toUserId: string): Promise<SendLikeResult> {
   const db = load();
   if (fromUserId === toUserId) return { match: null };
   if (db.blocks.some((b) => (b.blockerId === fromUserId && b.blockedId === toUserId) || (b.blockerId === toUserId && b.blockedId === fromUserId)))
@@ -1334,6 +1335,7 @@ export function sendLike(fromUserId: string, toUserId: string): SendLikeResult {
     const me = db.users.find((u) => u.id === fromUserId);
     const them = db.users.find((u) => u.id === toUserId);
     const prefs = db.prefs[fromUserId] ?? null;
+    const { evaluateMatchEligibility } = await import("./compat");
     const eligibility = evaluateMatchEligibility(me, them, prefs);
     if (!eligibility.eligible || eligibility.score === null || !me || !them) {
       save(db);

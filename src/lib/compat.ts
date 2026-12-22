@@ -7,6 +7,7 @@ import type {
 import { sameSavedLocation, sanitizeRealLocation } from "../data/worldLocations";
 import { mapLegacyRelationshipGoal } from "../data/relationshipGoals";
 
+
 function normalizeRelationshipIntentionKey(value: string | null | undefined): string {
   const trimmed = (value ?? "").trim();
   if (!trimmed) return "";

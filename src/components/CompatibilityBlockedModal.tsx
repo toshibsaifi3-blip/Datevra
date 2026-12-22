@@ -1,8 +1,6 @@
 import { Link } from "react-router-dom";
 import { Modal } from "./ui";
-import {
-  MIN_COMPATIBILITY_SCORE,
-} from "../lib/compat";
+import { MIN_COMPATIBILITY_SCORE } from "../lib/compatThreshold";
 
 /**
  * CompatibilityBlockedModal — shown when a reciprocal like is stored but
