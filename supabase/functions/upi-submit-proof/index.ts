@@ -363,18 +363,38 @@ function ocrUtrMatchesEntered(ocrRaw: unknown, entered: string): boolean {
   if (typeof ocrRaw !== "string") return false;
   const raw = ocrRaw.toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (!raw) return false;
-  const expected = entered.toUpperCase().replace(/\s+/g, "");
+  const expected = entered.toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (raw === expected) return true;
 
-  // OCR frequently confuses visually similar glyphs in numeric UPI references.
-  // Apply these substitutions only when the customer-entered UTR is numeric.
+  // UPI receipts are frequently OCR-read with visually similar glyphs substituted.
+  // For numeric UTRs, explore only well-known glyph alternatives and require an
+  // exact full-length match. This is not fuzzy matching and never accepts a
+  // one-digit-different transaction reference.
   if (/^\d+$/.test(expected)) {
-    const digits = raw.replace(/[OQD]/g, "0").replace(/[IL|]/g, "1")
-      .replace(/S/g, "5").replace(/B/g, "8").replace(/Z/g, "2").replace(/G/g, "6");
-    if (digits === expected) return true;
-    // Some OCR engines omit one or more leading zeroes on otherwise exact 12-digit UTRs.
-    if (/^0+$/.test(expected.slice(0, expected.length - digits.length)) &&
-        digits.length < expected.length && expected.endsWith(digits)) return true;
+    const glyphs: Record<string, string> = {
+      O: "0", Q: "0", D: "0",
+      I: "1", L: "1",
+      S: "5", B: "8", Z: "2", G: "6",
+      T: "7", A: "4", E: "3",
+    };
+    let candidates = new Set<string>([""]);
+    for (const char of raw) {
+      const mapped = /^\d$/.test(char) ? char : glyphs[char];
+      if (!mapped) return false;
+      const next = new Set<string>();
+      for (const prefix of candidates) {
+        next.add(prefix + mapped);
+        if (next.size >= 128) break;
+      }
+      candidates = next;
+    }
+    for (const digits of candidates) {
+      if (digits === expected) return true;
+      // Some OCR engines omit leading zeroes; only allow omitted zeroes.
+      if (digits.length < expected.length &&
+          /^0+$/.test(expected.slice(0, expected.length - digits.length)) &&
+          expected.endsWith(digits)) return true;
+    }
   }
   return false;
 }
@@ -507,14 +527,29 @@ serve(async (req) => {
         const retryUtrMatched = [retryAnalysis.utr, ...retryAnalysis.utr_candidates].some((candidate) =>
           ocrUtrMatchesEntered(candidate, utrCheck.normalized)
         );
-        // An exact UTR candidate is the deciding OCR evidence. Do not reject it
-        // merely because the model's overall confidence score is conservative.
-        if (retryAnalysis.receipt_visible && retryUtrMatched && retryAnalysis.amount_inr !== null) {
-          analysis = retryAnalysis;
+        // UTR and amount are independent fields on the same receipt. A read
+        // that correctly identifies the UTR must not be discarded just because
+        // that particular OCR pass could not read the amount (or vice versa).
+        if (retryAnalysis.receipt_visible) {
+          analysis.receipt_visible = true;
+        }
+        if (retryUtrMatched && retryAnalysis.receipt_visible) {
           ocrUtrMatched = true;
           ocrRetrySucceeded = true;
-        } else if (analysis.amount_inr === null && retryAnalysis.amount_inr !== null) {
-          analysis = retryAnalysis;
+          if (retryAnalysis.utr) analysis.utr = retryAnalysis.utr;
+          analysis.utr_candidates = [...new Set([
+            ...analysis.utr_candidates,
+            ...retryAnalysis.utr_candidates,
+          ])].slice(0, 12);
+        }
+        if (analysis.amount_inr === null && retryAnalysis.amount_inr !== null) {
+          analysis.amount_inr = retryAnalysis.amount_inr;
+        }
+        if (retryAnalysis.confidence > analysis.confidence) {
+          analysis.confidence = retryAnalysis.confidence;
+        }
+        if (retryAnalysis.reasons.length) {
+          analysis.reasons = [...new Set([...analysis.reasons, ...retryAnalysis.reasons])].slice(0, 12);
         }
       } catch (retryError) {
         logScreenshotDiagnostic("error", {
