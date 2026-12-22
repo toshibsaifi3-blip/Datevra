@@ -1,10 +1,14 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Link, useNavigate } from "react-router-dom";
 import { DreamField } from "../../components/dream";
 import { Skeleton, useToast } from "../../components/ui";
 import { LimitReachedModal } from "../../components/LimitModal";
-import { CompatibilityBlockedModal } from "../../components/CompatibilityBlockedModal";
+const CompatibilityBlockedModal = lazy(() =>
+  import("../../components/CompatibilityBlockedModal").then((module) => ({
+    default: module.CompatibilityBlockedModal,
+  })),
+);
 import { useAuth } from "../../context/AuthContext";
 import { useBackend, useAsync } from "../../lib/data";
 import { isUserOnline, usePresenceClock } from "../../lib/presence";
@@ -567,13 +571,15 @@ function SuggestedCard({ profile, nowMs }: { profile: UserProfile; nowMs: number
       {limitHit && (
         <LimitReachedModal open={true} kind="likes" onClose={() => setLimitHit(false)} />
       )}
-      <CompatibilityBlockedModal
-        open={!!compatBlocked}
-        onClose={() => setCompatBlocked(null)}
-        name={compatBlocked?.name}
-        score={compatBlocked?.score}
-        showDiscoverLink
-      />
+      <Suspense fallback={null}>
+        <CompatibilityBlockedModal
+          open={!!compatBlocked}
+          onClose={() => setCompatBlocked(null)}
+          name={compatBlocked?.name}
+          score={compatBlocked?.score}
+          showDiscoverLink
+        />
+      </Suspense>
     </div>
   );
 }
