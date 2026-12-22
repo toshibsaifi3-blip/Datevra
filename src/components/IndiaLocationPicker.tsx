@@ -1,8 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  formatLocationSubtitle,
-  type IndiaLocation,
-} from "../data/indiaLocations";
+import type { IndiaLocation } from "../data/indiaLocations";
 import { sanitizeRealLocation } from "../data/locationUtils";
 import type { WorldCountry, WorldLocation, WorldRegion } from "../data/worldLocations";
 
@@ -16,6 +13,17 @@ function loadWorldLocations(): Promise<WorldLocationsApi> {
   return worldLocationsModulePromise;
 }
 import { inputCls } from "./ui";
+
+export function formatLocationSubtitle(loc: IndiaLocation): string {
+  if (
+    loc.district &&
+    loc.district.toLowerCase() !== loc.name.toLowerCase() &&
+    loc.district.toLowerCase() !== loc.state.toLowerCase()
+  ) {
+    return `${loc.district} · ${loc.state}`;
+  }
+  return loc.state;
+}
 
 export interface IndiaLocationPickerProps {
   value: string;
@@ -455,7 +463,7 @@ export function IndiaCityMultiPicker({ selected, onChange }: IndiaCityMultiPicke
       (worldApi?.POPULAR_COUNTRY_CODES ?? []).map((code) => countries.find((c) => c.code === code)).filter(
         (c): c is WorldCountry => Boolean(c),
       ),
-    [countries],
+    [countries, worldApi],
   );
   const regionsForCountry = useMemo(
     () => (countryCode && worldApi ? worldApi.getWorldRegionsByCountry(countryCode) : []),
