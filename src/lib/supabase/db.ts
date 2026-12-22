@@ -1,7 +1,7 @@
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { getSupabase, SUPABASE_URL, SUPABASE_ANON_KEY } from "../supabase";
 import type { MatchEligibilityResult } from "../compat";
-import { MIN_COMPATIBILITY_SCORE } from "../compatThreshold";
+const MIN_COMPATIBILITY_SCORE = 60;
 import { validatePhotoFile, extensionFor, storagePathFromUrl } from "../photos";
 import { unwrapCelebrationAckRpcResult } from "../membershipCelebration";
 import type {
