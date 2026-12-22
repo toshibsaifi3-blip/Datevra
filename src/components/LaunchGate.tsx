@@ -1,17 +1,38 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import './LaunchGate.css';
 
-export const TEST_START = 1797958780822;
-export const TEST_END = 1797959080822;
+// Midnight launch in Indian Standard Time; an absolute instant for all time zones.
+export const LAUNCH_AT = Date.parse('2026-12-25T00:10:00+05:30');
 
-export function launchTestActive(now: number): boolean {
-  return now >= TEST_START && now < TEST_END;
+export function launchLocked(now: number): boolean {
+  return now < LAUNCH_AT;
 }
+
+export function launchRemaining(now: number) {
+  const total = Math.max(0, Math.ceil((LAUNCH_AT - now) / 1000));
+  return [
+    Math.floor(total / 86400),
+    Math.floor((total % 86400) / 3600),
+    Math.floor((total % 3600) / 60),
+    total % 60,
+  ];
+}
+
+const labels = ['Days', 'Hours', 'Minutes', 'Seconds'];
 
 export default function LaunchGate({ children }: { children: ReactNode }) {
   const [now, setNow] = useState(Date.now);
+
   useEffect(() => {
-    if (Date.now() >= TEST_END) return;
-    const tick = () => setNow(Date.now());
+    if (Date.now() >= LAUNCH_AT) {
+      setNow(Date.now());
+      return;
+    }
+    const tick = () => {
+      const current = Date.now();
+      setNow(current);
+      if (current >= LAUNCH_AT) window.clearInterval(timer);
+    };
     const timer = window.setInterval(tick, 250);
     window.addEventListener('focus', tick);
     document.addEventListener('visibilitychange', tick);
@@ -21,14 +42,28 @@ export default function LaunchGate({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', tick);
     };
   }, []);
-  if (!launchTestActive(now)) return <>{children}</>;
-  const remaining = Math.max(0, Math.ceil((TEST_END - now) / 1000));
-  const minutes = String(Math.floor(remaining / 60)).padStart(2, '0');
-  const seconds = String(remaining % 60).padStart(2, '0');
-  return <main style={{ minHeight: '100dvh', background: '#080405', color: '#fff7e9', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '20px 16px', textAlign: 'center', gap: '12px' }}>
-    <h1 style={{ fontSize: 'clamp(20px, 4vw, 30px)', letterSpacing: '.12em', fontWeight: 500, color: '#f7d7a4' }}>DATEVRA IS ALMOST HERE</h1>
-    <div aria-label="Time remaining" role="timer" style={{ fontSize: 'clamp(48px, 12vw, 84px)', fontVariantNumeric: 'tabular-nums', fontWeight: 600, lineHeight: 1, color: '#f5ddb7', textShadow: '0 0 24px #bd3c3c' }}>{minutes}:{seconds}</div>
-    <p style={{ fontSize: 13, color: '#d7bcb6' }}>Five-minute launch test · The website opens automatically.</p>
-    <img src="/launch-test-poster.webp" alt="Datevra Christmas launch announcement" style={{ display: 'block', width: 'auto', maxWidth: '100%', maxHeight: '68dvh', objectFit: 'contain', borderRadius: '8px' }} />
-  </main>;
+
+  if (!launchLocked(now)) return <>{children}</>;
+
+  const values = launchRemaining(now);
+  return (
+    <main className="datevra-launch">
+      <section className="datevra-launch__content" aria-label="Datevra launch countdown">
+        <h1 className="datevra-launch__heading">Launching in</h1>
+        <div className="datevra-launch__timer" role="timer" aria-label={values.map((value, i) => value + ' ' + labels[i].toLowerCase()).join(', ')}>
+          {values.map((value, i) => (
+            <div className="datevra-launch__unit" key={labels[i]}>
+              <span className="datevra-launch__number">{String(value).padStart(2, '0')}</span>
+              <span className="datevra-launch__label">{labels[i]}</span>
+            </div>
+          ))}
+        </div>
+        <img className="datevra-launch__logo" src="/datevra-launch-logo.webp" alt="Datevra — Real connections. Beautiful dates." width={1200} height={800} fetchPriority="high" />
+        <div className="datevra-launch__date">
+          <span className="datevra-launch__date-label">Official launch</span>
+          <time dateTime="2026-12-25T00:10:00+05:30" className="datevra-launch__date-value">25 December 2026 <span className="datevra-launch__dot" aria-hidden="true">·</span> <span>12:10 AM IST</span></time>
+        </div>
+      </section>
+    </main>
+  );
 }
