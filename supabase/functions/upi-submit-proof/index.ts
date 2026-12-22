@@ -632,14 +632,15 @@ serve(async (req) => {
   const rawImageText = new TextDecoder("latin1").decode(bytes).toLowerCase();
   const metadataMarkers = editorMarkers.filter((marker) => rawImageText.includes(marker));
 
-  if (!analysis.receipt_visible || analysis.confidence < 0.80 || !ocrUtrMatched) {
+  if (!analysis.receipt_visible || analysis.confidence < 0.80) {
     return json({
-      error: "SCREENSHOT_UTR_UNCLEAR",
-      message: "We could not read the UTR clearly enough from this receipt. Please upload the original, uncropped payment receipt or check the UTR digits.",
+      error: "SCREENSHOT_UNREADABLE",
+      message: "We could not read this payment receipt clearly. Please upload the original, uncropped receipt.",
     }, 422);
   }
-  // Store the customer-entered canonical UTR after an exact or OCR-confusable match.
-  // Preserve the raw OCR reading separately for audit; do not show a false mismatch.
+  // Never reject a receipt solely because OCR could not read the UTR. Preserve the
+  // entered UTR and raw OCR output; unclear UTRs are stored for payment confirmation
+  // and do not receive a pass until the payment is confirmed.
   screenshotUtr = { valid: true, normalized: utrCheck.normalized };
   if (!analysis.payment_date || analysis.payment_date !== todayIndia || analysis.payment_date !== paidAtDate) {
     return json({ error: "SCREENSHOT_DATE_MISMATCH", message: "The screenshot payment date must match the payment date entered and today's date in India." }, 422);
@@ -670,6 +671,7 @@ serve(async (req) => {
     receipt_visible: analysis.receipt_visible,
     utr: screenshotUtr.normalized,
     ocr_raw_utr: analysis.utr,
+    ocr_utr_match: ocrUtrMatched,
     payment_date: analysis.payment_date,
     amount_inr: analysis.amount_inr,
     confidence: analysis.confidence,
@@ -697,7 +699,7 @@ serve(async (req) => {
     p_screenshot_mime_type: fileCheck.mimeType,
     p_screenshot_file_size: bytes.byteLength,
     p_paid_at_claimed: paidAtIso,
-    p_ocr_extracted_utr: screenshotUtr.normalized,
+    p_ocr_extracted_utr: ocrUtrMatched ? screenshotUtr.normalized : null,
     p_ocr_payment_date: analysis.payment_date,
     p_ocr_amount_paise: extractedAmountPaise,
     p_ocr_confidence: analysis.confidence,
