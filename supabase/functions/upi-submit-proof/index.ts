@@ -541,8 +541,14 @@ serve(async (req) => {
             ...analysis.utr_candidates,
             ...retryAnalysis.utr_candidates,
           ])].slice(0, 12);
-        }
-        if (analysis.amount_inr === null && retryAnalysis.amount_inr !== null) {
+          // Prefer the amount from the same OCR pass that independently
+          // matched the UTR; it is the strongest paired reading of the receipt.
+          if (retryAnalysis.amount_inr !== null) {
+            analysis.amount_inr = retryAnalysis.amount_inr;
+          }
+        } else if (analysis.amount_inr === null && retryAnalysis.amount_inr !== null) {
+          // Keep a readable amount from another pass even when its UTR read
+          // was incomplete. The UTR must still match in at least one pass.
           analysis.amount_inr = retryAnalysis.amount_inr;
         }
         if (retryAnalysis.confidence > analysis.confidence) {
