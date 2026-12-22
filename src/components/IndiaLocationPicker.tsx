@@ -3,23 +3,18 @@ import {
   formatLocationSubtitle,
   type IndiaLocation,
 } from "../data/indiaLocations";
-import {
-  findWorldLocationByValue,
-  formatSelectedLocationBadge,
-  formatWorldLocationSubtitle,
-  formatWorldLocationValue,
-  getWorldCountries,
-  getWorldRegionsByCountry,
-  POPULAR_COUNTRY_CODES,
-  POPULAR_GLOBAL_CITIES,
-  sanitizeRealLocation,
-  searchWorldCountries,
-  searchWorldLocations,
-  searchWorldRegions,
-  type WorldCountry,
-  type WorldLocation,
-  type WorldRegion,
-} from "../data/worldLocations";
+import { sanitizeRealLocation } from "../data/locationUtils";
+import type { WorldCountry, WorldLocation, WorldRegion } from "../data/worldLocations";
+
+type WorldLocationsApi = typeof import("../data/worldLocations");
+let worldLocationsModulePromise: Promise<WorldLocationsApi> | null = null;
+
+function loadWorldLocations(): Promise<WorldLocationsApi> {
+  if (!worldLocationsModulePromise) {
+    worldLocationsModulePromise = import("../data/worldLocations");
+  }
+  return worldLocationsModulePromise;
+}
 import { inputCls } from "./ui";
 
 export interface IndiaLocationPickerProps {
@@ -55,10 +50,28 @@ export function IndiaLocationPicker({
   id,
 }: IndiaLocationPickerProps) {
   const cleanValue = sanitizeRealLocation(value);
+  const [worldApi, setWorldApi] = useState<WorldLocationsApi | null>(null);
+  const [worldLoading, setWorldLoading] = useState(false);
+
+  useEffect(() => {
+    if (!open || worldApi) return;
+    let cancelled = false;
+    setWorldLoading(true);
+    void loadWorldLocations()
+      .then((api) => {
+        if (!cancelled) setWorldApi(api);
+      })
+      .finally(() => {
+        if (!cancelled) setWorldLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, worldApi]);
 
   const matchedCurrent = useMemo(
-    () => findWorldLocationByValue(cleanValue),
-    [cleanValue],
+    () => worldApi?.findWorldLocationByValue(cleanValue),
+    [cleanValue, worldApi],
   );
 
   const [open, setOpen] = useState(defaultOpen);
@@ -71,18 +84,18 @@ export function IndiaLocationPicker({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  const countries = useMemo(() => getWorldCountries(), []);
+  const countries = useMemo(() => worldApi?.getWorldCountries() ?? [], [worldApi]);
   const popularCountries = useMemo(
     () =>
-      POPULAR_COUNTRY_CODES.map((code) => countries.find((c) => c.code === code)).filter(
+      (worldApi?.POPULAR_COUNTRY_CODES ?? []).map((code) => countries.find((c) => c.code === code)).filter(
         (c): c is WorldCountry => Boolean(c),
       ),
-    [countries],
+    [countries, worldApi],
   );
 
   const regionsForCountry = useMemo(
-    () => (countryCode ? getWorldRegionsByCountry(countryCode) : []),
-    [countryCode],
+    () => (countryCode && worldApi ? worldApi.getWorldRegionsByCountry(countryCode) : []),
+    [countryCode, worldApi],
   );
   const indiaStatesOnly = useMemo(
     () => (countryCode === "IN" ? regionsForCountry.filter((r) => r.kind === "State") : []),
@@ -98,27 +111,27 @@ export function IndiaLocationPicker({
 
   // Quick cascading filter suggestions when user types a country or state/province name
   const matchingCountries = useMemo(
-    () => (open && query.trim().length >= 2 && !countryCode ? searchWorldCountries(query, 4) : []),
-    [open, query, countryCode],
+    () => (open && worldApi && query.trim().length >= 2 && !countryCode ? worldApi.searchWorldCountries(query, 4) : []),
+    [open, query, countryCode, worldApi],
   );
   const matchingRegions = useMemo(
     () =>
-      open && query.trim().length >= 2 && !regionCode
-        ? searchWorldRegions(query, { countryCode: countryCode || undefined, limit: 4 })
+      open && worldApi && query.trim().length >= 2 && !regionCode
+        ? worldApi.searchWorldRegions(query, { countryCode: countryCode || undefined, limit: 4 })
         : [],
-    [open, query, countryCode, regionCode],
+    [open, query, countryCode, regionCode, worldApi],
   );
 
   const results = useMemo(
     () =>
       open
-        ? searchWorldLocations(query, {
+        ? worldApi?.searchWorldLocations(query, {
             countryCode: countryCode || undefined,
             regionCode: regionCode || undefined,
             limit: limit + 1,
-          })
+          }) ?? []
         : [],
-    [open, query, countryCode, regionCode, limit],
+    [open, query, countryCode, regionCode, limit, worldApi],
   );
 
   const hasMore = results.length > limit;
@@ -143,7 +156,8 @@ export function IndiaLocationPicker({
   }, [open]);
 
   const selectLocation = (loc: WorldLocation) => {
-    const savedValue = formatWorldLocationValue(loc);
+    if (!worldApi) return;
+    const savedValue = worldApi.formatWorldLocationValue(loc);
     onChange(savedValue, loc.indiaLocation ?? loc);
     setOpen(false);
     setQuery("");
@@ -205,6 +219,7 @@ export function IndiaLocationPicker({
 
       {open && (
         <div className="mt-2 glass-strong border border-white/15 rounded-2xl p-3 space-y-2.5 shadow-2xl z-30">
+          {worldLoading && <p className="text-xs text-mist px-2 py-1">Loading verified locations…</p>}
           {/* Direct global search: country, state/province, city, town, or local alias */}
           <input
             ref={searchInputRef}
@@ -357,7 +372,7 @@ export function IndiaLocationPicker({
                 const selected =
                   Boolean(matchedCurrent && matchedCurrent.id === loc.id) ||
                   cleanValue.toLowerCase() === locValue.toLowerCase();
-                const subtitle = formatWorldLocationSubtitle(loc);
+                const subtitle = worldApi?.formatWorldLocationSubtitle(loc) ?? "";
                 return (
                   <button
                     key={loc.id}
@@ -420,11 +435,21 @@ export interface IndiaCityMultiPickerProps {
  * filters across all 244 countries & India's 36 States/UTs.
  */
 export function IndiaCityMultiPicker({ selected, onChange }: IndiaCityMultiPickerProps) {
+  const [worldApi, setWorldApi] = useState<WorldLocationsApi | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void loadWorldLocations().then((api) => {
+      if (!cancelled) setWorldApi(api);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [query, setQuery] = useState("");
   const [countryCode, setCountryCode] = useState("");
   const [regionCode, setRegionCode] = useState("");
 
-  const countries = useMemo(() => getWorldCountries(), []);
+  const countries = useMemo(() => worldApi?.getWorldCountries() ?? [], [worldApi]);
   const popularCountries = useMemo(
     () =>
       POPULAR_COUNTRY_CODES.map((code) => countries.find((c) => c.code === code)).filter(
@@ -433,18 +458,19 @@ export function IndiaCityMultiPicker({ selected, onChange }: IndiaCityMultiPicke
     [countries],
   );
   const regionsForCountry = useMemo(
-    () => (countryCode ? getWorldRegionsByCountry(countryCode) : []),
-    [countryCode],
+    () => (countryCode && worldApi ? worldApi.getWorldRegionsByCountry(countryCode) : []),
+    [countryCode, worldApi],
   );
 
   const searchResults = useMemo(() => {
     if (!query.trim() && !countryCode && !regionCode) return [];
-    return searchWorldLocations(query, {
+    if (!worldApi) return [];
+    return worldApi.searchWorldLocations(query, {
       countryCode: countryCode || undefined,
       regionCode: regionCode || undefined,
       limit: 24,
     });
-  }, [query, countryCode, regionCode]);
+  }, [query, countryCode, regionCode, worldApi]);
 
   const toggleCity = (city: string) => {
     const clean = sanitizeRealLocation(city);
@@ -567,7 +593,7 @@ export function IndiaCityMultiPicker({ selected, onChange }: IndiaCityMultiPicke
       {searchResults.length > 0 ? (
         <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto pr-1">
           {searchResults.map((loc) => {
-            const locVal = formatWorldLocationValue(loc);
+            const locVal = worldApi?.formatWorldLocationValue(loc) ?? loc.name;
             const on = selected.some(
               (c) =>
                 c.trim().toLowerCase() === locVal.toLowerCase() ||
@@ -587,12 +613,14 @@ export function IndiaCityMultiPicker({ selected, onChange }: IndiaCityMultiPicke
                 {on ? "✓ " : "+ "}
                 {loc.name}
                 <span className="opacity-70 ml-1">
-                  ({formatWorldLocationSubtitle(loc)})
+                  ({worldApi?.formatWorldLocationSubtitle(loc) ?? ""})
                 </span>
               </button>
             );
           })}
         </div>
+      ) : !worldApi ? (
+        <p className="text-xs text-mist">Loading verified locations…</p>
       ) : (
         <div className="flex flex-wrap gap-2">
           {POPULAR_GLOBAL_CITIES.map((c) => {
