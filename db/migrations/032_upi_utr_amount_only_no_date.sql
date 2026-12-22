@@ -87,10 +87,10 @@ BEGIN
   IF v_def IS NULL THEN RAISE EXCEPTION 'Cafe UPI proof RPC not found'; END IF;
 
   v_def := regexp_replace(v_def,
-    '  IF p_paid_at_claimed IS NULL OR \\(p_paid_at_claimed AT TIME ZONE ''Asia/Kolkata''\\)::date <> \\(v_now AT TIME ZONE ''Asia/Kolkata''\\)::date THEN[[:space:]]*RAISE EXCEPTION ''PAYMENT_NOT_SAME_DAY'';[[:space:]]*END IF;',
+    '  IF p_paid_at_claimed IS NULL OR \(p_paid_at_claimed AT TIME ZONE ''Asia/Kolkata''\)::date <> \(v_now AT TIME ZONE ''Asia/Kolkata''\)::date THEN[[:space:]]*RAISE EXCEPTION ''PAYMENT_NOT_SAME_DAY'';[[:space:]]*END IF;',
     '', 'g');
   v_def := regexp_replace(v_def,
-    '  IF p_ocr_payment_date IS NULL OR p_ocr_payment_date <> \\(v_now AT TIME ZONE ''Asia/Kolkata''\\)::date[[:space:]]*OR p_ocr_payment_date <> \\(p_paid_at_claimed AT TIME ZONE ''Asia/Kolkata''\\)::date THEN RAISE EXCEPTION ''OCR_DATE_MISMATCH''; END IF;',
+    '  IF p_ocr_payment_date IS NULL OR p_ocr_payment_date <> \(v_now AT TIME ZONE ''Asia/Kolkata''\)::date[[:space:]]*OR p_ocr_payment_date <> \(p_paid_at_claimed AT TIME ZONE ''Asia/Kolkata''\)::date THEN RAISE EXCEPTION ''OCR_DATE_MISMATCH''; END IF;',
     '', 'g');
   v_def := replace(v_def,
 $old$     OR p_image_analysis->>'payment_date' <> p_ocr_payment_date::text
