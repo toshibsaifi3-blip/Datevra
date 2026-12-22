@@ -47,7 +47,6 @@ const appContent = fs.readFileSync(appTsxPath, "utf-8");
 const requiredAdminPaths = [
   "admin",
   "admin/users",
-  "admin/verification",
   "admin/reports",
   "admin/matchmaking",
   "admin/memberships",

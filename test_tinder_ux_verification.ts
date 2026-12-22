@@ -280,7 +280,7 @@ describe("DATEVRA TINDER-STYLE UX UPGRADE VERIFICATION SUITE", () => {
    * Phase 3: Likes, Mutual Matches & Compatibility
    * ----------------------------------------------------------- */
   describe("Phase 3: Likes & Matches Flow", () => {
-    it("creates a real mutual match only when both users like each other in mockDb", () => {
+    it("creates a real mutual match only when both users like each other in mockDb", async () => {
       const users = mockDb.allUsers();
       assert.ok(users.length >= 3);
       const a = users[0];
@@ -292,10 +292,10 @@ describe("DATEVRA TINDER-STYLE UX UPGRADE VERIFICATION SUITE", () => {
       );
       assert.ok(freshTarget, "Found unliked target in mockDb");
 
-      const oneWay = mockDb.sendLike(a.id, freshTarget.id);
+      const oneWay = await mockDb.sendLike(a.id, freshTarget.id);
       assert.equal(oneWay.match, null, "One-way like does not fabricate a match");
 
-      const twoWay = mockDb.sendLike(freshTarget.id, a.id);
+      const twoWay = await mockDb.sendLike(freshTarget.id, a.id);
       assert.ok(twoWay.match, "Reciprocal like creates mutual match");
       const matchesA = mockDb.matchesFor(a.id);
       assert.ok(matchesA.some((m) => m.id === twoWay.match!.id), "Match persisted in matchesFor");

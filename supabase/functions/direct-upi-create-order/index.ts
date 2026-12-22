@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { callerUserId, corsPreflight, json, serviceRole, UnauthorizedError } from "../_shared/supabase.ts";
+import { checkRateLimit, rateLimitExceededResponse } from "../_shared/rateLimit.ts";
 import {
   DATEVRA_UPI_BANK,
   DATEVRA_UPI_ID,
@@ -39,8 +40,11 @@ serve(async (req) => {
   const plan = PLANS[planId];
   if (!plan) return json({ error: "INVALID_PLAN", message: "Unknown membership plan." }, 400, req);
 
-  const orderId = buildOrderId();
   const db = serviceRole();
+  const rate = await checkRateLimit(db, "direct_upi_create_order", userId, 15, 600);
+  if (!rate.allowed) return rateLimitExceededResponse(req, rate.retryAfterSeconds);
+
+  const orderId = buildOrderId();
   const result = await db.rpc("service_create_direct_upi_order", {
     p_user_id: userId,
     p_plan_id: planId,

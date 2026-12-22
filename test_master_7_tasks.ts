@@ -112,7 +112,7 @@ test("TASK 1: Find & Invite Members page has glowing search bar, Search button, 
   );
 });
 
-test("TASK 2: Membership-restricted Likes protects liker identities for non-members and reveals them for paid members", () => {
+test("TASK 2: Membership-restricted Likes protects liker identities for non-members and reveals them for paid members", async () => {
   mockDb.resetDemo();
 
   const likerId = makeFreshUser({
@@ -126,7 +126,7 @@ test("TASK 2: Membership-restricted Likes protects liker identities for non-memb
     lastName: "Kapoor",
   });
 
-  const likeRes = mockDb.sendLike(likerId, freeRecipientId);
+  const likeRes = await mockDb.sendLike(likerId, freeRecipientId);
   assert.equal(likeRes.match, null);
 
   // 1. Notification for non-member MUST NOT leak liker name and MUST match required message
@@ -180,7 +180,7 @@ test("TASK 2: Membership-restricted Likes protects liker identities for non-memb
   assert.match(sql, /Someone liked your profile\. Purchase a membership plan to see who liked you\./);
 });
 
-test("TASK 3: Rolling 24-hour free account like quota (25 in first 24h, then 5 every 24h, paid unlimited)", () => {
+test("TASK 3: Rolling 24-hour free account like quota (25 in first 24h, then 5 every 24h, paid unlimited)", async () => {
   const created = Date.parse("2026-01-01T10:00:00.000Z");
   const createdIso = new Date(created).toISOString();
 
@@ -227,15 +227,15 @@ test("TASK 3: Rolling 24-hour free account like quota (25 in first 24h, then 5 e
   }
 
   // Self-like and blocked-like do not consume quota
-  assert.equal(mockDb.sendLike(newFreeUser, newFreeUser).match, null);
+  assert.equal((await mockDb.sendLike(newFreeUser, newFreeUser)).match, null);
   assert.equal(mockDb.getDailyUsage(newFreeUser).likesUsed, 0);
   mockDb.blockUser(newFreeUser, targets[26]);
-  assert.equal(mockDb.sendLike(newFreeUser, targets[26]).match, null);
+  assert.equal((await mockDb.sendLike(newFreeUser, targets[26])).match, null);
   assert.equal(mockDb.getDailyUsage(newFreeUser).likesUsed, 0);
 
   // First 25 likes succeed
   for (let i = 0; i < 25; i++) {
-    mockDb.sendLike(newFreeUser, targets[i]);
+    await mockDb.sendLike(newFreeUser, targets[i]);
   }
   const usageAt25 = mockDb.getDailyUsage(newFreeUser);
   assert.equal(usageAt25.likesUsed, 25);
@@ -244,11 +244,11 @@ test("TASK 3: Rolling 24-hour free account like quota (25 in first 24h, then 5 e
   assert.equal(usageAt25.isFirst24h, true);
 
   // Duplicate like does NOT fail or consume extra quota
-  mockDb.sendLike(newFreeUser, targets[0]);
+  await mockDb.sendLike(newFreeUser, targets[0]);
   assert.equal(mockDb.getDailyUsage(newFreeUser).likesUsed, 25);
 
   // 26th unique like fails with DAILY_LIKE_LIMIT_REACHED
-  assert.throws(
+  await assert.rejects(
     () => mockDb.sendLike(newFreeUser, targets[25]),
     /DAILY_LIKE_LIMIT_REACHED/,
   );
@@ -264,10 +264,10 @@ test("TASK 3: Rolling 24-hour free account like quota (25 in first 24h, then 5 e
   assert.equal(olderUsage0.likeLimit, 5);
   assert.equal(olderUsage0.isFirst24h, false);
   for (let i = 0; i < 5; i++) {
-    mockDb.sendLike(olderFreeUser, targets[i]);
+    await mockDb.sendLike(olderFreeUser, targets[i]);
   }
   assert.equal(mockDb.getDailyUsage(olderFreeUser).likesRemaining, 0);
-  assert.throws(
+  await assert.rejects(
     () => mockDb.sendLike(olderFreeUser, targets[5]),
     /DAILY_LIKE_LIMIT_REACHED/,
   );
@@ -281,7 +281,7 @@ test("TASK 3: Rolling 24-hour free account like quota (25 in first 24h, then 5 e
     plan: "elite",
   });
   for (let i = 0; i < 26; i++) {
-    mockDb.sendLike(paidUser, targets[i]);
+    await mockDb.sendLike(paidUser, targets[i]);
   }
   assert.equal(mockDb.getDailyUsage(paidUser).isPaid, true);
 
@@ -423,7 +423,7 @@ test("TASK 6: Chat does not unmount or reload on send/receive and preserves real
   assert.match(dbSrc, /messages:\$\{conversationId\}:\$\{subKey\}/);
 });
 
-test("TASK 7: Complete Block & Unblock preserves chat history, hides bidirectionally, and allows unblocking from Settings/Blocked", () => {
+test("TASK 7: Complete Block & Unblock preserves chat history, hides bidirectionally, and allows unblocking from Settings/Blocked", async () => {
   mockDb.resetDemo();
 
   const aliceId = makeFreshUser({
@@ -448,8 +448,8 @@ test("TASK 7: Complete Block & Unblock preserves chat history, hides bidirection
   mockDb.updateUser(bobId, sharedProfile);
 
   // Mutual like -> match + conversation
-  mockDb.sendLike(aliceId, bobId);
-  const matchRes = mockDb.sendLike(bobId, aliceId);
+  await mockDb.sendLike(aliceId, bobId);
+  const matchRes = await mockDb.sendLike(bobId, aliceId);
   assert.ok(matchRes.match, "Expected mutual match to be created");
   const convosBefore = mockDb.conversationsFor(aliceId);
   assert.equal(convosBefore.length, 1, "Expected conversation created on mutual match");
@@ -475,8 +475,8 @@ test("TASK 7: Complete Block & Unblock preserves chat history, hides bidirection
   // Blocked users cannot send messages or create likes with each other
   assert.equal(mockDb.sendMessage(convoId, aliceId, "Blocked msg"), null);
   assert.equal(mockDb.sendMessage(convoId, bobId, "Blocked msg"), null);
-  assert.equal(mockDb.sendLike(aliceId, bobId).match, null);
-  assert.equal(mockDb.sendLike(bobId, aliceId).match, null);
+  assert.equal((await mockDb.sendLike(aliceId, bobId)).match, null);
+  assert.equal((await mockDb.sendLike(bobId, aliceId)).match, null);
 
   // CRITICAL: Chat message history MUST STILL BE PRESERVED (NOT deleted!)
   assert.equal(

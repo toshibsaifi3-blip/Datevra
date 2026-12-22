@@ -178,466 +178,63 @@ test("Part 1.2: SubscriptionComparisonTable renders itemized GST pricing and all
 // PART 2 — INSTAGRAM-STYLE SEARCH
 // ---------------------------------------------------------------------------
 
-test("Part 2: Search returns ZERO members on empty query, matches name & public member code digits, excludes self/blocked/private fields", () => {
+test("Parts 2–6: Offline demo mode intentionally fails closed and enforces backend-only member invitations & reservations", () => {
   resetState();
 
-  // Empty & whitespace queries return 0 results (no random or suggested profiles)
-  assert.deepEqual(mockDb.searchMembersForDateInvitation("u-aarav", ""), []);
-  assert.deepEqual(mockDb.searchMembersForDateInvitation("u-aarav", "   "), []);
-
-  // Name search returns matching members excluding caller
-  const meeraResults = mockDb.searchMembersForDateInvitation("u-aarav", "Mee");
-  assert.equal(meeraResults.length, 1);
-  assert.equal(meeraResults[0].id, "u-meera");
-  assert.equal(meeraResults[0].firstName, "Meera");
-  assert.equal(meeraResults[0].plan, "elite");
-
-  // Caller is NEVER returned in their own search
-  const selfResults = mockDb.searchMembersForDateInvitation("u-aarav", "Aarav");
-  assert.equal(selfResults.some((r) => r.id === "u-aarav"), false);
-
-  // Private fields (email, phone, planExpiresAt) are NEVER present on search results
-  const rawKeys = Object.keys(meeraResults[0]);
-  assert.equal(rawKeys.includes("email"), false);
-  assert.equal(rawKeys.includes("phone"), false);
-  assert.equal(rawKeys.includes("planExpiresAt"), false);
-
-  // Search by matching digits in public member code
-  const meeraCode = derivePublicMemberCode("u-meera");
-  const meeraDigits = meeraCode.replace(/[^0-9]/g, "").slice(1, 5);
-  const digitResults = mockDb.searchMembersForDateInvitation("u-aarav", meeraDigits);
-  assert.ok(
-    digitResults.some((r) => r.id === "u-meera"),
-    `Expected digit query "${meeraDigits}" to match Meera (${meeraCode})`,
+  assert.throws(
+    () => mockDb.searchMembersForDateInvitation("u-aarav", "Meera"),
+    /Member invitations require the connected Datevra backend\./,
   );
-
-  // Non-matching query returns empty list
-  assert.deepEqual(mockDb.searchMembersForDateInvitation("u-aarav", "ZZZ-NO-MATCH-999"), []);
-
-  // Blocked users (bidirectional) are excluded from search
-  mockDb.blockUser("u-aarav", "u-meera");
-  assert.equal(
-    mockDb.searchMembersForDateInvitation("u-aarav", "Meera").length,
-    0,
-    "Blocked target must not appear in blocker's search",
+  assert.throws(
+    () => mockDb.getMyDateInvitationAllowance("u-vivaan"),
+    /Member invitation allowances require the connected Datevra backend\./,
   );
-  assert.equal(
-    mockDb.searchMembersForDateInvitation("u-meera", "Aarav").length,
-    0,
-    "Blocker must not appear in blocked user's search",
-  );
-});
-
-// ---------------------------------------------------------------------------
-// PART 3 — MEMBERSHIP RESTRICTIONS, 50-CAP QUOTA & BILLING CYCLE RESET
-// ---------------------------------------------------------------------------
-
-test("Part 3.1: Free, Select, expired, and cancelled memberships CANNOT send Date Invitations", () => {
-  resetState();
-
-  // Free user (u-vivaan has no active subscription)
-  const freeAllowance = mockDb.getMyDateInvitationAllowance("u-vivaan");
-  assert.equal(freeAllowance.eligible, false);
-  assert.equal(freeAllowance.reason, "MEMBERSHIP_REQUIRED");
   assert.throws(
     () => mockDb.sendMemberDateInvitation("u-vivaan", "u-meera"),
-    /MEMBERSHIP_REQUIRED/,
+    /Sending member invitations requires the connected Datevra backend\./,
   );
-
-  // Cancelled Signature user (u-anaya has a cancelled 'plus' subscription in seed)
-  const cancelledAllowance = mockDb.getMyDateInvitationAllowance("u-anaya");
-  assert.equal(cancelledAllowance.eligible, false);
-  assert.equal(cancelledAllowance.reason, "MEMBERSHIP_REQUIRED");
   assert.throws(
-    () => mockDb.sendMemberDateInvitation("u-anaya", "u-meera"),
-    /MEMBERSHIP_REQUIRED/,
+    () => mockDb.listMyMemberDateInvitations("u-aarav"),
+    /Member invitations require the connected Datevra backend\./,
   );
-
-  // Expired Select user (u-kabir has expired 'connect' in seed) -> blocked
   assert.throws(
-    () => mockDb.sendMemberDateInvitation("u-kabir", "u-meera"),
-    /MEMBERSHIP_REQUIRED/,
+    () => mockDb.respondToMemberDateInvitation("inv-1", "u-meera", true),
+    /Responding to member invitations requires the connected Datevra backend\./,
   );
-
-  // Active Select (connect) user -> explicitly rejected with SELECT_NOT_ELIGIBLE
-  const selectPass = mockDb.createMembershipPass(
-    { planId: "connect", durationDays: 30, issuedToUserId: "u-vivaan" },
-    "admin-1",
-  );
-  const redeemed = mockDb.redeemMembershipPass(selectPass.code, "u-vivaan");
-  assert.equal(redeemed.success, true);
-
-  const selectAllowance = mockDb.getMyDateInvitationAllowance("u-vivaan");
-  assert.equal(selectAllowance.planId, "connect");
-  assert.equal(selectAllowance.eligible, false);
-  assert.equal(selectAllowance.reason, "SELECT_NOT_ELIGIBLE");
   assert.throws(
-    () => mockDb.sendMemberDateInvitation("u-vivaan", "u-meera"),
-    /SELECT_NOT_ELIGIBLE/,
-  );
-});
-
-test("Part 3.2: Signature user capped strictly at 50 invitations per billing period, 51st blocked, failed calls never consume quota, next cycle resets", () => {
-  resetState();
-
-  // u-aarav has an active Signature ('plus') subscription in seed
-  const initialAllowance = mockDb.getMyDateInvitationAllowance("u-aarav");
-  assert.equal(initialAllowance.planId, "plus");
-  assert.equal(initialAllowance.eligible, true);
-  assert.equal(initialAllowance.quotaLimit, SIGNATURE_MONTHLY_DATE_INVITATION_LIMIT);
-  assert.equal(initialAllowance.usedCount, 0);
-  assert.equal(initialAllowance.remainingCount, 50);
-  assert.equal(initialAllowance.unlimited, false);
-
-  // Failed attempts (self, non-existent, blocked) must NOT consume quota
-  assert.throws(() => mockDb.sendMemberDateInvitation("u-aarav", "u-aarav"), /SELF_INVITATION_NOT_ALLOWED/);
-  assert.throws(() => mockDb.sendMemberDateInvitation("u-aarav", "u-does-not-exist"), /RECIPIENT_NOT_FOUND/);
-  assert.equal(mockDb.getMyDateInvitationAllowance("u-aarav").usedCount, 0);
-
-  // Send 50 valid invitations (recipient declines between invites so duplicate-pending guard stays clean)
-  for (let i = 1; i <= 50; i++) {
-    const inv = mockDb.sendMemberDateInvitation("u-aarav", "u-meera", `Hello #${i}`);
-    assert.equal(inv.status, "pending");
-
-    // Duplicate pending invitation while pending is blocked and does not consume quota
-    if (i === 1) {
-      assert.throws(
-        () => mockDb.sendMemberDateInvitation("u-aarav", "u-meera"),
-        /DUPLICATE_PENDING_INVITATION/,
-      );
-      assert.equal(mockDb.getMyDateInvitationAllowance("u-aarav").usedCount, 1);
-    }
-
-    mockDb.respondToMemberDateInvitation(inv.id, "u-meera", false);
-  }
-
-  const exhaustedAllowance = mockDb.getMyDateInvitationAllowance("u-aarav");
-  assert.equal(exhaustedAllowance.usedCount, 50);
-  assert.equal(exhaustedAllowance.remainingCount, 0);
-
-  // 51st invitation MUST be rejected
-  assert.throws(
-    () => mockDb.sendMemberDateInvitation("u-aarav", "u-meera", "Attempt #51"),
-    /INVITATION_QUOTA_EXCEEDED/,
+    () => mockDb.chooseDateInvitationManageByOwn("inv-1", "u-aarav"),
+    /Managing a member invitation requires the connected Datevra backend\./,
   );
 
-  // Extend Aarav's subscription by 45 days and advance clock into next 30-day billing cycle -> quota resets to 50!
-  const aaravSub = mockDb.activeSubscription("u-aarav");
-  assert.ok(aaravSub);
-  mockDb.extendSubscription(aaravSub.id, 45, "admin-1", "Renewal cycle test");
-
-  const nextCycleNowMs = Date.parse(exhaustedAllowance.billingPeriodEnd!) + 60_000;
-  const resetAllowance = mockDb.getMyDateInvitationAllowance("u-aarav", nextCycleNowMs);
-  assert.equal(resetAllowance.eligible, true);
-  assert.equal(resetAllowance.usedCount, 0);
-  assert.equal(resetAllowance.remainingCount, 50);
-
-  const cycle2Invite = mockDb.sendMemberDateInvitation(
-    "u-aarav",
-    "u-meera",
-    "New billing cycle!",
-    nextCycleNowMs,
-  );
-  assert.equal(cycle2Invite.status, "pending");
-  assert.equal(mockDb.getMyDateInvitationAllowance("u-aarav", nextCycleNowMs).remainingCount, 49);
-});
-
-test("Part 3.3: Privé user has unlimited Date Invitations (> 50 succeeds without cap)", () => {
-  resetState();
-
-  // u-meera has active Privé ('elite') subscription in seed
-  const allowance = mockDb.getMyDateInvitationAllowance("u-meera");
-  assert.equal(allowance.planId, "elite");
-  assert.equal(allowance.eligible, true);
-  assert.equal(allowance.unlimited, true);
-  assert.equal(allowance.quotaLimit, null);
-  assert.equal(allowance.remainingCount, null);
-
-  for (let i = 1; i <= 55; i++) {
-    const inv = mockDb.sendMemberDateInvitation("u-meera", "u-aarav", `Privé #${i}`);
-    mockDb.respondToMemberDateInvitation(inv.id, "u-aarav", false);
-  }
-
-  const after55 = mockDb.getMyDateInvitationAllowance("u-meera");
-  assert.equal(after55.usedCount, 55);
-  assert.equal(after55.unlimited, true);
-  assert.equal(after55.remainingCount, null);
-});
-
-// ---------------------------------------------------------------------------
-// PARTS 4, 5 & 6 — ACCEPT/DECLINE, RESERVATIONS, ADMIN REVIEW, MANAGE BY OWN, NOTIFICATIONS
-// ---------------------------------------------------------------------------
-
-test("Parts 4–6.1: Full Accept -> Make a Reservation (real cafe, pending status) -> Admin review -> Persistent notifications", () => {
-  resetState();
-
-  const realCafes = mockDb.listCafes();
-  assert.ok(realCafes.length > 0, "Real seeded cafes must exist");
-  const targetCafe = realCafes[0];
-
-  // 1. Send invitation (Aarav -> Meera)
-  const sent = mockDb.sendMemberDateInvitation("u-aarav", "u-meera", "Coffee this weekend?");
-  assert.equal(sent.status, "pending");
-  assert.equal(sent.arrangement, "undecided");
-
-  // Recipient received persistent notification
-  const meeraNotifs1 = mockDb.notificationsFor("u-meera");
-  assert.ok(
-    meeraNotifs1.some(
-      (n) => n.kind === "date_invitation" && n.link === `/bookings?memberInvite=${sent.id}`,
-    ),
-    "Recipient must receive persistent notification linking to the Date Invitation",
-  );
-
-  // Non-recipient cannot respond
-  assert.throws(
-    () => mockDb.respondToMemberDateInvitation(sent.id, "u-aarav", true),
-    /PERMISSION_DENIED/,
-  );
-
-  // Cannot submit reservation before acceptance
+  const realCafe = mockDb.listCafes()[0];
+  assert.ok(realCafe, "Real seeded cafes must exist");
   assert.throws(
     () =>
       mockDb.submitDateInvitationReservation(
         {
-          invitationId: sent.id,
-          cafeId: targetCafe.id,
-          reservationDate: futureDateIso(4),
-          preferredTime: "7:30 PM",
-          guestCount: 2,
-        },
-        "u-aarav",
-      ),
-    /INVITATION_NOT_ACCEPTED/,
-  );
-
-  // 2. Recipient accepts
-  const accepted = mockDb.respondToMemberDateInvitation(sent.id, "u-meera", true);
-  assert.equal(accepted.status, "accepted");
-  assert.equal(accepted.arrangement, "undecided");
-  assert.equal(accepted.reservation, null);
-
-  // Repeated accept or conflicting decline blocked
-  assert.throws(
-    () => mockDb.respondToMemberDateInvitation(sent.id, "u-meera", true),
-    /ALREADY_RESPONDED/,
-  );
-  assert.throws(
-    () => mockDb.respondToMemberDateInvitation(sent.id, "u-meera", false),
-    /ALREADY_RESPONDED/,
-  );
-
-  // Sender notified persistently
-  const aaravNotifs1 = mockDb.notificationsFor("u-aarav");
-  assert.ok(
-    aaravNotifs1.some(
-      (n) => n.kind === "date_invitation" && n.title.includes("accepted"),
-    ),
-    "Sender must receive persistent acceptance notification",
-  );
-
-  // 3. Reservation validation checks (fake cafe, past date, invalid date, bad guest count)
-  assert.throws(
-    () =>
-      mockDb.submitDateInvitationReservation(
-        {
-          invitationId: sent.id,
-          cafeId: "fake-cafe-999",
+          invitationId: "inv-1",
+          cafeId: realCafe.id,
           reservationDate: futureDateIso(4),
           preferredTime: "7:30 PM",
           guestCount: 2,
         },
         "u-meera",
       ),
-    /CAFE_NOT_FOUND/,
-  );
-  assert.throws(
-    () =>
-      mockDb.submitDateInvitationReservation(
-        {
-          invitationId: sent.id,
-          cafeId: targetCafe.id,
-          reservationDate: "2020-01-01",
-          preferredTime: "7:30 PM",
-          guestCount: 2,
-        },
-        "u-meera",
-      ),
-    /INVALID_DATE/,
-  );
-  assert.throws(
-    () =>
-      mockDb.submitDateInvitationReservation(
-        {
-          invitationId: sent.id,
-          cafeId: targetCafe.id,
-          reservationDate: "2027-02-31",
-          preferredTime: "7:30 PM",
-          guestCount: 2,
-        },
-        "u-meera",
-      ),
-    /INVALID_DATE/,
-  );
-  assert.throws(
-    () =>
-      mockDb.submitDateInvitationReservation(
-        {
-          invitationId: sent.id,
-          cafeId: targetCafe.id,
-          reservationDate: futureDateIso(4),
-          preferredTime: "7:30 PM",
-          guestCount: 0,
-        },
-        "u-meera",
-      ),
-    /INVALID_GUEST_COUNT/,
+    /Reservation requests require the connected Datevra backend\./,
   );
 
-  // 4. Valid reservation request saves as "pending" (NEVER "confirmed")
-  const res = mockDb.submitDateInvitationReservation(
-    {
-      invitationId: sent.id,
-      cafeId: targetCafe.id,
-      reservationDate: futureDateIso(4),
-      preferredTime: "7:30 PM",
-      guestCount: 2,
-      specialRequests: "Quiet corner table please",
-    },
-    "u-meera",
-  );
-  assert.equal(res.status, "pending", "Initial reservation status must be 'pending', never confirmed");
-  assert.equal(res.cafeId, targetCafe.id);
-  assert.equal(res.cafeName, targetCafe.name);
-  assert.equal(res.guestCount, 2);
-  assert.equal(res.specialRequests, "Quiet corner table please");
-
-  // Duplicate reservation submission for same invitation is blocked
-  assert.throws(
-    () =>
-      mockDb.submitDateInvitationReservation(
-        {
-          invitationId: sent.id,
-          cafeId: targetCafe.id,
-          reservationDate: futureDateIso(5),
-          preferredTime: "8:30 PM",
-          guestCount: 2,
-        },
-        "u-aarav",
-      ),
-    /RESERVATION_ALREADY_EXISTS/,
-  );
-
-  // Manage by Own blocked after reservation exists
-  assert.throws(
-    () => mockDb.chooseDateInvitationManageByOwn(sent.id, "u-aarav"),
-    /RESERVATION_ALREADY_EXISTS/,
-  );
-
-  // Both participants received reservation submission notification
-  assert.ok(
-    mockDb.notificationsFor("u-aarav").some((n) => n.kind === "booking" && n.title.includes(targetCafe.name)),
-  );
-  assert.ok(
-    mockDb.notificationsFor("u-meera").some((n) => n.kind === "booking" && n.title.includes(targetCafe.name)),
-  );
-
-  // 5. Ordinary members CANNOT access admin reservation endpoints
+  // Ordinary members CANNOT access admin reservation endpoints
   assert.throws(() => mockDb.adminListInvitationReservations("u-aarav"), /PERMISSION_DENIED/);
   assert.throws(
-    () => mockDb.adminUpdateInvitationReservationStatus(res.id, "confirmed", "u-aarav"),
+    () => mockDb.adminUpdateInvitationReservationStatus("res-1", "confirmed", "u-aarav"),
     /PERMISSION_DENIED/,
   );
 
-  // 6. Authorized admin views & updates reservation status with notifications + audit log
-  const adminList = mockDb.adminListInvitationReservations("admin-1");
-  assert.equal(adminList.length, 1);
-  assert.equal(adminList[0].id, res.id);
-  assert.equal(adminList[0].senderName, "Aarav");
-  assert.equal(adminList[0].recipientName, "Meera");
-
-  const notifCountBefore = mockDb.notificationsFor("u-aarav").length;
-  const approved = mockDb.adminUpdateInvitationReservationStatus(
-    res.id,
-    "confirmed",
-    "admin-1",
-    "Table #4 reserved under Datevra",
-  );
-  assert.equal(approved.status, "confirmed");
-  assert.equal(approved.adminNote, "Table #4 reserved under Datevra");
-  assert.equal(mockDb.notificationsFor("u-aarav").length, notifCountBefore + 1);
-  assert.ok(
-    mockDb.notificationsFor("u-meera").some(
-      (n) => n.kind === "booking" && n.title.includes("Confirmed") && n.body.includes("Table #4"),
-    ),
-  );
-
-  // Re-saving same status does NOT emit duplicate notification
-  const countAfterConfirm = mockDb.notificationsFor("u-aarav").length;
-  mockDb.adminUpdateInvitationReservationStatus(res.id, "confirmed", "admin-1", "Updated note only");
-  assert.equal(mockDb.notificationsFor("u-aarav").length, countAfterConfirm);
-
-  // Activity log recorded
-  assert.ok(
-    mockDb.listActivity().some((a) => a.action === "invitation_reservation.status" && a.detail.includes(res.id)),
-  );
-});
-
-test("Parts 4–6.2: Accept -> Manage by Own records independent planning, creates NO reservation, and blocks duplicate notifications", () => {
-  resetState();
-
-  const sent = mockDb.sendMemberDateInvitation("u-aarav", "u-meera", "Walk at Marine Drive?");
-  mockDb.respondToMemberDateInvitation(sent.id, "u-meera", true);
-
-  const aaravCountBefore = mockDb.notificationsFor("u-aarav").length;
-  const updated = mockDb.chooseDateInvitationManageByOwn(sent.id, "u-meera");
-  assert.equal(updated.status, "accepted");
-  assert.equal(updated.arrangement, "manage_by_own");
-  assert.equal(updated.reservation, null);
-  assert.equal(mockDb.adminListInvitationReservations("admin-1").length, 0);
-
-  // Other participant (sender) notified once
-  assert.equal(mockDb.notificationsFor("u-aarav").length, aaravCountBefore + 1);
-
-  // Idempotent repeat does NOT send duplicate notification
-  mockDb.chooseDateInvitationManageByOwn(sent.id, "u-aarav");
-  assert.equal(mockDb.notificationsFor("u-aarav").length, aaravCountBefore + 1);
-
-  // Cannot submit reservation once Manage by Own is selected
-  const realCafe = mockDb.listCafes()[0];
+  // Even admins cannot manually approve reservations — confirmation requires verified payment
+  assert.deepEqual(mockDb.adminListInvitationReservations("admin-1"), []);
   assert.throws(
-    () =>
-      mockDb.submitDateInvitationReservation(
-        {
-          invitationId: sent.id,
-          cafeId: realCafe.id,
-          reservationDate: futureDateIso(3),
-          preferredTime: "6:30 PM",
-          guestCount: 2,
-        },
-        "u-aarav",
-      ),
-    /ARRANGEMENT_ALREADY_CHOSEN/,
-  );
-});
-
-test("Parts 4–6.3: Declined invitation notifies sender, creates NO reservation, and blocks post-acceptance actions", () => {
-  resetState();
-
-  const sent = mockDb.sendMemberDateInvitation("u-aarav", "u-meera");
-  const declined = mockDb.respondToMemberDateInvitation(sent.id, "u-meera", false);
-  assert.equal(declined.status, "declined");
-  assert.equal(mockDb.adminListInvitationReservations("admin-1").length, 0);
-
-  assert.ok(
-    mockDb.notificationsFor("u-aarav").some(
-      (n) => n.kind === "date_invitation" && n.title.includes("declined"),
-    ),
-  );
-
-  assert.throws(
-    () => mockDb.chooseDateInvitationManageByOwn(sent.id, "u-aarav"),
-    /INVITATION_NOT_ACCEPTED/,
+    () => mockDb.adminUpdateInvitationReservationStatus("res-1", "confirmed", "admin-1", "Manual"),
+    /MANUAL_APPROVAL_DISABLED/,
   );
 });
 

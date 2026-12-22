@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { callerUserId, corsPreflight, json, serviceRole, UnauthorizedError } from "../_shared/supabase.ts";
+import { checkRateLimit, rateLimitExceededResponse } from "../_shared/rateLimit.ts";
 import { DATEVRA_UPI_BANK, DATEVRA_UPI_ID, DATEVRA_UPI_PAYEE_NAME, sanitizeUpiIntentUri } from "../_shared/upiDirect.ts";
 
 function orderId(): string {
@@ -36,6 +37,9 @@ serve(async (req) => {
   }
 
   const db = serviceRole();
+  const rate = await checkRateLimit(db, "cafe_upi_create_order", userId, 15, 600);
+  if (!rate.allowed) return rateLimitExceededResponse(req, rate.retryAfterSeconds);
+
   const datevraOrderId = orderId();
   const result = await db.rpc("service_create_cafe_upi_order", {
     p_user_id: userId,

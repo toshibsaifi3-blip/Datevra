@@ -16,6 +16,7 @@
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { callerUserId, corsPreflight, json, serviceRole, UnauthorizedError } from "../_shared/supabase.ts";
+import { checkRateLimit, rateLimitExceededResponse } from "../_shared/rateLimit.ts";
 import {
   computeSha256Hex,
   MAX_SCREENSHOT_BYTES,
@@ -393,11 +394,25 @@ serve(async (req) => {
     return json({ error: "AUTH_ERROR", message: "Could not verify session." }, 401, req);
   }
 
+  const db = serviceRole();
+  const rate = await checkRateLimit(db, "upi_submit_proof", userId, 15, 600);
+  if (!rate.allowed) {
+    return rateLimitExceededResponse(req, rate.retryAfterSeconds);
+  }
+
   const contentType = req.headers.get("content-type") ?? "";
   if (!contentType.toLowerCase().includes("multipart/form-data")) {
     return json(
       { error: "INVALID_CONTENT_TYPE", message: "Submit UTR and screenshot as multipart/form-data." },
       400,
+      req,
+    );
+  }
+  const contentLength = Number(req.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > 6 * 1024 * 1024) {
+    return json(
+      { error: "FILE_TOO_LARGE", message: "Screenshot upload request must be 6 MB or smaller." },
+      413,
       req,
     );
   }
@@ -414,10 +429,10 @@ serve(async (req) => {
   const utrRaw = String(form.get("utr") ?? "");
   const confirmedRaw = String(form.get("confirmedPaid") ?? "").toLowerCase();
   const confirmedPaid = confirmedRaw === "true" || confirmedRaw === "1" || confirmedRaw === "on";
-    const fileEntry = form.get("screenshot");
+  const fileEntry = form.get("screenshot");
 
-  if (!paymentId) {
-    return json({ error: "MISSING_PAYMENT_ID", message: "Payment ID is required." }, 400, req);
+  if (!paymentId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(paymentId)) {
+    return json({ error: "MISSING_PAYMENT_ID", message: "A valid payment ID is required." }, 400, req);
   }
   if (!confirmedPaid) {
     return json({ error: "CONFIRMATION_REQUIRED", message: "Confirm that you have completed the UPI payment." }, 400, req);
@@ -450,8 +465,6 @@ serve(async (req) => {
       req,
     );
   }
-
-  const db = serviceRole();
 
   // Verify caller owns the payment before touching Storage
   const { data: paymentRow, error: payErr } = await db

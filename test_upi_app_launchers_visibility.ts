@@ -137,16 +137,21 @@ test("All three checkout views render UpiAppLaunchers unconditionally without ga
   assert.doesNotMatch(cafeCheckout, /!data\?\.upiIntentUri/, "CafeReservationCheckout must not fail solely because upiIntentUri is missing");
 });
 
-test("UpiAppLaunchers defines distinct Android and iOS UPI schemes for all 8 apps", () => {
+test("UpiAppLaunchers defines Android package intents and iOS UPI schemes for all 8 apps", () => {
   const src = read("src/components/UpiAppLaunchers.tsx");
-  assert.ok(src.includes("tez://upi/pay"));
-  assert.ok(src.includes("phonepe://pay"));
-  assert.ok(src.includes("paytmmp://pay"));
+  assert.ok(src.includes("com.google.android.apps.nbu.paisa.user"));
+  assert.ok(src.includes("com.phonepe.app"));
+  assert.ok(src.includes("net.one97.paytm"));
+  assert.ok(src.includes("com.naviapp"));
+  assert.ok(src.includes("in.org.npci.upiapp"));
+  assert.ok(src.includes("in.amazon.mShop.android.shopping"));
+  assert.ok(src.includes("com.dreamplug.androidapp"));
+  assert.ok(src.includes("in.super.money"));
+  assert.ok(src.includes("intent://pay${query}#Intent;scheme=upi;package=${app.packageName};end"));
   assert.ok(src.includes("gpay://upi/pay"));
   assert.ok(src.includes("phonepe://upi/pay"));
   assert.ok(src.includes("paytm://upi/pay"));
   assert.ok(src.includes("navi://upi/pay"));
-  assert.ok(src.includes("navi://pay"));
   assert.ok(src.includes("bhim://upi/pay"));
   assert.ok(src.includes("amazonpay://upi/pay"));
   assert.ok(src.includes("credpay://upi/pay"));

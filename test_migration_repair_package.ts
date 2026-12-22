@@ -309,9 +309,10 @@ describe("Datevra Migration Repair Package — Static & Deterministic Validation
       assert.equal(hitCounts[i], 8, `Index ${i} must occur exact 8 times for uniform 1/31 distribution`);
     }
 
-    // Deterministic PRNG byte stream test (1,000 generated codes) against Membership.tsx PASS_REGEX
-    const regexMatch = membershipSrc.match(/PASS_REGEX\s*=\s*(\/[^/]+\/);/);
-    assert.ok(regexMatch, "Membership.tsx PASS_REGEX extracted");
+    // Deterministic PRNG byte stream test (1,000 generated codes) against MEMBERSHIP_PASS_CODE_REGEX
+    const passCodeSrc = fs.readFileSync("src/lib/membershipPassCode.ts", "utf8");
+    const regexMatch = passCodeSrc.match(/MEMBERSHIP_PASS_CODE_REGEX\s*=\s*(\/[^/]+\/);/);
+    assert.ok(regexMatch, "membershipPassCode.ts MEMBERSHIP_PASS_CODE_REGEX extracted");
     const passRegex = new RegExp(regexMatch[1].slice(1, -1));
 
     let state = 0x13579bdf;
@@ -519,9 +520,11 @@ describe("Datevra Migration Repair Package — Static & Deterministic Validation
       assert.ok(g7.includes(`v_existing.${col} IS DISTINCT FROM v_seed.${col}`), `Gate 7 must compare ${col} on pre-existing row`);
     }
 
+    const seedFileSrc = fs.readFileSync("src/data/seed.ts", "utf8");
     for (const id of ["e-hotstag-premium-date", "e-hotstag-coffee-date", "e-hotstag-italian", "e-karmala-karaoke"]) {
       assert.ok(g7.includes(id), `Gate 7 missing ${id}`);
-      assert.ok(expPublicSrc.includes(id), `ExperiencesPublic.tsx missing ${id}`);
+      assert.ok(seedFileSrc.includes(id), `src/data/seed.ts missing ${id}`);
     }
+    assert.ok(expPublicSrc.includes("c-hot-stag-del") && expPublicSrc.includes("c-karmala-del"), "ExperiencesPublic.tsx keeps curated Delhi partner venues");
   });
 });

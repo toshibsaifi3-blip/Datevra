@@ -94,7 +94,7 @@ function runTests() {
   const bookingsContent = fs.readFileSync(bookingsPath, "utf-8");
   assert(!bookingsContent.includes("window.confirm"), "Bookings.tsx does not use window.confirm");
   assert(!bookingsContent.includes("window.alert"), "Bookings.tsx does not use window.alert");
-  assert(bookingsContent.includes("<Modal") && bookingsContent.includes('title="Cancel Booking"'), "Bookings.tsx uses accessible in-app Modal");
+  assert(bookingsContent.includes("<Modal") && bookingsContent.includes("Reservation Details"), "Bookings.tsx uses accessible in-app Modal");
 
   const reportsContent = fs.readFileSync(reportsPath, "utf-8");
   assert(!reportsContent.includes("window.confirm"), "Reports.tsx does not use window.confirm");
@@ -119,7 +119,6 @@ function runTests() {
   const expectedRoutes = [
     'path="admin"',
     'path="admin/users"',
-    'path="admin/verification"',
     'path="admin/reports"',
     'path="admin/matchmaking"',
     'path="admin/memberships"',

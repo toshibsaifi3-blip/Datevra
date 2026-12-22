@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { checkRateLimit, rateLimitExceededResponse } from "../_shared/rateLimit.ts";
 
 const DEFAULT_ALLOWED_ORIGINS = [
   "https://www.datevra.com",
@@ -87,6 +88,10 @@ Deno.serve(async (req) => {
   if (!uuid.test(bookingId)) return json({ ok: false, error: "Invalid bookingId" }, 400);
 
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const rate = await checkRateLimit(admin, "send_date_confirmation_email", callerId, 20, 600);
+  if (!rate.allowed) {
+    return rateLimitExceededResponse(req, rate.retryAfterSeconds);
+  }
 
   // Authorize BEFORE acquiring the email lease. An unrelated signed-in user must
   // never be able to hold or reset another booking's dispatch lease.

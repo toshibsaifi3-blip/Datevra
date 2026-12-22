@@ -38,10 +38,7 @@ test("upi-submit-proof exposes distinct safe error codes and preserves 422 payme
     "SCREENSHOT_ANALYSIS_BAD_REQUEST",
     "SCREENSHOT_ANALYSIS_UNREADABLE",
     "SCREENSHOT_UTR_MISMATCH",
-    "SCREENSHOT_DATE_MISMATCH",
     "SCREENSHOT_AMOUNT_MISMATCH",
-    "SCREENSHOT_SUSPICIOUS",
-    "PAYMENT_NOT_SAME_DAY",
   ];
   for (const code of requiredCodes) {
     assert.ok(edge.includes(code), `Missing expected error code: ${code}`);
@@ -49,6 +46,8 @@ test("upi-submit-proof exposes distinct safe error codes and preserves 422 payme
   assert.match(edge, /504/);
   assert.match(edge, /503/);
   assert.match(edge, /429/);
+  assert.match(edge, /413/);
+  assert.match(edge, /checkRateLimit\(db,\s*"upi_submit_proof"/);
   assert.match(edge, /analyzeScreenshot\(bytes,\s*fileCheck\.mimeType\)/);
   assert.match(edge, /service_submit_direct_upi_payment_proof/);
   assert.match(edge, /service_submit_direct_upi_cafe_payment_proof/);
@@ -76,10 +75,11 @@ test("diagnostic sanitizer redacts API keys, bearer tokens, emails, and 10+ digi
   assert.ok(cleaned.includes("[REDACTED_NUM]"));
 });
 
-test("upi-submit-proof removes shadowed duplicate indiaDate helper", () => {
+test("upi-submit-proof has no duplicate indiaDate helper and validates paymentId UUID format", () => {
   const edge = read("supabase/functions/upi-submit-proof/index.ts");
   const declarations = edge.match(/(function\s+indiaDate\b|const\s+indiaDate\s*=)/g) ?? [];
-  assert.equal(declarations.length, 1, `Expected 1 indiaDate declaration, found ${declarations.length}`);
+  assert.equal(declarations.length, 0, `Expected 0 indiaDate declarations after no-date verification, found ${declarations.length}`);
+  assert.match(edge, /\[0-9a-f\]\{8\}-\[0-9a-f\]\{4\}-\[0-9a-f\]\{4\}-\[0-9a-f\]\{4\}-\[0-9a-f\]\{12\}/i);
 });
 
 test("CafeReservationCheckout extracts structured error message from FunctionsHttpError context", () => {

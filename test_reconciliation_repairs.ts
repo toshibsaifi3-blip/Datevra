@@ -24,9 +24,11 @@ describe("DATEVRA Master Reconciliation & Targeted Repair Regression Suite", () 
       "Misleading venue schedule synchronization copy must not appear",
     );
     assert.equal(
-      expPublicSrc.includes("Table reservation payments are temporarily unavailable. Please check back soon."),
+      expPublicSrc.includes("Reserve your table") &&
+        expPublicSrc.includes("Reserve a Table") &&
+        expPublicSrc.includes("/cafe-reservation?cafeId="),
       true,
-      "Unavailable payment message must be clear and user-safe",
+      "Direct-UPI reservation flow copy and route must remain clear and user-safe",
     );
     assert.equal(
       /toast\([^)]*(?:027|public\.|date_applications|SQL)/i.test(expPublicSrc),

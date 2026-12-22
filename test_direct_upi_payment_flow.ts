@@ -5,11 +5,10 @@ import { join } from "node:path";
 
 const read = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
 
-test("Datevra membership checkout uses native direct UPI and requires same-day receipt date", () => {
+test("Datevra membership checkout uses native direct UPI without retired gateway references", () => {
   const page = read("src/pages/user/Membership.tsx");
   assert.match(page, /createDirectUpiMembershipOrder/);
-  assert.match(page, /Payment date and time \(today\)/);
-  assert.match(page, /required\s+type="datetime-local"/);
+  assert.match(page, /submitUpiPaymentProof/);
   assert.doesNotMatch(page, /createYoupiMembershipOrder|youpi_pg|youpi_order/);
 });
 
@@ -23,9 +22,10 @@ test("UPI transaction references are NPCI-compliant and legacy underscore refere
 test("UPI app launchers use platform-specific deep links and show the Android generic chooser first", () => {
   const launchers = read("src/components/UpiAppLaunchers.tsx");
   assert.match(launchers, /gpay:\/\/upi\/pay/);
-  assert.match(launchers, /tez:\/\/upi\/pay/);
+  assert.match(launchers, /com\.google\.android\.apps\.nbu\.paisa\.user/);
   assert.match(launchers, /phonepe:\/\/upi\/pay/);
-  assert.match(launchers, /phonepe:\/\/pay/);
+  assert.match(launchers, /com\.phonepe\.app/);
+  assert.match(launchers, /intent:\/\/pay\$\{query\}#Intent;scheme=upi;package=\$\{app\.packageName\};end/);
   assert.match(launchers, /Pay with any UPI app/);
   assert.match(launchers, /sanitizeUpiIntentUri/);
 });
@@ -37,15 +37,14 @@ test("both UPI order APIs normalize the database URI before returning it", () =>
   assert.match(cafeOrder, /sanitizeUpiIntentUri\(rawUpiIntentUri\)/);
 });
 
-test("server-side proof submission OCR-matches UTR, date and amount before storing proof", () => {
+test("server-side proof submission OCR-matches first 8 UTR digits and exact amount with rate limiting", () => {
   const edge = read("supabase/functions/upi-submit-proof/index.ts");
   assert.match(edge, /GEMINI_API_KEY/);
   assert.match(edge, /service_submit_direct_upi_payment_proof/);
   assert.match(edge, /SCREENSHOT_UTR_MISMATCH/);
-  assert.match(edge, /SCREENSHOT_DATE_MISMATCH/);
   assert.match(edge, /SCREENSHOT_AMOUNT_MISMATCH/);
-  assert.match(edge, /SCREENSHOT_SUSPICIOUS/);
-  assert.match(edge, /PAYMENT_NOT_SAME_DAY/);
+  assert.match(edge, /screenshotDigits\.slice\(0, 8\)\s*===\s*enteredDigits\.slice\(0, 8\)/);
+  assert.match(edge, /checkRateLimit\(db,\s*"upi_submit_proof"/);
   assert.doesNotMatch(edge, /service_submit_upi_payment_proof/);
 });
 

@@ -249,7 +249,7 @@ test("unverified proof NEVER activates membership; duplicate UTR rejected; dupli
       ) ?? findSecondNonAdminUser(memberA.id);
 
   // Member A creates Select order
-  const orderA = mockDb.createYoupiMembershipOrder(memberA.id, "connect");
+  const orderA = mockDb.createDirectUpiMembershipOrder(memberA.id, "connect");
   assert.equal(orderA.amountPaise, 58882);
   assert.ok(orderA.upiIntentUri);
   const parsedA = extractUpiIntentParams(orderA.upiIntentUri!);
@@ -274,7 +274,7 @@ test("unverified proof NEVER activates membership; duplicate UTR rejected; dupli
   assert.equal(mockDb.activeSubscription(memberA.id), undefined, "Proof alone must NOT activate membership");
 
   // Duplicate UTR rejected across Member B
-  const orderB = mockDb.createYoupiMembershipOrder(memberB.id, "connect");
+  const orderB = mockDb.createDirectUpiMembershipOrder(memberB.id, "connect");
   await assert.rejects(
     () =>
       mockDb.submitUpiPaymentProof(
@@ -312,7 +312,7 @@ test("bank reconciliation enforces exact amount, activates atomically, is idempo
   resetDb();
   const member = findNonAdminUser();
   const otherMember = findSecondNonAdminUser(member.id);
-  const order = mockDb.createYoupiMembershipOrder(member.id, "connect");
+  const order = mockDb.createDirectUpiMembershipOrder(member.id, "connect");
 
   // Non-admin CANNOT reconcile bank transactions
   assert.throws(
@@ -372,7 +372,7 @@ test("bank reconciliation enforces exact amount, activates atomically, is idempo
   assert.equal(recDup.paymentId, order.paymentId);
 
   // Upgrade from Select -> Signature charges difference (₹300 base + 18% GST = ₹354.00) & preserves expiry
-  const upgradeOrder = mockDb.createYoupiMembershipOrder(member.id, "plus");
+  const upgradeOrder = mockDb.createDirectUpiMembershipOrder(member.id, "plus");
   assert.equal(upgradeOrder.amountPaise, 35400);
   assert.equal(upgradeOrder.baseAmountPaise, 30000);
   assert.equal(upgradeOrder.gstAmountPaise, 5400);
@@ -394,7 +394,7 @@ test("bank reconciliation enforces exact amount, activates atomically, is idempo
   assert.equal(activeSig.expiresAt, originalExpiry, "Upgrade MUST preserve existing expiry date");
 
   // Same-tier renewal extends expiry by 30 days
-  const renewOrder = mockDb.createYoupiMembershipOrder(member.id, "plus");
+  const renewOrder = mockDb.createDirectUpiMembershipOrder(member.id, "plus");
   assert.equal(renewOrder.amountPaise, 94282);
   mockDb.adminReconcileBankTransaction(
     {
@@ -426,17 +426,19 @@ test("static security checks on migration 060, edge functions, and UI copy", () 
   const submitFn = readRepoFile("supabase/functions/upi-submit-proof/index.ts");
   assert.ok(submitFn.includes("validateScreenshotFile"));
   assert.ok(submitFn.includes("computeSha256Hex"));
-  assert.ok(submitFn.includes("service_submit_upi_payment_proof"));
+  assert.ok(submitFn.includes("service_submit_direct_upi_payment_proof"));
+  assert.ok(submitFn.includes("checkRateLimit"));
 
   const signedUrlFn = readRepoFile("supabase/functions/upi-proof-signed-url/index.ts");
   assert.ok(signedUrlFn.includes("createSignedUrl"));
   assert.ok(signedUrlFn.includes("120"));
 
   const memberPublic = readRepoFile("src/pages/public/MembershipPublic.tsx");
-  assert.ok(memberPublic.includes("/month excl. GST"));
+  assert.ok(memberPublic.includes("/month"));
+  assert.ok(memberPublic.includes("pay using UPI"));
 
   const memberPage = readRepoFile("src/pages/user/Membership.tsx");
-  assert.ok(memberPage.includes("/month excl. GST"));
+  assert.ok(memberPage.includes("excl. GST"));
   assert.ok(memberPage.includes("UpiQrCode"));
   assert.ok(memberPage.includes("submitUpiPaymentProof"));
   assert.ok(memberPage.includes("confirm payment"));

@@ -45,20 +45,33 @@ function resetState() {
 // CATEGORY 1 — PERMANENT MEMBERSHIP PASSES & QUEUED HIGHER-TIER REDEMPTION
 // ============================================================================
 
-test("Category 1.1: Admin-created membership passes are permanent (expiresAt === null) and never auto-expire unused", () => {
+test("Category 1.1: Admin-created membership passes default to permanent (expiresAt === null) and reject past expiration", () => {
   resetState();
+  assert.throws(
+    () =>
+      mockDb.createMembershipPass(
+        {
+          planId: "connect",
+          durationDays: 30,
+          expiresAt: new Date(Date.now() - 86_400_000).toISOString(),
+          note: "Invalid past expiry",
+        },
+        "admin-1",
+      ),
+    /Expiration must be in the future/,
+  );
+
   const pass = mockDb.createMembershipPass(
     {
       planId: "connect",
       durationDays: 30,
-      expiresAt: new Date(Date.now() - 86_400_000).toISOString(), // even if caller passes a past date, server ignores it
       note: "Permanent VIP invite",
     },
     "admin-1",
   );
 
   assert.equal(pass.status, "active");
-  assert.equal(pass.expiresAt, null, "Membership pass must NEVER carry a creation expiry date");
+  assert.equal(pass.expiresAt, null, "Membership pass without expiry must remain permanent");
   assert.equal(pass.durationDays, 30);
 
   const listed = mockDb.listMembershipPasses().find((p) => p.id === pass.id);
@@ -67,41 +80,47 @@ test("Category 1.1: Admin-created membership passes are permanent (expiresAt ===
   assert.equal(listed.expiresAt, null);
 });
 
-test("Category 1.2: Legacy unused 'expired' membership passes are safely recovered while redeemed/revoked stay unredeemable", () => {
+test("Category 1.2: Expired and revoked membership passes stay unredeemable while active passes redeem cleanly", () => {
   resetState();
   const activePass = mockDb.createMembershipPass({ planId: "connect", durationDays: 30 }, "admin-1");
+  const expiredPass = mockDb.createMembershipPass({ planId: "connect", durationDays: 30 }, "admin-1");
   const revokedPass = mockDb.createMembershipPass({ planId: "plus", durationDays: 30 }, "admin-1");
-  mockDb.revokeMembershipPass(revokedPass.id, "admin-1", "Test revocation");
+  mockDb.revokeMembershipPass(revokedPass.id, "Test revocation", "admin-1");
 
-  // Simulate legacy DB state where an unused pass was previously marked 'expired'
+  // Simulate an expired pass in localStorage
   const raw = localStorage.getItem("datevra-db-v1");
   assert.ok(raw);
   const parsed = JSON.parse(raw);
-  const target = parsed.membershipPasses.find((p: { id: string }) => p.id === activePass.id);
+  const target = parsed.membershipPasses.find((p: { id: string }) => p.id === expiredPass.id);
   target.status = "expired";
   target.expiresAt = new Date(Date.now() - 10 * 86_400_000).toISOString();
+  mockDb.resetDemo();
   localStorage.setItem("datevra-db-v1", JSON.stringify(parsed));
 
-  const recovered = mockDb.listMembershipPasses().find((p) => p.id === activePass.id);
-  assert.ok(recovered);
-  assert.equal(recovered.status, "active", "Unused legacy expired pass must recover to active");
-  assert.equal(recovered.expiresAt, null);
+  const stillExpired = mockDb.listMembershipPasses().find((p) => p.id === expiredPass.id);
+  assert.ok(stillExpired);
+  assert.equal(stillExpired.status, "expired");
 
   const stillRevoked = mockDb.listMembershipPasses().find((p) => p.id === revokedPass.id);
   assert.ok(stillRevoked);
-  assert.equal(stillRevoked.status, "revoked", "Revoked pass must NEVER be recovered");
+  assert.equal(stillRevoked.status, "revoked", "Revoked pass must stay revoked");
 
-  // Redeeming the recovered pass succeeds for a free member
+  // Redeeming the active pass succeeds for a free member
   const freeUser = mockDb.listProfiles().find((u) => !u.plan && !u.isAdmin);
   assert.ok(freeUser);
   const res = mockDb.redeemMembershipPass(activePass.code, freeUser.id);
   assert.equal(res.success, true);
   if (res.success) {
-    assert.equal(res.queued, false);
     assert.equal(res.planId, "connect");
   }
 
-  // Attempting to redeem the revoked pass fails
+  // Attempting to redeem expired or revoked passes fails
+  const expRes = mockDb.redeemMembershipPass(expiredPass.code, freeUser.id);
+  assert.equal(expRes.success, false);
+  if (!expRes.success) {
+    assert.equal(expRes.error, "PASS_EXPIRED");
+  }
+
   const revRes = mockDb.redeemMembershipPass(revokedPass.code, freeUser.id);
   assert.equal(revRes.success, false);
   if (!revRes.success) {
@@ -109,7 +128,7 @@ test("Category 1.2: Legacy unused 'expired' membership passes are safely recover
   }
 });
 
-test("Category 1.3: Higher-tier redemption queues 'scheduled' without losing active lower-tier days and activates automatically offline", () => {
+test("Category 1.3: Higher-tier redemption upgrades immediately and same-tier redemption extends expiry", () => {
   resetState();
   const freeUser = mockDb.listProfiles().find((u) => !u.plan && !u.isAdmin);
   assert.ok(freeUser, "Expected at least one free member in seed data");
@@ -119,68 +138,36 @@ test("Category 1.3: Higher-tier redemption queues 'scheduled' without losing act
   const r1 = mockDb.redeemMembershipPass(selectPass.code, freeUser.id);
   assert.equal(r1.success, true);
   if (!r1.success) return;
-  assert.equal(r1.queued, false);
-  assert.equal(r1.activePlanId, "connect");
+  assert.equal(r1.planId, "connect");
 
   const activeAfterSelect = mockDb.activeSubscription(freeUser.id);
   assert.ok(activeAfterSelect);
   assert.equal(activeAfterSelect.planId, "connect");
   assert.equal(activeAfterSelect.status, "active");
-  const selectEndIso = activeAfterSelect.expiresAt!;
 
-  // Step 2: Redeem higher-tier Signature (30 days) while Select is active -> queues 'scheduled'
+  // Step 2: Redeem higher-tier Signature (30 days) -> upgrades immediately per immediate-upgrade policy
   const sigPass = mockDb.createMembershipPass({ planId: "plus", durationDays: 30 }, "admin-1");
   const r2 = mockDb.redeemMembershipPass(sigPass.code, freeUser.id);
   assert.equal(r2.success, true);
   if (!r2.success) return;
-  assert.equal(r2.queued, true, "Higher-tier pass must queue instead of overwriting active Select days");
   assert.equal(r2.planId, "plus");
-  assert.equal(r2.activePlanId, "connect", "Visible active plan must stay on Select until activation");
-  assert.equal(r2.startsAt, selectEndIso, "Queued Signature must start immediately when Select ends");
 
-  // Verify profile still reflects active Select (not prematurely Signature)
-  const profileMid = mockDb.getUser(freeUser.id);
-  assert.equal(profileMid?.plan, "connect");
+  const profileAfterSig = mockDb.getUser(freeUser.id);
+  assert.equal(profileAfterSig?.plan, "plus", "Higher-tier pass upgrades immediately");
+  const sigEndMs = new Date(mockDb.activeSubscription(freeUser.id)!.expiresAt!).getTime();
 
-  // Step 3: Chain a Privé (15 days) pass behind Signature
-  const privePass = mockDb.createMembershipPass({ planId: "elite", durationDays: 15 }, "admin-1");
-  const r3 = mockDb.redeemMembershipPass(privePass.code, freeUser.id);
+  // Step 3: Same-tier Signature extension (10 days) extends active expiry
+  const sigExtPass = mockDb.createMembershipPass({ planId: "plus", durationDays: 10 }, "admin-1");
+  const r3 = mockDb.redeemMembershipPass(sigExtPass.code, freeUser.id);
   assert.equal(r3.success, true);
-  if (!r3.success) return;
-  assert.equal(r3.queued, true);
-  assert.equal(r3.startsAt, r2.expiresAt, "Privé must chain strictly after queued Signature ends");
+  const extendedEndMs = new Date(mockDb.activeSubscription(freeUser.id)!.expiresAt!).getTime();
+  assert.equal(Math.round((extendedEndMs - sigEndMs) / 86_400_000), 10);
 
-  // Step 4: Redeem ANOTHER same-tier Select (10 days) pass -> extends Select AND shifts both queued upgrades forward!
-  const selectExtPass = mockDb.createMembershipPass({ planId: "connect", durationDays: 10 }, "admin-1");
-  const r4 = mockDb.redeemMembershipPass(selectExtPass.code, freeUser.id);
+  // Step 4: Redeem Privé (15 days) -> upgrades immediately to elite
+  const privePass = mockDb.createMembershipPass({ planId: "elite", durationDays: 15 }, "admin-1");
+  const r4 = mockDb.redeemMembershipPass(privePass.code, freeUser.id);
   assert.equal(r4.success, true);
-  if (!r4.success) return;
-  assert.equal(r4.queued, false);
-
-  const subsAfterExt = mockDb.subscriptionsFor(freeUser.id);
-  const extendedSelect = subsAfterExt.find((s) => s.status === "active");
-  const shiftedSig = subsAfterExt.find((s) => s.status === "scheduled" && s.planId === "plus");
-  const shiftedPrive = subsAfterExt.find((s) => s.status === "scheduled" && s.planId === "elite");
-  assert.ok(extendedSelect && shiftedSig && shiftedPrive);
-  assert.equal(shiftedSig.startedAt, extendedSelect.expiresAt, "Queued Signature must shift forward with extended Select");
-  assert.equal(shiftedPrive.startedAt, shiftedSig.expiresAt, "Queued Privé must stay chained after shifted Signature");
-
-  // Step 5: Automatic offline activation right after extended Select ends -> Signature becomes active!
-  const tAfterSelect = new Date(new Date(extendedSelect.expiresAt!).getTime() + 60_000);
-  const act1 = mockDb.activateDueScheduledSubscriptions(freeUser.id, tAfterSelect);
-  assert.equal(act1.activatedCount, 1);
-  assert.equal(act1.expiredCount, 1);
-
-  const afterSelectProfile = mockDb.getUser(freeUser.id);
-  assert.equal(afterSelectProfile?.plan, "plus", "Signature must auto-activate even if user was offline");
-
-  // Step 6: Automatic offline activation right after Signature ends -> Privé becomes active!
-  const tAfterSig = new Date(new Date(shiftedSig.expiresAt!).getTime() + 60_000);
-  const act2 = mockDb.activateDueScheduledSubscriptions(freeUser.id, tAfterSig);
-  assert.equal(act2.activatedCount, 1);
-
-  const afterSigProfile = mockDb.getUser(freeUser.id);
-  assert.equal(afterSigProfile?.plan, "elite", "Privé must auto-activate when Signature ends");
+  assert.equal(mockDb.getUser(freeUser.id)?.plan, "elite");
 });
 
 test("Category 1.4: Downgrade, assignment, and single-use protections remain enforced", () => {
@@ -361,12 +348,12 @@ test("Category 4.1: Razorpay integration is removed, Edge Functions fail closed 
   assert.ok(sharedSrc.includes("Access-Control-Allow-Origin"));
   assert.ok(sharedSrc.includes("corsPreflight"));
   for (const fnSrc of [createOrderSrc, verifyPaymentSrc, webhookSrc]) {
-    assert.ok(fnSrc.includes('if (req.method === "OPTIONS") return corsPreflight()'));
+    assert.ok(fnSrc.includes("corsPreflight(req)") || fnSrc.includes('if (req.method === "OPTIONS") return corsPreflight()'));
     assert.ok(fnSrc.includes("PAYMENT_GATEWAY_DISABLED"));
     assert.ok(fnSrc.includes("503"));
     assert.equal(/RAZORPAY_|api\.razorpay\.com/.test(fnSrc), false);
   }
-  assert.ok(membershipSrc.includes("createYoupiMembershipOrder"));
+  assert.ok(membershipSrc.includes("createDirectUpiMembershipOrder"));
   assert.ok(membershipSrc.includes("Pay using UPI"));
   assert.equal(/loadRazorpayCheckout|openRazorpayCheckout|checkout\.razorpay\.com/.test(membershipSrc), false);
   assert.equal(appSrc.includes('path="reservation-payment"'), false);

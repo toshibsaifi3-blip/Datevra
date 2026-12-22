@@ -5,6 +5,7 @@
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { callerUserId, corsPreflight, json, serviceRole, UnauthorizedError } from "../_shared/supabase.ts";
+import { checkRateLimit, rateLimitExceededResponse } from "../_shared/rateLimit.ts";
 
 const BUCKET = "payment-proofs";
 const SIGNED_URL_TTL_SECONDS = 120; // 2 minutes
@@ -38,6 +39,8 @@ serve(async (req) => {
   }
 
   const db = serviceRole();
+  const rate = await checkRateLimit(db, "upi_proof_signed_url", userId, 60, 60);
+  if (!rate.allowed) return rateLimitExceededResponse(req, rate.retryAfterSeconds);
   const [{ data: profile }, { data: proof, error: proofErr }] = await Promise.all([
     db.from("profiles").select("is_admin").eq("id", userId).maybeSingle(),
     db.from("upi_payment_proofs").select("id, user_id, screenshot_storage_path").eq("id", proofId).maybeSingle(),

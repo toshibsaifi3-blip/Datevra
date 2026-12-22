@@ -159,15 +159,16 @@ describe("DATEVRA MASTER PRODUCTION REPAIRS (ALL 10 TASKS)", () => {
     assert.match(emailSrc, /RESERVATION_EMAIL_FROM/);
     assert.match(emailSrc, /escapeHtml/, "Email HTML template must escape user-controlled fields");
 
-    // UI shows temporary unavailability without redirecting to removed /reservation-payment route
+    // UI routes directly to café reservation flow without redirecting to removed /reservation-payment route
     const expPublic = read("src/pages/public/ExperiencesPublic.tsx");
     assert.doesNotMatch(expPublic, /\/reservation-payment/);
-    assert.match(expPublic, /Table reservation payments are temporarily unavailable/);
+    assert.match(expPublic, /Reserve your table/);
+    assert.match(expPublic, /\/cafe-reservation\?cafeId=/);
     const bookingsPage = read("src/pages/user/Bookings.tsx");
     assert.match(bookingsPage, /Confirmation email sent/);
   });
 
-  it("TASK 3: Discover likes always persist eligible likes even when compatibility < 60%, while matches require >= 60%", () => {
+  it("TASK 3: Discover likes always persist eligible likes even when compatibility < 60%, while matches require >= 60%", async () => {
     const aRes = mockDb.register({
       firstName: "Vikram",
       lastName: "Rao",
@@ -198,12 +199,12 @@ describe("DATEVRA MASTER PRODUCTION REPAIRS (ALL 10 TASKS)", () => {
     const uB = bRes.session.userId;
 
     // One-way like at low compatibility persists
-    const first = mockDb.sendLike(uA, uB);
+    const first = await mockDb.sendLike(uA, uB);
     assert.equal(mockDb.hasLiked(uA, uB), true);
     assert.equal(first.match, null);
 
     // Reciprocal like at low compatibility STILL persists the like, while blocking match creation
-    const second = mockDb.sendLike(uB, uA);
+    const second = await mockDb.sendLike(uB, uA);
     assert.equal(mockDb.hasLiked(uB, uA), true, "Reciprocal like must be persisted even below 60%");
     assert.equal(second.match, null, "Match must NOT be created below 60%");
     assert.equal(second.compatibilityBlocked, true);

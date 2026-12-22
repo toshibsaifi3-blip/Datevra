@@ -342,7 +342,7 @@ describe("DATEVRA 60% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
     });
   });
 
-  it("blocks mutual matches below 60% (59%, 50%, 30%, 0%) while still persisting likes", () => {
+  it("blocks mutual matches below 60% (59%, 50%, 30%, 0%) while still persisting likes", async () => {
     for (const targetScore of [59, 50, 30, 0]) {
       mockDb.resetDemo();
       const pair = createScorePair(targetScore);
@@ -354,12 +354,12 @@ describe("DATEVRA 60% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
       assert.equal(expectedScore < 60, true, `Score ${expectedScore} must remain below 60`);
 
       // One-way like (uThem -> uMe) works normally without creating a match
-      const firstLike = mockDb.sendLike(uThem.id, uMe.id);
+      const firstLike = await mockDb.sendLike(uThem.id, uMe.id);
       assert.equal(firstLike.match, null);
       assert.equal(firstLike.compatibilityBlocked, undefined);
 
       // Reciprocal like from uMe -> uThem persists the like but blocks match creation at score < 60
-      const mutualAttempt = mockDb.sendLike(uMe.id, uThem.id);
+      const mutualAttempt = await mockDb.sendLike(uMe.id, uThem.id);
       assert.equal(mockDb.hasLiked(uMe.id, uThem.id), true, "Eligible like must still persist below 60%");
       assert.equal(mutualAttempt.match, null, `Score ${expectedScore}% must NOT create a match`);
       assert.equal(mutualAttempt.compatibilityBlocked, true, `Score ${expectedScore}% must flag compatibilityBlocked`);
@@ -382,7 +382,7 @@ describe("DATEVRA 60% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
     }
   });
 
-  it("allows mutual likes at or above 60% (60%, 90%, 100%) and unlocks match if profile compatibility improves", () => {
+  it("allows mutual likes at or above 60% (60%, 90%, 100%) and unlocks match if profile compatibility improves", async () => {
     for (const score of [60, 90, 100]) {
       mockDb.resetDemo();
       const pair = createScorePair(score);
@@ -390,8 +390,8 @@ describe("DATEVRA 60% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
       mockDb.savePrefs(uMe.id, pair.prefs);
       const uThem = registerProfile(pair.them, `them.${score}@datevra.test`);
 
-      mockDb.sendLike(uThem.id, uMe.id);
-      const mutual = mockDb.sendLike(uMe.id, uThem.id);
+      await mockDb.sendLike(uThem.id, uMe.id);
+      const mutual = await mockDb.sendLike(uMe.id, uThem.id);
       assert.ok(mutual.match, `Score ${score}% MUST create a mutual match`);
       assert.equal(mutual.compatibilityBlocked, undefined);
       assert.equal(mutual.match!.compatibility, score);
@@ -403,7 +403,7 @@ describe("DATEVRA 60% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
       );
 
       // Re-sending like returns existing match idempotently without duplicate rows
-      const replay = mockDb.sendLike(uMe.id, uThem.id);
+      const replay = await mockDb.sendLike(uMe.id, uThem.id);
       assert.equal(replay.match?.id, mutual.match?.id);
       assert.equal(mockDb.matchesFor(uMe.id).length, 1);
     }
@@ -415,8 +415,8 @@ describe("DATEVRA 60% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
     mockDb.savePrefs(uA.id, pair59.prefs);
     const uB = registerProfile(pair59.them, "upgrade.b@datevra.test");
 
-    mockDb.sendLike(uB.id, uA.id);
-    const blockedRes = mockDb.sendLike(uA.id, uB.id);
+    await mockDb.sendLike(uB.id, uA.id);
+    const blockedRes = await mockDb.sendLike(uA.id, uB.id);
     assert.equal(blockedRes.compatibilityBlocked, true);
     assert.equal(blockedRes.compatibility, 59);
 
@@ -424,7 +424,7 @@ describe("DATEVRA 60% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
     mockDb.updateUser(uB.id, {
       bio: "Completed bio",
     });
-    const unlockedRes = mockDb.sendLike(uA.id, uB.id);
+    const unlockedRes = await mockDb.sendLike(uA.id, uB.id);
     assert.ok(unlockedRes.match, "Retrying after reaching 60% creates the match");
     assert.equal(unlockedRes.match!.compatibility, 60);
   });
@@ -558,7 +558,7 @@ describe("DATEVRA 60% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
     assert.equal(mockDb.hasLiked(uA.id, uB.id), true);
     assert.equal(mockDb.hasLiked(uB.id, uA.id), true);
 
-    const retryAt59 = mockDb.sendLike(uA.id, uB.id);
+    const retryAt59 = await mockDb.sendLike(uA.id, uB.id);
     assert.equal(retryAt59.match, null);
     assert.equal(retryAt59.compatibilityBlocked, true);
     assert.equal(retryAt59.compatibility, 59);
@@ -575,7 +575,7 @@ describe("DATEVRA 60% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
     const likeNotifsBefore = mockDb.notificationsFor(uB.id).filter((n) => n.kind === "like").length;
     const likesCountBefore = mockDb.likesSent(uA.id).length;
 
-    const unlocked = mockDb.sendLike(uA.id, uB.id);
+    const unlocked = await mockDb.sendLike(uA.id, uB.id);
     assert.ok(unlocked.match, "Existing reciprocal like MUST unlock when score improves to 60%");
     assert.equal(unlocked.compatibilityBlocked, undefined);
     assert.equal(unlocked.match!.compatibility, 60);
@@ -622,8 +622,8 @@ describe("DATEVRA 60% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
     seedExistingReciprocalLikes(bA.id, bB.id);
     mockDb.blockUser(bB.id, bA.id);
 
-    const blockedRetryAB = mockDb.sendLike(bA.id, bB.id);
-    const blockedRetryBA = mockDb.sendLike(bB.id, bA.id);
+    const blockedRetryAB = await mockDb.sendLike(bA.id, bB.id);
+    const blockedRetryBA = await mockDb.sendLike(bB.id, bA.id);
     assert.equal(blockedRetryAB.match, null);
     assert.equal(blockedRetryBA.match, null);
     assert.equal(mockDb.matchesFor(bA.id).length, 0);
@@ -700,7 +700,7 @@ describe("DATEVRA 60% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
     assert.ok(tNullGuard > tInsert && tNotif > tNullGuard, "handle_mutual_like skips notifications when match already existed");
   });
 
-  it("proves a blocked pair with an existing match cannot cause conversation creation or return already_matched through retry", () => {
+  it("proves a blocked pair with an existing match cannot cause conversation creation or return already_matched through retry", async () => {
     // 1. SQL-level contract proof on Migration 029 retry_mutual_like_match():
     //    Verify the exact executable control flow immediately following lock_matchmaking_pair(a, b)
     //    returns status='blocked' with NULL match_id and NULL compatibility before any
@@ -769,8 +769,8 @@ describe("DATEVRA 60% MINIMUM COMPATIBILITY THRESHOLD SUITE", () => {
     mockDb.resetDemo();
     localStorage.setItem("datevra-db-v1", JSON.stringify(parsed));
 
-    const resAB = mockDb.sendLike(uA.id, uB.id);
-    const resBA = mockDb.sendLike(uB.id, uA.id);
+    const resAB = await mockDb.sendLike(uA.id, uB.id);
+    const resBA = await mockDb.sendLike(uB.id, uA.id);
     assert.equal(resAB.match, null, "Blocked user A must NOT receive stale existing match");
     assert.equal(resBA.match, null, "Blocked user B must NOT receive stale existing match");
     assert.equal(

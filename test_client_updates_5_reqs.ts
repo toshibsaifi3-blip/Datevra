@@ -395,15 +395,20 @@ describe("DATEVRA — Client Updates (All 5 Requirements)", () => {
     assert.match(supabaseDb, /async function respondToManualDateOffer[\s\S]*?if \(accept && mapped\.status === "accepted" && mapped\.bookingId\)[\s\S]*?invokeDateConfirmationEmail\(mapped\.bookingId\)/);
     assert.match(supabaseDb, /async function respondToDateInvitation[\s\S]*?if \(accept && mapped\.response === "accepted" && mapped\.bookingId\)[\s\S]*?invokeDateConfirmationEmail\(mapped\.bookingId\)/);
 
-    // Edge Function validates JWT & participants, claims atomically, sends 2 individual emails, stamps per-recipient
-    assert.match(edgeFn, /callerUserId\(req\)/);
-    assert.match(edgeFn, /claimDateConfirmationEmail\(adminDb, bookingId\)/);
-    assert.match(edgeFn, /claim\.user_id !== uid && claim\.partner_id !== uid/);
-    assert.match(edgeFn, /if \(!claim\.user_sent\)/);
-    assert.match(edgeFn, /if \(!claim\.partner_sent\)/);
-    assert.match(edgeFn, /markDateConfirmationRecipientSent\(adminDb, bookingId, "user"\)/);
-    assert.match(edgeFn, /markDateConfirmationRecipientSent\(adminDb, bookingId, "partner"\)/);
-    assert.match(edgeFn, /recordReservationEmailError\(adminDb, "date_booking"/);
+    // Edge Function validates JWT & participants BEFORE acquiring the email lease, rate-limits, claims atomically, sends 2 individual emails, and stamps per-recipient
+    assert.match(edgeFn, /userClient\.auth\.getUser\(\)/);
+    assert.match(edgeFn, /checkRateLimit\(admin,\s*"send_date_confirmation_email",\s*callerId,\s*20,\s*600\)/);
+    assert.match(edgeFn, /booking\.user_id !== callerId && booking\.partner_id !== callerId/);
+    assert.ok(
+      edgeFn.indexOf("booking.user_id !== callerId") > -1 &&
+        edgeFn.indexOf("booking.user_id !== callerId") < edgeFn.indexOf("service_claim_date_confirmation_email"),
+      "Participant ownership check must precede acquiring the confirmation email dispatch lease",
+    );
+    assert.match(edgeFn, /service_claim_date_confirmation_email/);
+    assert.match(edgeFn, /role:\s*"user"[\s\S]*?sent:\s*claim\.user_sent/);
+    assert.match(edgeFn, /role:\s*"partner"[\s\S]*?sent:\s*claim\.partner_sent/);
+    assert.match(edgeFn, /service_mark_date_confirmation_recipient_sent/);
+    assert.match(edgeFn, /service_record_reservation_email_error/);
 
     // Email template includes Datevra brand, participant names, date, time, venue, experience title, bookings link & HTML escaping
     assert.match(emailShared, /DATE_CONFIRMATION_EMAIL_SUBJECT = "Your Datevra Date Is Confirmed!"/);
