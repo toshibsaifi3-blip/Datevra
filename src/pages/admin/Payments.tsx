@@ -398,7 +398,7 @@ export default function Payments() {
     }
   };
 
-  // Admin can hold or reject suspicious submissions, but cannot activate membership.
+  // Admin approval confirms the payment and issues the redeemable membership pass; hold/reject remain available.
   const handleDirectUpiAdminReview = async (decision: AdminReviewDirectUpiDecision) => {
     if (!inspectPayment || reviewSubmitting) return;
     const cleanNote = reviewNote.trim();
@@ -416,7 +416,7 @@ export default function Payments() {
       setInspectEvents(evts);
       setReviewNote("");
       refreshPayments();
-      toast(decision === "hold" ? "UPI payment held for investigation." : "UPI payment marked rejected.", "gold");
+      toast(decision === "approve" ? "UPI payment verified. Membership passcode issued to the member." : decision === "hold" ? "UPI payment held for investigation." : "UPI payment marked rejected.", "gold");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Could not complete review action", "rose");
     } finally {
@@ -1732,7 +1732,7 @@ export default function Payments() {
                           Automated Verification
                         </p>
                         <p className="text-mist leading-relaxed">
-                          Manual membership activation is disabled. Datevra activates membership only after screenshot OCR checks and a matching signed bank transaction.
+                          Approve only after confirming the payment. Approval marks the payment verified and issues a redeemable membership passcode; the member activates the plan by redeeming that code.
                         </p>
                         <Field label="Review note (required)">
                           <input
@@ -1743,6 +1743,9 @@ export default function Payments() {
                           />
                         </Field>
                         <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <button type="button" disabled={reviewSubmitting} onClick={() => void handleDirectUpiAdminReview("approve")} className="btn-gold rounded-xl px-4 py-2 text-xs min-h-[40px] disabled:opacity-40">
+                            Confirm Payment & Issue Pass
+                          </button>
                           <button type="button" disabled={reviewSubmitting} onClick={() => void handleDirectUpiAdminReview("hold")} className="btn-ghost rounded-xl px-4 py-2 text-xs text-amber-300 border-amber-500/30 hover:bg-amber-500/10 min-h-[40px] disabled:opacity-40">
                             Hold / Investigate
                           </button>
