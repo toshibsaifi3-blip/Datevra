@@ -591,13 +591,14 @@ serve(async (req) => {
         retryUtrMatched &&
         sameDate &&
         sameAmount &&
-        analysis.confidence >= 0.80 &&
         retryAnalysis.confidence >= 0.80 &&
         bothLowRisk
       ) {
+        // The independent retry is the accepted OCR read. Do not let a low-confidence
+        // first read veto a clear second read when date and amount agree.
         analysis = {
           ...retryAnalysis,
-          confidence: Math.min(analysis.confidence, retryAnalysis.confidence),
+          confidence: retryAnalysis.confidence,
           ai_generated_probability: Math.max(analysis.ai_generated_probability, retryAnalysis.ai_generated_probability),
           edited_or_composited_probability: Math.max(
             analysis.edited_or_composited_probability,
