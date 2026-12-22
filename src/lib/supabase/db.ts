@@ -1,11 +1,7 @@
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { getSupabase, SUPABASE_URL, SUPABASE_ANON_KEY } from "../supabase";
-import {
-  computeCompatibility,
-  evaluateMatchEligibility,
-  MIN_COMPATIBILITY_SCORE,
-  type MatchEligibilityResult,
-} from "../compat";
+import type { MatchEligibilityResult } from "../compat";
+import { MIN_COMPATIBILITY_SCORE } from "../compatThreshold";
 import { validatePhotoFile, extensionFor, storagePathFromUrl } from "../photos";
 import { unwrapCelebrationAckRpcResult } from "../membershipCelebration";
 import type {
@@ -418,6 +414,7 @@ async function evaluateMutualCompatibility(
       getUser(toUserId),
       getPrefs(fromUserId).catch(() => null),
     ]);
+    const { evaluateMatchEligibility } = await import("../compat");
     return evaluateMatchEligibility(meP, themP, prefs);
   } catch {
     return { eligible: false, score: null, factors: [] };
@@ -441,6 +438,7 @@ async function enrichMatchFactors(
       const [meP, themP] = await Promise.all([getUser(fromUserId), getUser(toUserId)]);
       const prefs = await getPrefs(fromUserId);
       if (meP && themP) {
+        const { computeCompatibility } = await import("../compat");
         const c = computeCompatibility(meP, themP, prefs);
         await sb().from("matches").update({ compatibility: c.score, factors: c.factors }).eq("id", match.id);
         match.compatibility = c.score;
