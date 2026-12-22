@@ -554,7 +554,7 @@ serve(async (req) => {
   const todayIndia = indiaDate(new Date());
 
 
-  if (!analysis.receipt_visible || !ocrUtrMatched || !analysis.utr) {
+  if (!analysis.receipt_visible || !ocrUtrMatched) {
     return json({
       error: "SCREENSHOT_UTR_MISMATCH",
       message: "The UTR in the screenshot does not match the UTR you entered. Check the number and upload the receipt again.",
