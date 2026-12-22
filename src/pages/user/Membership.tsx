@@ -129,6 +129,8 @@ export default function Membership() {
   const purchaseCelebrationControllerRef = useRef(createCelebrationSessionController());
   const redemptionCelebrationControllerRef = useRef(createCelebrationSessionController());
   const mountedRef = useRef(true);
+  const restoredPaymentIdsRef = useRef<Set<string>>(new Set());
+  const verifiedRefreshPaymentIdsRef = useRef<Set<string>>(new Set());
 
   useLayoutEffect(() => {
     const nextCursor = pendingPassCursorRef.current;
@@ -184,9 +186,22 @@ export default function Membership() {
       try {
         const res = await db.getDirectUpiPaymentStatus(lookup, user.id);
         if (!mountedRef.current) return;
-        setTrackedStatus(res);
+        setTrackedStatus((previous) => {
+          if (
+            previous &&
+            previous.paymentId === res.paymentId &&
+            previous.status === res.status &&
+            previous.membershipPassCode === res.membershipPassCode &&
+            previous.reconciliationStatus === res.reconciliationStatus
+          ) return previous;
+          return res;
+        });
         if (res.membershipPassCode) setIssuedPassCode(res.membershipPassCode);
-        if (res.status === "verified") {
+        if (
+          res.status === "verified" &&
+          !verifiedRefreshPaymentIdsRef.current.has(res.paymentId)
+        ) {
+          verifiedRefreshPaymentIdsRef.current.add(res.paymentId);
           refreshData();
           await refresh().catch(() => undefined);
         }
@@ -218,6 +233,8 @@ export default function Membership() {
         (payment.status === "pending" || payment.status === "verified"),
     );
     if (!latestDirectUpiPayment) return;
+    if (restoredPaymentIdsRef.current.has(latestDirectUpiPayment.id)) return;
+    restoredPaymentIdsRef.current.add(latestDirectUpiPayment.id);
     void fetchDirectUpiStatus({ paymentId: latestDirectUpiPayment.id }, true);
   }, [user?.id, data?.payments, fetchDirectUpiStatus]);
 
