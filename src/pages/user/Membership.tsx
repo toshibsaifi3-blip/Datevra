@@ -207,6 +207,17 @@ export default function Membership() {
     void fetchDirectUpiStatus({ datevraOrderId: returnOrderId });
   }, [user, location.search, fetchDirectUpiStatus]);
 
+  // Restore the passcode after a refresh or a later visit to Membership.
+  // A verified payment remains linked to its issued pass in membership_passes.
+  useEffect(() => {
+    if (!user || !data?.payments?.length) return;
+    const verifiedPayment = data.payments.find(
+      (payment) => payment.gateway === "direct_upi" && payment.kind === "membership" && payment.status === "verified",
+    );
+    if (!verifiedPayment) return;
+    void fetchDirectUpiStatus({ paymentId: verifiedPayment.id }, true);
+  }, [user?.id, data?.payments, fetchDirectUpiStatus]);
+
   // Auto-poll pending UPI payment every 5s while user is inspecting a live order
   useEffect(() => {
     if (!user || !trackedStatus) return;
