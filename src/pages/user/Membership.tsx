@@ -708,7 +708,7 @@ export default function Membership() {
       } else if (result.proof.duplicateScreenshotDetected || result.proof.verificationStatus === "flagged") {
         toast("Proof received and flagged for additional verification review.", "rose");
       } else {
-        toast("Payment proof submitted. Awaiting verification.", "gold");
+        toast("UTR and payment date did not produce a passcode. Please check the receipt details and try again.", "rose");
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Could not submit payment proof.";
@@ -1505,10 +1505,10 @@ export default function Membership() {
                         <span>
                           Proof submitted for UTR <strong className="font-mono">{submittedProof.utr}</strong>.{" "}
                           {submittedProof.verificationStatus === "verified"
-                            ? "Automatically matched against bank records!"
+                            ? "Your UTR and payment date matched automatically. Your passcode is ready."
                             : submittedProof.duplicateScreenshotDetected
-                              ? "Warning: this screenshot matched an earlier submission and has been flagged for manual review."
-                              : "Awaiting verification against our bank statement."}
+                              ? "This screenshot was already submitted. Upload the receipt for this payment."
+                              : "Checking the UTR and payment date from your receipt."}
                         </span>
                       </div>
                     )}
@@ -1565,8 +1565,7 @@ export default function Membership() {
                         <strong className="text-ivory">
                           {formatInrPaise(activeOrder.amountPaise)}
                         </strong>{" "}
-                        to <strong className="text-ivory">{DATEVRA_UPI_PAYEE_NAME}</strong> and understand my membership
-                        activates only after bank verification.
+                        to <strong className="text-ivory">{DATEVRA_UPI_PAYEE_NAME}</strong> Your passcode appears after the UTR and payment date match; membership activates when you redeem it.
                       </span>
                     </label>
 
@@ -1579,7 +1578,7 @@ export default function Membership() {
 
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                       <span className="text-[0.7rem] text-mist">
-                        Screenshots are stored privately and reviewed strictly by authorized admins.
+                        AI checks only the UTR and payment date shown on your receipt.
                       </span>
                       <button
                         type="submit"
