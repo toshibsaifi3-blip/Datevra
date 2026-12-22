@@ -747,6 +747,9 @@ export default function Membership() {
         }
       : null;
   const bannerPresentation = bannerStatus ? describeDirectUpiPaymentStatus(bannerStatus) : null;
+  // Keep the issued passcode visible on the Membership page after checkout closes
+  // or the user returns later; status lookup restores it from the server.
+  const visibleMembershipPassCode = trackedStatus?.membershipPassCode || issuedPassCode;
   const safeLaunchUrl = sanitizeLaunchUrl(activeOrder?.checkoutUrl ?? trackedStatus?.checkoutUrl);
   const safeUpiUri = sanitizeUpiIntentUri(
     activeOrder?.upiIntentUri ?? trackedStatus?.upiIntentUri,
@@ -904,18 +907,18 @@ export default function Membership() {
                     </div>
                     <p className="text-sm text-ivory font-medium">{bannerPresentation.headline}</p>
                     <p className="text-xs text-mist leading-relaxed">{bannerPresentation.detail}</p>
-                    {trackedStatus?.status === "verified" && trackedStatus.membershipPassCode && (
+                    {trackedStatus?.status === "verified" && visibleMembershipPassCode && (
                       <div className="mt-3 rounded-xl border border-emerald-300/25 bg-emerald-500/10 p-3 space-y-2">
                         <p className="text-[0.68rem] uppercase tracking-[0.18em] text-emerald-200/80 font-semibold">
                           Your one-time membership pass
                         </p>
                         <div className="flex flex-wrap items-center gap-2">
                           <code className="min-w-0 flex-1 whitespace-nowrap rounded-lg bg-black/35 px-3 py-2 text-sm sm:text-base tracking-wider text-ivory overflow-x-auto">
-                            {trackedStatus.membershipPassCode}
+                            {visibleMembershipPassCode}
                           </code>
                           <button
                             type="button"
-                            onClick={() => copyText(trackedStatus.membershipPassCode!, "membership_pass", "Membership passcode")}
+                            onClick={() => copyText(visibleMembershipPassCode!, "membership_pass", "Membership passcode")}
                             aria-label="Copy membership passcode"
                             className="btn-gold rounded-full p-2.5 min-h-[38px] min-w-[38px] text-xs font-semibold inline-flex items-center justify-center"
                           >
