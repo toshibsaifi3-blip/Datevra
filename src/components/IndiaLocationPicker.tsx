@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { IndiaLocation } from "../data/indiaLocations";
 import { sanitizeRealLocation } from "../data/locationUtils";
+import { inputCls } from "./ui";
 import type { WorldCountry, WorldLocation, WorldRegion } from "../data/worldLocations";
 
 type WorldLocationsApi = typeof import("../data/worldLocations");
@@ -12,7 +13,6 @@ function loadWorldLocations(): Promise<WorldLocationsApi> {
   }
   return worldLocationsModulePromise;
 }
-import { inputCls } from "./ui";
 
 export function formatLocationSubtitle(loc: IndiaLocation): string {
   if (
@@ -60,6 +60,15 @@ export function IndiaLocationPicker({
   const cleanValue = sanitizeRealLocation(value);
   const [worldApi, setWorldApi] = useState<WorldLocationsApi | null>(null);
   const [worldLoading, setWorldLoading] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
+  const [query, setQuery] = useState("");
+  /** Country ISO-2 filter: `""` = All Countries by default. */
+  const [countryCode, setCountryCode] = useState<string>(defaultCountryCode);
+  /** State / Province / Region code filtered by `countryCode`. */
+  const [regionCode, setRegionCode] = useState<string>(defaultRegionCode);
+  const [limit, setLimit] = useState(30);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!open || worldApi) return;
@@ -81,16 +90,6 @@ export function IndiaLocationPicker({
     () => worldApi?.findWorldLocationByValue(cleanValue),
     [cleanValue, worldApi],
   );
-
-  const [open, setOpen] = useState(defaultOpen);
-  const [query, setQuery] = useState("");
-  /** Country ISO-2 filter: `""` = All Countries by default. */
-  const [countryCode, setCountryCode] = useState<string>(defaultCountryCode);
-  /** State / Province / Region code filtered by `countryCode`. */
-  const [regionCode, setRegionCode] = useState<string>(defaultRegionCode);
-  const [limit, setLimit] = useState(30);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const countries = useMemo(() => worldApi?.getWorldCountries() ?? [], [worldApi]);
   const popularCountries = useMemo(
@@ -656,4 +655,3 @@ export function IndiaCityMultiPicker({ selected, onChange }: IndiaCityMultiPicke
   );
 }
 
-export { formatLocationSubtitle };
