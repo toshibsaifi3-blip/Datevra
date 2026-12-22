@@ -82,9 +82,9 @@
 }
 .datevra-launch__logo {
   display: block;
-  width: min(100%, 640px);
+  width: min(100%, 560px);
   height: auto;
-  max-height: 47dvh;
+  max-height: 42dvh;
   object-fit: contain;
   filter: drop-shadow(0 10px 35px #c38b3524);
 }
@@ -121,13 +121,13 @@
   .datevra-launch__heading { font-size: 11px; }
   .datevra-launch__number { font-size: clamp(31px,9vw,52px); }
   .datevra-launch__label { margin-top: 9px; letter-spacing: .10em; }
-  .datevra-launch__logo { width: 100%; max-height: none; }
+  .datevra-launch__logo { width: 90%; max-height: none; }
   .datevra-launch__date { border-radius: 20px; padding: 14px 8px; }
   .datevra-launch__dot { margin: 0 2px; }
 }
 @media (max-height: 600px) and (min-width: 601px) {
   .datevra-launch__content { gap: 12px; }
-  .datevra-launch__logo { max-height: 36dvh; }
+  .datevra-launch__logo { max-height: 32dvh; }
   .datevra-launch__number { font-size: 52px; }
   .datevra-launch__date { padding-block: 10px; }
 }
