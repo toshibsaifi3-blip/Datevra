@@ -103,6 +103,26 @@ export default function Matches() {
     }
   };
 
+  useEffect(() => {
+    if (!user || !viewing || viewing.match.factors.length > 0) {
+      setFallbackViewingFactors([]);
+      return;
+    }
+    let active = true;
+    void import("../../lib/compat")
+      .then(({ computeCompatibility }) => {
+        if (active) {
+          setFallbackViewingFactors(computeCompatibility(user, viewing.profile, data.prefs).factors);
+        }
+      })
+      .catch(() => {
+        if (active) setFallbackViewingFactors([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [viewing, user, data.prefs]);
+
   if (!user) return null;
   const me = user;
 
@@ -135,26 +155,6 @@ export default function Matches() {
       setUnmatching(false);
     }
   };
-
-  useEffect(() => {
-    if (!viewing || viewing.match.factors.length > 0) {
-      setFallbackViewingFactors([]);
-      return;
-    }
-    let active = true;
-    void import("../../lib/compat")
-      .then(({ computeCompatibility }) => {
-        if (active) {
-          setFallbackViewingFactors(computeCompatibility(me, viewing.profile, data.prefs).factors);
-        }
-      })
-      .catch(() => {
-        if (active) setFallbackViewingFactors([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, [viewing, me, data.prefs]);
 
   const viewingFactors = viewing
     ? viewing.match.factors.length > 0
