@@ -103,6 +103,7 @@ export default function Membership() {
 
   // Direct Amount-Prefilled UPI Checkout Modal & Return Tracking State
   const [checkoutPlan, setCheckoutPlan] = useState<MembershipPlan | null>(null);
+  const [proofOnlyMode, setProofOnlyMode] = useState(false);
   const [creatingOrder, setCreatingOrder] = useState(false);
   const [activeOrder, setActiveOrder] = useState<CreateDirectUpiOrderResult | null>(null);
   const [trackedStatus, setTrackedStatus] = useState<DirectUpiPaymentStatusResult | null>(null);
@@ -258,6 +259,8 @@ export default function Membership() {
         p.userId === user.id &&
         p.status === "verified" &&
         p.kind === "membership" &&
+        p.gateway !== "direct_upi" &&
+        p.method !== "direct_upi" &&
         isVerifiedPassPurchasePayment(p),
     );
     if (verifiedPurchasePayments.length === 0) return;
@@ -542,6 +545,7 @@ export default function Membership() {
       toast(`${futureHigherTier.name} is already scheduled. A lower-tier upgrade is unavailable.`, "rose");
       return;
     }
+    setProofOnlyMode(false);
     setCheckoutPlan(targetPlan);
     setActiveOrder(null);
     setTrackedStatus(null);
@@ -550,7 +554,7 @@ export default function Membership() {
     resetProofForm();
   };
 
-  const resumePendingUpiOrder = (pending: DirectUpiPaymentStatusResult) => {
+  const resumePendingUpiOrder = (pending: DirectUpiPaymentStatusResult, showProofOnly = false) => {
     const targetPlan = pending.planId ? PLANS.find((p) => p.id === pending.planId) : undefined;
     if (!targetPlan) return;
     const inferredBreakdown =
@@ -562,6 +566,7 @@ export default function Membership() {
           }
         : getMembershipPriceBreakdown(pending.amount);
     setCheckoutPlan(targetPlan);
+    setProofOnlyMode(showProofOnly);
     setStatusError(null);
     resetProofForm();
     setActiveOrder({
@@ -961,27 +966,16 @@ export default function Membership() {
                     {!bannerPresentation.isFinal && bannerStatus.upiIntentUri && (
                       <button
                         type="button"
-                        onClick={() => resumePendingUpiOrder(bannerStatus)}
+                        onClick={() => resumePendingUpiOrder(bannerStatus, true)}
                         className="btn-gold rounded-full px-5 py-2.5 min-h-[44px] text-xs font-medium inline-flex items-center gap-1.5"
                       >
                         <Upload className="w-3.5 h-3.5" />
                         <span>
-                          {bannerStatus.proofSubmittedAt ? "View Proof / QR" : "Open QR & Submit Proof"}
+                          Submit Payment Proof
                         </span>
                       </button>
                     )}
-                    {!bannerPresentation.isFinal &&
-                      !bannerStatus.upiIntentUri &&
-                      sanitizeLaunchUrl(bannerStatus.checkoutUrl) && (
-                        <a
-                          href={sanitizeLaunchUrl(bannerStatus.checkoutUrl)!}
-                          rel="noopener noreferrer"
-                          className="btn-gold rounded-full px-5 py-2.5 min-h-[44px] text-xs font-medium inline-flex items-center gap-1.5"
-                        >
-                          <span>Open UPI Checkout</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      )}
+}
                     {bannerPresentation.canRetry && bannerStatus.planId && (
                       <button
                         type="button"
@@ -1055,27 +1049,10 @@ export default function Membership() {
                       <p className="text-sm text-mist mt-1.5 leading-relaxed">{p.description}</p>
                       <p className="mt-4">
                         <span className="font-display text-4xl text-gradient-gold font-semibold">
-                          {formatInrPaise(getMembershipPriceBreakdown(p.price).basePaise)}
+                          ₹{p.price}
                         </span>
-                        <span className="text-sm text-mist"> /month excl. GST</span>
+                        <span className="text-sm text-mist"> /month</span>
                       </p>
-                      <p className="mt-1 text-xs text-champagne/90">+ 18% GST at checkout</p>
-                      <div className="mt-2 space-y-1 text-xs text-mist">
-                        <p className="flex justify-between gap-2">
-                          <span>Plan price (excl. GST)</span>
-                          <span>{formatInrPaise(getMembershipPriceBreakdown(p.price).basePaise)}</span>
-                        </p>
-                        <p className="flex justify-between gap-2">
-                          <span>GST (18%)</span>
-                          <span>{formatInrPaise(getMembershipPriceBreakdown(p.price).gstPaise)}</span>
-                        </p>
-                        <p className="flex justify-between gap-2 border-t border-white/10 pt-1 text-ivory">
-                          <span>Total payable</span>
-                          <span className="font-medium">
-                            {formatInrPaise(getMembershipPriceBreakdown(p.price).totalPaise)}
-                          </span>
-                        </p>
-                      </div>
                       <div className="ornament-divider my-6 max-w-[9rem]">
                         <span className="text-sm">✦</span>
                       </div>
@@ -1199,13 +1176,15 @@ export default function Membership() {
         open={Boolean(checkoutPlan)}
         onClose={() => {
           setCheckoutPlan(null);
+          setProofOnlyMode(false);
           setStatusError(null);
         }}
-        title={checkoutPlan ? `Pay using UPI · ${checkoutPlan.name}` : "Pay using UPI"}
+        title={proofOnlyMode ? "Submit Payment Proof" : checkoutPlan ? `Pay using UPI · ${checkoutPlan.name}` : "Pay using UPI"}
         wide={Boolean(activeOrder)}
       >
         {checkoutPlan && (
           <div className="space-y-5">
+            {!proofOnlyMode && (
             {/* Exact Pricing & GST Summary */}
             <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2.5 text-sm">
               <div className="flex items-center justify-between gap-2">
@@ -1244,6 +1223,7 @@ export default function Membership() {
                 </p>
               )}
             </div>
+            )}
 
             {!activeOrder ? (
               <>
@@ -1285,6 +1265,8 @@ export default function Membership() {
               </>
             ) : (
               <div className="space-y-5">
+                {!proofOnlyMode && (
+                  <>
                 {/* QR + Payee Info Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
                   <div className="flex flex-col items-center justify-center p-4 rounded-2xl bg-black/35 border border-white/10">
@@ -1418,6 +1400,9 @@ export default function Membership() {
                     <li>Submit your UTR and screenshot below for verification.</li>
                   </ol>
                 </div>
+
+                  </>
+                )}
 
                 {/* UTR + Screenshot Submission Form */}
                 {trackedStatus?.status === "verified" || Boolean(issuedPassCode) ? (
