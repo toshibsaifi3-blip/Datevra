@@ -378,9 +378,9 @@ function ocrUtrMatchesEntered(ocrRaw: unknown, entered: string): boolean {
 }
 
 serve(async (req) => {
-  if (req.method === "OPTIONS") return corsPreflight();
+  if (req.method === "OPTIONS") return corsPreflight(req);
   if (req.method !== "POST") {
-    return json({ error: "METHOD_NOT_ALLOWED", message: "Use POST." }, 405);
+    return json({ error: "METHOD_NOT_ALLOWED", message: "Use POST." }, 405, req);
   }
 
   let userId: string;
@@ -388,9 +388,9 @@ serve(async (req) => {
     userId = await callerUserId(req);
   } catch (err) {
     if (err instanceof UnauthorizedError) {
-      return json({ error: "UNAUTHORIZED", message: "Sign in to continue." }, 401);
+      return json({ error: "UNAUTHORIZED", message: "Sign in to continue." }, 401, req);
     }
-    return json({ error: "AUTH_ERROR", message: "Could not verify session." }, 401);
+    return json({ error: "AUTH_ERROR", message: "Could not verify session." }, 401, req);
   }
 
   const contentType = req.headers.get("content-type") ?? "";
@@ -398,6 +398,7 @@ serve(async (req) => {
     return json(
       { error: "INVALID_CONTENT_TYPE", message: "Submit UTR and screenshot as multipart/form-data." },
       400,
+      req,
     );
   }
 
@@ -405,7 +406,7 @@ serve(async (req) => {
   try {
     form = await req.formData();
   } catch {
-    return json({ error: "INVALID_FORM_DATA", message: "Could not parse uploaded form data." }, 400);
+    return json({ error: "INVALID_FORM_DATA", message: "Could not parse uploaded form data." }, 400, req);
   }
 
   const paymentId = String(form.get("paymentId") ?? "").trim();
@@ -416,23 +417,23 @@ serve(async (req) => {
     const fileEntry = form.get("screenshot");
 
   if (!paymentId) {
-    return json({ error: "MISSING_PAYMENT_ID", message: "Payment ID is required." }, 400);
+    return json({ error: "MISSING_PAYMENT_ID", message: "Payment ID is required." }, 400, req);
   }
   if (!confirmedPaid) {
-    return json({ error: "CONFIRMATION_REQUIRED", message: "Confirm that you have completed the UPI payment." }, 400);
+    return json({ error: "CONFIRMATION_REQUIRED", message: "Confirm that you have completed the UPI payment." }, 400, req);
   }
 
   const utrCheck = validateAndNormalizeUtr(utrRaw);
   if (!utrCheck.valid) {
-    return json({ error: "INVALID_UTR", message: utrCheck.error ?? "Invalid UTR." }, 400);
+    return json({ error: "INVALID_UTR", message: utrCheck.error ?? "Invalid UTR." }, 400, req);
   }
 
   if (!(fileEntry instanceof File)) {
-    return json({ error: "MISSING_SCREENSHOT", message: "Upload a PNG, JPEG, or WebP payment screenshot." }, 400);
+    return json({ error: "MISSING_SCREENSHOT", message: "Upload a PNG, JPEG, or WebP payment screenshot." }, 400, req);
   }
 
   if (fileEntry.size > MAX_SCREENSHOT_BYTES) {
-    return json({ error: "FILE_TOO_LARGE", message: "Screenshot must be 5 MB or smaller." }, 400);
+    return json({ error: "FILE_TOO_LARGE", message: "Screenshot must be 5 MB or smaller." }, 400, req);
   }
 
   const bytes = new Uint8Array(await fileEntry.arrayBuffer());
@@ -446,6 +447,7 @@ serve(async (req) => {
     return json(
       { error: "INVALID_SCREENSHOT", message: fileCheck.error ?? "Invalid screenshot file." },
       400,
+      req,
     );
   }
 
@@ -460,23 +462,23 @@ serve(async (req) => {
     .maybeSingle();
 
   if (payErr || !paymentRow) {
-    return json({ error: "PAYMENT_NOT_FOUND", message: "Payment order not found." }, 404);
+    return json({ error: "PAYMENT_NOT_FOUND", message: "Payment order not found." }, 404, req);
   }
   if (paymentRow.user_id !== userId) {
-    return json({ error: "FORBIDDEN", message: "You do not have access to this payment." }, 403);
+    return json({ error: "FORBIDDEN", message: "You do not have access to this payment." }, 403, req);
   }
   if (paymentRow.status === "verified") {
-    return json({ error: "PAYMENT_ALREADY_VERIFIED", message: "This payment is already verified." }, 409);
+    return json({ error: "PAYMENT_ALREADY_VERIFIED", message: "This payment is already verified." }, 409, req);
   }
   if (datevraOrderId && paymentRow.datevra_order_id && paymentRow.datevra_order_id !== datevraOrderId) {
-    return json({ error: "ORDER_REFERENCE_MISMATCH", message: "Order reference does not match this payment." }, 400);
+    return json({ error: "ORDER_REFERENCE_MISMATCH", message: "Order reference does not match this payment." }, 400, req);
   }
 
   let analysis: ScreenshotAnalysis;
   try { analysis = await analyzeScreenshot(bytes, fileCheck.mimeType); }
   catch (err) {
     if (err instanceof ScreenshotAnalysisError) {
-      return json({ error: err.code, message: err.userMessage }, err.httpStatus);
+      return json({ error: err.code, message: err.userMessage }, err.httpStatus, req);
     }
     logScreenshotDiagnostic("error", {
       error_code: "SCREENSHOT_ANALYSIS_SERVICE_UNAVAILABLE",
@@ -488,6 +490,7 @@ serve(async (req) => {
         message: "Could not verify this screenshot right now. Please try again.",
       },
       502,
+      req,
     );
   }
   let ocrUtrMatched = [analysis.utr, ...analysis.utr_candidates].some((candidate) =>
@@ -535,12 +538,12 @@ serve(async (req) => {
     return json({
       error: "SCREENSHOT_UTR_MISMATCH",
       message: "The UTR in the screenshot does not match the UTR you entered. Check the number and upload the receipt again.",
-    }, 422);
+    }, 422, req);
   }
   const screenshotAmountPaise = analysis.amount_inr === null ? null : Math.round(analysis.amount_inr * 100);
   const expectedAmountPaise = Number(paymentRow.amount_paise ?? Math.round(Number(paymentRow.amount) * 100));
   if (screenshotAmountPaise === null || !Number.isSafeInteger(screenshotAmountPaise) || screenshotAmountPaise !== expectedAmountPaise) {
-    return json({ error: "SCREENSHOT_AMOUNT_MISMATCH", message: "The amount shown in the screenshot does not match this Datevra payment. Please upload the correct receipt." }, 422);
+    return json({ error: "SCREENSHOT_AMOUNT_MISMATCH", message: "The amount shown in the screenshot does not match this Datevra payment. Please upload the correct receipt." }, 422, req);
   }
 
   const sha256 = await computeSha256Hex(bytes);
@@ -555,6 +558,7 @@ serve(async (req) => {
     return json(
       { error: "UPLOAD_FAILED", message: "Could not store screenshot securely. Please try again." },
       500,
+      req,
     );
   }
 
@@ -568,6 +572,8 @@ serve(async (req) => {
     amount_paise: screenshotAmountPaise,
     utr_candidates: analysis.utr_candidates,
     confidence: analysis.confidence,
+    ai_generated_probability: 0,
+    edited_or_composited_probability: 0,
     reasons: analysis.reasons,
     ocr_retry_attempted: ocrRetryAttempted,
     ocr_retry_succeeded: ocrRetrySucceeded,
@@ -611,17 +617,30 @@ serve(async (req) => {
     const msg = rpcRes.error?.message || "Could not record payment proof.";
     const isDuplicateUtr = msg.includes("DUPLICATE_UTR");
     const isDuplicateScreenshot = msg.includes("idx_upi_payment_proofs_screenshot_sha256_global_unique") || msg.includes("screenshot_sha256");
-    const statusCode = isDuplicateUtr || isDuplicateScreenshot ? 409 : msg.includes("PERMISSION_DENIED") ? 403 : 400;
+    const isForbidden = msg.includes("PERMISSION_DENIED");
+    const statusCode = isDuplicateUtr || isDuplicateScreenshot ? 409 : isForbidden ? 403 : 400;
+    const safeMessage = isDuplicateUtr
+      ? "This UTR has already been submitted and cannot be reused on another account or order."
+      : isDuplicateScreenshot
+        ? "This exact screenshot has already been submitted. Upload the original screenshot for this payment."
+        : isForbidden
+          ? "You do not have access to submit proof for this payment."
+          : /^[A-Z0-9_]+$/.test(msg.trim())
+            ? `Payment proof rejected (${msg.trim()}). Please check your receipt and try again.`
+            : "Could not record this payment proof. Please check the UTR and screenshot and try again.";
+    if (!isDuplicateUtr && !isDuplicateScreenshot && !isForbidden) {
+      logScreenshotDiagnostic("error", {
+        error_code: "PROOF_REJECTED",
+        sanitized_error: sanitizeDiagnosticText(msg),
+      });
+    }
     return json(
       {
         error: isDuplicateUtr ? "DUPLICATE_UTR" : isDuplicateScreenshot ? "DUPLICATE_SCREENSHOT" : "PROOF_REJECTED",
-        message: isDuplicateUtr
-          ? "This UTR has already been submitted and cannot be reused on another account or order."
-          : isDuplicateScreenshot
-            ? "This exact screenshot has already been submitted. Upload the original screenshot for this payment."
-            : msg,
+        message: safeMessage,
       },
       statusCode,
+      req,
     );
   }
 
@@ -629,5 +648,5 @@ serve(async (req) => {
   return json({ ...resultData, image_analysis: {
     ocr_utr_match: true,
     amount_match: true,
-  } }, 200);
+  } }, 200, req);
 });

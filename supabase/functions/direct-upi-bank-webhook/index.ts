@@ -45,7 +45,14 @@ serve(async (req) => {
   const suppliedSignature = signatureHeader.startsWith("sha256=") ? signatureHeader.slice(7) : "";
   if (!/^[a-f0-9]{64}$/.test(suppliedSignature)) return json({ error: "INVALID_BANK_SIGNATURE" }, 401);
 
+  const contentLength = Number(req.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > 65_536) {
+    return json({ error: "PAYLOAD_TOO_LARGE" }, 413, req);
+  }
   const rawBody = await req.text();
+  if (rawBody.length > 65_536) {
+    return json({ error: "PAYLOAD_TOO_LARGE" }, 413, req);
+  }
   const expectedSignature = await hmacHex(secret, `${timestampHeader}.${rawBody}`);
   if (!safeEqual(suppliedSignature, expectedSignature)) return json({ error: "INVALID_BANK_SIGNATURE" }, 401);
 

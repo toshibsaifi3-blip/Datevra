@@ -502,7 +502,7 @@ export default function Profile() {
             <p className="font-display text-xl text-ivory">Settings & data</p>
             <p className="text-sm text-mist mt-1">Notifications, sign-out, and account deletion live here.</p>
           </Link>
-          <Link to="/privacy" className="glass rounded-3xl p-6 card-hover block relative overflow-hidden">
+          <Link to="/settings/privacy" className="glass rounded-3xl p-6 card-hover block relative overflow-hidden">
             <div className="absolute -top-10 -right-10 h-32 w-32 rounded-full bg-champagne/10 blur-[60px]" />
             <p className="text-[0.7rem] uppercase tracking-[0.25em] text-champagne mb-2">Privacy</p>
             <p className="font-display text-xl text-ivory">How you're seen</p>

@@ -10,9 +10,9 @@ const BUCKET = "payment-proofs";
 const SIGNED_URL_TTL_SECONDS = 120; // 2 minutes
 
 serve(async (req) => {
-  if (req.method === "OPTIONS") return corsPreflight();
+  if (req.method === "OPTIONS") return corsPreflight(req);
   if (req.method !== "POST") {
-    return json({ error: "METHOD_NOT_ALLOWED", message: "Use POST." }, 405);
+    return json({ error: "METHOD_NOT_ALLOWED", message: "Use POST." }, 405, req);
   }
 
   let userId: string;
@@ -20,21 +20,21 @@ serve(async (req) => {
     userId = await callerUserId(req);
   } catch (err) {
     if (err instanceof UnauthorizedError) {
-      return json({ error: "UNAUTHORIZED", message: "Sign in to continue." }, 401);
+      return json({ error: "UNAUTHORIZED", message: "Sign in to continue." }, 401, req);
     }
-    return json({ error: "AUTH_ERROR", message: "Could not verify session." }, 401);
+    return json({ error: "AUTH_ERROR", message: "Could not verify session." }, 401, req);
   }
 
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;
   } catch {
-    return json({ error: "INVALID_JSON", message: "Request body must be JSON." }, 400);
+    return json({ error: "INVALID_JSON", message: "Request body must be JSON." }, 400, req);
   }
 
   const proofId = typeof body.proofId === "string" ? body.proofId.trim() : "";
   if (!proofId) {
-    return json({ error: "MISSING_PROOF_ID", message: "proofId is required." }, 400);
+    return json({ error: "MISSING_PROOF_ID", message: "proofId is required." }, 400, req);
   }
 
   const db = serviceRole();
@@ -44,12 +44,12 @@ serve(async (req) => {
   ]);
 
   if (proofErr || !proof) {
-    return json({ error: "PROOF_NOT_FOUND", message: "Payment proof not found." }, 404);
+    return json({ error: "PROOF_NOT_FOUND", message: "Payment proof not found." }, 404, req);
   }
 
   const isAdmin = Boolean(profile?.is_admin);
   if (!isAdmin && proof.user_id !== userId) {
-    return json({ error: "FORBIDDEN", message: "Admin or owner access required." }, 403);
+    return json({ error: "FORBIDDEN", message: "Admin or owner access required." }, 403, req);
   }
 
   const { data: signed, error: signErr } = await db.storage
@@ -57,7 +57,7 @@ serve(async (req) => {
     .createSignedUrl(String(proof.screenshot_storage_path), SIGNED_URL_TTL_SECONDS);
 
   if (signErr || !signed?.signedUrl) {
-    return json({ error: "SIGN_FAILED", message: "Could not generate screenshot preview URL." }, 500);
+    return json({ error: "SIGN_FAILED", message: "Could not generate screenshot preview URL." }, 500, req);
   }
 
   return json(
@@ -66,5 +66,6 @@ serve(async (req) => {
       expiresInSeconds: SIGNED_URL_TTL_SECONDS,
     },
     200,
+    req,
   );
 });

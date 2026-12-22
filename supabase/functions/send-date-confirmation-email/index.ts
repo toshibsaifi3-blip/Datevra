@@ -56,29 +56,29 @@ async function resolveParticipantEmail(
 }
 
 serve(async (req) => {
-  if (req.method === "OPTIONS") return corsPreflight();
-  if (req.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
+  if (req.method === "OPTIONS") return corsPreflight(req);
+  if (req.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405, req);
 
   let uid: string;
   try {
     uid = await callerUserId(req);
   } catch (err) {
     if (err instanceof UnauthorizedError) {
-      return json({ ok: false, error: "Unauthorized" }, 401);
+      return json({ ok: false, error: "Unauthorized" }, 401, req);
     }
-    return json({ ok: false, error: "Authentication check failed" }, 401);
+    return json({ ok: false, error: "Authentication check failed" }, 401, req);
   }
 
   let body: { bookingId?: unknown };
   try {
     body = (await req.json()) as { bookingId?: unknown };
   } catch {
-    return json({ ok: false, error: "Invalid JSON body" }, 400);
+    return json({ ok: false, error: "Invalid JSON body" }, 400, req);
   }
 
   const bookingId = typeof body.bookingId === "string" ? body.bookingId.trim() : "";
   if (!UUID_RE.test(bookingId)) {
-    return json({ ok: false, error: "Invalid bookingId" }, 400);
+    return json({ ok: false, error: "Invalid bookingId" }, 400, req);
   }
 
   const adminDb = serviceRole();
@@ -88,18 +88,18 @@ serve(async (req) => {
     claim = await claimDateConfirmationEmail(adminDb, bookingId);
   } catch (err) {
     console.error("[send-date-confirmation-email] Claim RPC failed:", err);
-    return json({ ok: false, error: "Could not claim confirmation email state" }, 500);
+    return json({ ok: false, error: "Could not claim confirmation email state" }, 500, req);
   }
 
   if (!claim.eligible) {
-    return json({ ok: true, dispatched: false, reason: claim.reason ?? "NOT_ELIGIBLE" });
+    return json({ ok: true, dispatched: false, reason: claim.reason ?? "NOT_ELIGIBLE" }, 200, req);
   }
 
   // Authorize caller strictly against participants when not yet already_sent,
   // and verify participant ownership via booking row if already_sent payload omits IDs.
   if (claim.user_id && claim.partner_id) {
     if (claim.user_id !== uid && claim.partner_id !== uid) {
-      return json({ ok: false, error: "Forbidden" }, 403);
+      return json({ ok: false, error: "Forbidden" }, 403, req);
     }
   } else {
     const { data: row } = await adminDb
@@ -108,16 +108,16 @@ serve(async (req) => {
       .eq("id", bookingId)
       .maybeSingle();
     if (!row || (row.user_id !== uid && row.partner_id !== uid)) {
-      return json({ ok: false, error: "Forbidden" }, 403);
+      return json({ ok: false, error: "Forbidden" }, 403, req);
     }
   }
 
   if (claim.already_sent) {
-    return json({ ok: true, alreadySent: true, dispatched: false });
+    return json({ ok: true, alreadySent: true, dispatched: false }, 200, req);
   }
 
   if (claim.in_progress) {
-    return json({ ok: true, dispatched: false, reason: "IN_PROGRESS" });
+    return json({ ok: true, dispatched: false, reason: "IN_PROGRESS" }, 200, req);
   }
 
   const [userEmail, partnerEmail] = await Promise.all([
@@ -193,5 +193,5 @@ serve(async (req) => {
     dispatched: sentCount > 0,
     sentCount,
     errors: errors.length > 0 ? errors : undefined,
-  });
+  }, 200, req);
 });

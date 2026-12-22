@@ -21,23 +21,23 @@ function buildOrderId(): string {
 }
 
 serve(async (req) => {
-  if (req.method === "OPTIONS") return corsPreflight();
-  if (req.method !== "POST") return json({ error: "METHOD_NOT_ALLOWED", message: "Use POST." }, 405);
+  if (req.method === "OPTIONS") return corsPreflight(req);
+  if (req.method !== "POST") return json({ error: "METHOD_NOT_ALLOWED", message: "Use POST." }, 405, req);
 
   let userId: string;
   try { userId = await callerUserId(req); }
   catch (err) {
-    if (err instanceof UnauthorizedError) return json({ error: "UNAUTHORIZED", message: "Sign in to continue." }, 401);
-    return json({ error: "AUTH_ERROR", message: "Could not verify session." }, 401);
+    if (err instanceof UnauthorizedError) return json({ error: "UNAUTHORIZED", message: "Sign in to continue." }, 401, req);
+    return json({ error: "AUTH_ERROR", message: "Could not verify session." }, 401, req);
   }
 
   let body: Record<string, unknown>;
   try { body = await req.json() as Record<string, unknown>; }
-  catch { return json({ error: "INVALID_JSON", message: "Request body must be JSON." }, 400); }
+  catch { return json({ error: "INVALID_JSON", message: "Request body must be JSON." }, 400, req); }
 
   const planId = typeof body.planId === "string" ? body.planId.trim() : "";
   const plan = PLANS[planId];
-  if (!plan) return json({ error: "INVALID_PLAN", message: "Unknown membership plan." }, 400);
+  if (!plan) return json({ error: "INVALID_PLAN", message: "Unknown membership plan." }, 400, req);
 
   const orderId = buildOrderId();
   const db = serviceRole();
@@ -50,7 +50,7 @@ serve(async (req) => {
   if (result.error || !result.data) {
     const message = result.error?.message || "Could not create direct UPI order.";
     const conflict = /DOWNGRADE_NOT_PERMITTED|LIFETIME_ACTIVE|NOT_AN_UPGRADE/.test(message);
-    return json({ error: "ORDER_REJECTED", message }, conflict ? 409 : 400);
+    return json({ error: "ORDER_REJECTED", message }, conflict ? 409 : 400, req);
   }
 
   const row = result.data as Record<string, unknown>;
@@ -58,7 +58,7 @@ serve(async (req) => {
   const amountPaise = Number(row.amount_paise ?? 0);
   const baseAmountPaise = Math.round(Number(row.amount ?? 0) * 100);
   if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
-    return json({ error: "INVALID_ORDER_AMOUNT", message: "Could not calculate the membership total." }, 500);
+    return json({ error: "INVALID_ORDER_AMOUNT", message: "Could not calculate the membership total." }, 500, req);
   }
   const metadata = (row.metadata && typeof row.metadata === "object" ? row.metadata : {}) as Record<string, unknown>;
   const upgradeCreditInr = Number(metadata.upgrade_credit_inr ?? 0);
@@ -68,7 +68,7 @@ serve(async (req) => {
   // before exposing the intent URI to the browser or QR generator.
   const upiIntentUri = sanitizeUpiIntentUri(rawUpiIntentUri);
   if (!upiIntentUri) {
-    return json({ error: "UPI_INTENT_MISSING", message: "Could not create the secure UPI payment QR." }, 500);
+    return json({ error: "UPI_INTENT_MISSING", message: "Could not create the secure UPI payment QR." }, 500, req);
   }
 
   const siteUrl = (Deno.env.get("DATEVRA_PUBLIC_SITE_URL") || "https://www.datevra.com").replace(/\/+$/, "");
@@ -94,5 +94,5 @@ serve(async (req) => {
     planName: plan.name,
     isUpgrade,
     upgradeCreditInr,
-  }, 200);
+  }, 200, req);
 });

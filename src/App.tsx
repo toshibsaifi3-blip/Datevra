@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { motion } from "framer-motion";
 import { AuthProvider } from "./context/AuthContext";
 import { ToastProvider, Logo, BrandWordmark } from "./components/ui";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import PresenceController from "./components/PresenceController";
 import {
   PublicLayout,
@@ -120,6 +121,7 @@ export default function App() {
         <ToastProvider>
           <PresenceController />
           <ScrollToTop />
+          <ErrorBoundary>
           <Suspense fallback={<BrandedLoader />}>
             <Routes>
               {/* public */}
@@ -164,6 +166,7 @@ export default function App() {
                   <Route path="notifications" element={<Notifications />} />
                   <Route path="profile" element={<Profile />} />
                   <Route path="settings" element={<Settings />} />
+                  <Route path="settings/privacy" element={<Privacy />} />
                   <Route path="privacy" element={<Privacy />} />
                   <Route path="blocked" element={<Blocked />} />
                 </Route>
@@ -201,6 +204,7 @@ export default function App() {
               <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>
+          </ErrorBoundary>
         </ToastProvider>
       </AuthProvider>
     </BrowserRouter>

@@ -363,19 +363,70 @@ export async function activateMembership(
   });
 }
 
-export const CORS_HEADERS: Record<string, string> = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
+const DEFAULT_ALLOWED_ORIGINS = [
+  "https://www.datevra.com",
+  "https://datevra.com",
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+  "http://localhost:5173",
+];
 
-export function corsPreflight(): Response {
-  return new Response("ok", { status: 200, headers: CORS_HEADERS });
+function getAllowedOrigins(): Set<string> {
+  const allowed = new Set<string>(DEFAULT_ALLOWED_ORIGINS);
+  for (const key of ["DATEVRA_PUBLIC_SITE_URL", "PUBLIC_SITE_URL"]) {
+    const val = Deno.env.get(key)?.trim();
+    if (val) {
+      try {
+        allowed.add(new URL(val).origin);
+      } catch {
+        // Ignore malformed optional origin env values.
+      }
+    }
+  }
+  const extra = Deno.env.get("DATEVRA_ALLOWED_ORIGINS")?.trim();
+  if (extra) {
+    for (const item of extra.split(",")) {
+      const cleaned = item.trim();
+      if (!cleaned) continue;
+      try {
+        allowed.add(new URL(cleaned).origin);
+      } catch {
+        // Ignore malformed entries.
+      }
+    }
+  }
+  return allowed;
 }
 
-export function json(body: unknown, status = 200): Response {
+export function resolveCorsOrigin(req?: Request): string {
+  const origin = req?.headers.get("Origin")?.trim();
+  if (origin && getAllowedOrigins().has(origin)) {
+    return origin;
+  }
+  return "https://www.datevra.com";
+}
+
+export const CORS_HEADERS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "https://www.datevra.com",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Vary": "Origin",
+};
+
+export function corsHeadersFor(req?: Request): Record<string, string> {
+  return {
+    ...CORS_HEADERS,
+    "Access-Control-Allow-Origin": resolveCorsOrigin(req),
+  };
+}
+
+export function corsPreflight(req?: Request): Response {
+  return new Response("ok", { status: 200, headers: corsHeadersFor(req) });
+}
+
+export function json(body: unknown, status = 200, req?: Request): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json", ...CORS_HEADERS },
+    headers: { "Content-Type": "application/json", ...corsHeadersFor(req) },
   });
 }
