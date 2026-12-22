@@ -672,6 +672,13 @@ export default function Membership() {
       );
       if (!mountedRef.current) return;
       setSubmittedProof(result.proof);
+      // Keep the pass returned by the proof RPC immediately; the status refresh below
+      // also reloads it from membership_passes so it survives page refreshes.
+      if (result.passCode) {
+        setTrackedStatus((prev) =>
+          prev ? { ...prev, membershipPassCode: result.passCode ?? null } : prev,
+        );
+      }
       setExistingProofs((prev) => [result.proof, ...prev.filter((p) => p.id !== result.proof.id)]);
       setProofFile(null);
       setProofUtr("");
@@ -1361,11 +1368,58 @@ export default function Membership() {
 
                 {/* UTR + Screenshot Submission Form */}
                 {trackedStatus?.status === "verified" ? (
-                  <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-sm text-emerald-200 flex items-center gap-2.5">
-                    <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-                    <span>
-                      Bank payment verified! Your {checkoutPlan.name} membership is active.
-                    </span>
+                  <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-sm text-emerald-200 space-y-3">
+                    <div className="flex items-start gap-2.5">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                      <span>
+                        Bank payment verified. Your {checkoutPlan.name} membership pass is ready.
+                        Copy the passcode below and redeem it in the Membership Pass section to activate your membership.
+                      </span>
+                    </div>
+                    {trackedStatus.membershipPassCode ? (
+                      <div className="rounded-xl border border-emerald-300/25 bg-black/25 p-3 space-y-2">
+                        <p className="text-[0.68rem] uppercase tracking-[0.18em] text-emerald-200/80 font-semibold">
+                          Your one-time membership passcode
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <code className="flex-1 min-w-0 break-all rounded-lg bg-black/35 px-3 py-2 text-base sm:text-lg tracking-wider text-ivory">
+                            {trackedStatus.membershipPassCode}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              copyText(trackedStatus.membershipPassCode!, "membership_pass", "Membership passcode")
+                            }
+                            className="btn-gold rounded-full px-4 py-2.5 min-h-[42px] text-xs font-semibold inline-flex items-center justify-center gap-2"
+                          >
+                            {copiedField === "membership_pass" ? (
+                              <Check className="w-4 h-4" />
+                            ) : (
+                              <Copy className="w-4 h-4" />
+                            )}
+                            {copiedField === "membership_pass" ? "Copied" : "Copy Passcode"}
+                          </button>
+                        </div>
+                        <p className="text-xs text-emerald-100/75">
+                          Paste this code into the Redeem Membership Pass field above. Your membership starts after successful redemption.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs text-amber-200">
+                          Payment is verified. The passcode has not appeared yet.
+                        </span>
+                        <button
+                          type="button"
+                          disabled={pollingStatus}
+                          onClick={() => void fetchDirectUpiStatus({ paymentId: activeOrder.paymentId })}
+                          className="btn-ghost rounded-full px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5"
+                        >
+                          <RefreshCw className={`w-3 h-3 ${pollingStatus ? "animate-spin" : ""}`} />
+                          {pollingStatus ? "Checking…" : "Refresh Passcode"}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <form
