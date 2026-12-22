@@ -113,7 +113,6 @@ export default function Membership() {
 
   // Payment proof submission form (UTR + screenshot)
   const [proofUtr, setProofUtr] = useState("");
-  const [proofPaidAt, setProofPaidAt] = useState("");
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [proofConfirmed, setProofConfirmed] = useState(false);
   const [proofSubmitting, setProofSubmitting] = useState(false);
@@ -526,7 +525,6 @@ export default function Membership() {
 
   const resetProofForm = () => {
     setProofUtr("");
-    setProofPaidAt("");
     setProofFile(null);
     setProofConfirmed(false);
     setProofError(null);
@@ -681,10 +679,6 @@ export default function Membership() {
       setProofError(utrCheck.error ?? "Enter a valid UPI UTR / reference number.");
       return;
     }
-    if (!proofPaidAt) {
-      setProofError("Please enter the payment date and time from today's UPI receipt.");
-      return;
-    }
     if (!proofFile) {
       setProofError("Please upload your payment screenshot (PNG, JPEG, or WebP).");
       return;
@@ -702,7 +696,6 @@ export default function Membership() {
           datevraOrderId: activeOrder.datevraOrderId,
           utr: utrCheck.normalized,
           confirmedPaid: true,
-          paidAt: proofPaidAt ? new Date(proofPaidAt).toISOString() : null,
           file: proofFile,
         },
         me.id,
@@ -715,8 +708,7 @@ export default function Membership() {
       setExistingProofs((prev) => [result.proof, ...prev.filter((p) => p.id !== result.proof.id)]);
       setProofFile(null);
       setProofUtr("");
-      setProofPaidAt("");
-      setProofConfirmed(false);
+        setProofConfirmed(false);
       await fetchDirectUpiStatus({ paymentId: activeOrder.paymentId }, true);
       refreshData();
 
@@ -727,7 +719,7 @@ export default function Membership() {
       } else if (result.proof.duplicateScreenshotDetected || result.proof.verificationStatus === "flagged") {
         toast("Proof received and flagged for additional verification review.", "rose");
       } else {
-        toast("UTR and payment date did not produce a passcode. Please check the receipt details and try again.", "rose");
+        toast("The screenshot UTR or amount did not match this payment. Please check the receipt details and try again.", "rose");
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Could not submit payment proof.";
@@ -1517,10 +1509,10 @@ export default function Membership() {
                         <span>
                           Proof submitted for UTR <strong className="font-mono">{submittedProof.utr}</strong>.{" "}
                           {submittedProof.verificationStatus === "verified"
-                            ? "Your UTR and payment date matched automatically. Your passcode is ready."
+                            ? "Your UTR and payment amount matched automatically. Your passcode is ready."
                             : submittedProof.duplicateScreenshotDetected
                               ? "This screenshot was already submitted. Upload the receipt for this payment."
-                              : "Checking the UTR and payment date from your receipt."}
+                              : "Checking the UTR and payment amount from your receipt."}
                         </span>
                       </div>
                     )}
@@ -1536,19 +1528,7 @@ export default function Membership() {
                           maxLength={32}
                           className="w-full rounded-xl bg-black/50 border border-white/15 focus:border-champagne/60 px-3.5 py-2.5 text-sm font-mono text-ivory outline-none"
                         />
-                      </label>
-
-                      <label className="block space-y-1.5 text-xs">
-                        <span className="text-mist">Payment date and time (today) *</span>
-                        <input
-                          required
-                          type="datetime-local"
-                          value={proofPaidAt}
-                          onChange={(e) => setProofPaidAt(e.target.value)}
-                          className="w-full rounded-xl bg-black/50 border border-white/15 focus:border-champagne/60 px-3.5 py-2.5 text-sm text-ivory outline-none"
-                        />
-                      </label>
-                    </div>
+                      </label>                    </div>
 
                     <label className="block space-y-1.5 text-xs">
                       <span className="text-mist">Payment Screenshot (PNG, JPEG, WebP · max 5 MB) *</span>
@@ -1577,7 +1557,7 @@ export default function Membership() {
                         <strong className="text-ivory">
                           {formatInrPaise(activeOrder.amountPaise)}
                         </strong>{" "}
-                        to <strong className="text-ivory">{DATEVRA_UPI_PAYEE_NAME}</strong> Your passcode appears after the UTR and payment date match; membership activates when you redeem it.
+                        to <strong className="text-ivory">{DATEVRA_UPI_PAYEE_NAME}</strong> Your passcode appears after the screenshot UTR and amount match; membership activates when you redeem it.
                       </span>
                     </label>
 
@@ -1590,7 +1570,7 @@ export default function Membership() {
 
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                       <span className="text-[0.7rem] text-mist">
-                        AI checks only the UTR and payment date shown on your receipt.
+                        Screenshot verification checks only the UTR and amount shown on your receipt.
                       </span>
                       <button
                         type="submit"
