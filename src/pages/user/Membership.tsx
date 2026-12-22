@@ -906,30 +906,26 @@ export default function Membership() {
                     {trackedStatus?.status === "verified" && trackedStatus.membershipPassCode && (
                       <div className="mt-3 rounded-xl border border-emerald-300/25 bg-emerald-500/10 p-3 space-y-2">
                         <p className="text-[0.68rem] uppercase tracking-[0.18em] text-emerald-200/80 font-semibold">
-                          Your one-time membership passcode
+                          Your one-time membership pass
                         </p>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <code className="flex-1 min-w-0 break-all rounded-lg bg-black/35 px-3 py-2 text-base tracking-wider text-ivory">
-                            {trackedStatus?.membershipPassCode || issuedPassCode}
-                          </code>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              copyText((trackedStatus?.membershipPassCode || issuedPassCode)!, "membership_pass", "Membership passcode")
-                            }
-                            className="btn-gold rounded-full px-4 py-2.5 min-h-[42px] text-xs font-semibold inline-flex items-center justify-center gap-2"
-                          >
-                            {copiedField === "membership_pass" ? (
-                              <Check className="w-4 h-4" />
-                            ) : (
-                              <Copy className="w-4 h-4" />
-                            )}
-                            {copiedField === "membership_pass" ? "Copied" : "Copy Passcode"}
+                        <div className="flex flex-wrap items-center gap-3">
+                          <MembershipPassQrCode passCode={trackedStatus.membershipPassCode} />
+                          <div className="min-w-0 flex-1 space-y-2">
+                            <code className="block break-all rounded-lg bg-black/35 px-3 py-2 text-base tracking-wider text-ivory">
+                              {trackedStatus.membershipPassCode}
+                            </code>
+                            <button
+                              type="button"
+                              onClick={() => copyText(trackedStatus.membershipPassCode!, "membership_pass", "Membership passcode")}
+                              className="btn-gold rounded-full px-4 py-2.5 min-h-[42px] text-xs font-semibold inline-flex items-center justify-center gap-2"
+                            >
+                              {copiedField === "membership_pass" ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                              {copiedField === "membership_pass" ? "Copied" : "Copy Passcode"}
                             </button>
                           </div>
                         </div>
                         <p className="text-xs text-emerald-100/75">
-                          Paste this code into the Redeem Membership Pass field above. Your membership starts after successful redemption.
+                          Redeem this passcode in the Membership Pass section to activate your membership.
                         </p>
                       </div>
                     )}
