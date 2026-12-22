@@ -963,7 +963,7 @@ export default function Membership() {
                         <span>{pollingStatus ? "Checking…" : "Refresh Status"}</span>
                       </button>
                     )}
-                    {!bannerPresentation.isFinal && bannerStatus.upiIntentUri && (
+                    {!bannerPresentation.isFinal && bannerStatus.planId && (
                       <button
                         type="button"
                         onClick={() => resumePendingUpiOrder(bannerStatus, true)}
@@ -975,7 +975,6 @@ export default function Membership() {
                         </span>
                       </button>
                     )}
-}
                     {bannerPresentation.canRetry && bannerStatus.planId && (
                       <button
                         type="button"
