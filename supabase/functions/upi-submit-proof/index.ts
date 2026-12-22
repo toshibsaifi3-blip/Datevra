@@ -361,22 +361,20 @@ Find the transaction UTR/reference/UPI RRN printed on the receipt. Do not confus
 
 function ocrUtrMatchesEntered(ocrRaw: unknown, entered: string): boolean {
   if (typeof ocrRaw !== "string") return false;
-  const raw = ocrRaw.toUpperCase().replace(/[^A-Z0-9]/g, "");
-  if (!raw) return false;
-  const expected = entered.toUpperCase().replace(/\s+/g, "");
-  if (raw === expected) return true;
-
-  // OCR frequently confuses visually similar glyphs in numeric UPI references.
-  // Apply these substitutions only when the customer-entered UTR is numeric.
-  if (/^\d+$/.test(expected)) {
-    const digits = raw.replace(/[OQD]/g, "0").replace(/[IL|]/g, "1")
-      .replace(/S/g, "5").replace(/B/g, "8").replace(/Z/g, "2").replace(/G/g, "6");
-    if (digits === expected) return true;
-    // Some OCR engines omit one or more leading zeroes on otherwise exact 12-digit UTRs.
-    if (/^0+$/.test(expected.slice(0, expected.length - digits.length)) &&
-        digits.length < expected.length && expected.endsWith(digits)) return true;
-  }
-  return false;
+  // Only the first 8 numeric digits must match between the receipt and entered UTR.
+  // Correct common OCR glyph confusions before comparing those digits.
+  const normalizeDigits = (value: string) => value.toUpperCase()
+    .replace(/[OQD]/g, "0")
+    .replace(/[IL|]/g, "1")
+    .replace(/S/g, "5")
+    .replace(/B/g, "8")
+    .replace(/Z/g, "2")
+    .replace(/G/g, "6")
+    .replace(/[^0-9]/g, "");
+  const screenshotDigits = normalizeDigits(ocrRaw);
+  const enteredDigits = normalizeDigits(entered);
+  return screenshotDigits.length >= 8 && enteredDigits.length >= 8 &&
+    screenshotDigits.slice(0, 8) === enteredDigits.slice(0, 8);
 }
 
 serve(async (req) => {
