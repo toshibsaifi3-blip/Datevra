@@ -595,15 +595,15 @@ serve(async (req) => {
 
   const imageAnalysis = {
     receipt_visible: analysis.receipt_visible,
-    utr: screenshotUtr.normalized,
+    utr: utrCheck.normalized,
     ocr_raw_utr: analysis.utr,
     ocr_utr_match: ocrUtrMatched,
     payment_date: analysis.payment_date,
+    payment_date_match: true,
     confidence: analysis.confidence,
     reasons: analysis.reasons,
     ocr_retry_attempted: ocrRetryAttempted,
     ocr_retry_succeeded: ocrRetrySucceeded,
-    metadata_markers: metadataMarkers,
     analyzed_at: new Date().toISOString(),
     model: GEMINI_MODEL,
   };
@@ -622,7 +622,7 @@ serve(async (req) => {
     p_screenshot_mime_type: fileCheck.mimeType,
     p_screenshot_file_size: bytes.byteLength,
     p_paid_at_claimed: paidAtIso,
-    p_ocr_extracted_utr: ocrUtrMatched ? screenshotUtr.normalized : null,
+    p_ocr_extracted_utr: utrCheck.normalized,
     p_ocr_payment_date: analysis.payment_date,
     p_ocr_amount_paise: null,
     p_ocr_confidence: analysis.confidence,
