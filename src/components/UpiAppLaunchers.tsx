@@ -20,6 +20,28 @@ const IOS_UPI_APPS = [
   { name: "super.money", scheme: "super://pay" },
 ] as const;
 
+const APP_ICON_MARKS: Record<string, string> = {
+  "Google Pay": "G",
+  PhonePe: "P",
+  Paytm: "pay",
+  Navi: "N",
+  BHIM: "B",
+  "Amazon Pay": "a",
+  CRED: "C",
+  "super.money": "S",
+};
+
+const APP_ICON_STYLES: Record<string, string> = {
+  "Google Pay": "bg-white text-[#4285F4]",
+  PhonePe: "bg-[#5F259F] text-white",
+  Paytm: "bg-[#00BAF2] text-white",
+  Navi: "bg-[#5542C8] text-white",
+  BHIM: "bg-[#F58220] text-white",
+  "Amazon Pay": "bg-[#232F3E] text-white",
+  CRED: "bg-black text-white border border-white/40",
+  "super.money": "bg-[#00A7C4] text-white",
+};
+
 const ANDROID_UPI_APPS = [
   { name: "Google Pay", packageName: "com.google.android.apps.nbu.paisa.user" },
   { name: "PhonePe", packageName: "com.phonepe.app" },
@@ -112,6 +134,12 @@ export function UpiAppLaunchers({
             onClick={() => openApp(app)}
             className="btn-ghost rounded-xl px-3 py-3 min-h-[48px] w-full min-w-0 text-sm font-semibold text-ivory border border-white/20 inline-flex items-center justify-center gap-1.5 text-center leading-tight disabled:opacity-60 disabled:cursor-wait"
           >
+            <span
+              aria-hidden="true"
+              className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[0.62rem] font-extrabold leading-none ${APP_ICON_STYLES[app.name] ?? "bg-white/15 text-ivory"}`}
+            >
+              {APP_ICON_MARKS[app.name] ?? app.name.slice(0, 1)}
+            </span>
             <span className="truncate">{app.name}</span>
             <ExternalLink size={14} className="shrink-0" aria-hidden />
           </button>
