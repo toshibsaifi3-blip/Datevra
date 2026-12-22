@@ -12,6 +12,25 @@ dist
 dist-ssr
 *.local
 
+# Environment files and secrets (never commit!)
+.env
+.env.*
+!.env.example
+
+# Keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local tooling and archives
+.aistudio
+.vercel
+.supabase
+*.zip
+*.tar.gz
+*.tsbuildinfo
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
