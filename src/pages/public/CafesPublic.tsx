@@ -22,6 +22,7 @@ export default function CafesPublic({ hideHero = false }: { hideHero?: boolean }
     (b) => b.listCafes(),
     [db, tick],
     [] as Cafe[],
+    { cacheKey: "public:cafes" },
   );
 
   const cafes = useMemo(() => {
