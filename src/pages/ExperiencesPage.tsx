@@ -36,6 +36,7 @@ function MemberExperiences() {
     (b) => b.getSettings().catch(() => null),
     [db],
     null as PlatformSettings | null,
+    { cacheKey: "public:settings" },
   );
   const premiumEnabled = Boolean(settings?.premiumExperiencesEnabled);
   const visibleTabs = premiumEnabled ? TABS : TABS.filter((t) => t.id !== "applications");
