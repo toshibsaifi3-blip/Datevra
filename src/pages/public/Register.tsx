@@ -141,7 +141,7 @@ export default function Register() {
         setResendCooldown(30);
         return;
       }
-      navigate("/onboarding", { replace: true });
+      navigate("/profile", { replace: true });
     } finally {
       setBusy(false);
     }
@@ -162,7 +162,7 @@ export default function Register() {
         setOtpError(r.error);
         return;
       }
-      navigate("/onboarding", { replace: true });
+      navigate("/profile", { replace: true });
     } finally {
       setOtpBusy(false);
     }

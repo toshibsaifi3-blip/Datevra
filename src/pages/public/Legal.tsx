@@ -56,7 +56,7 @@ const CONTENT: Record<
       {
         h: "6. Termination",
         body: [
-          "You may delete your account at any time from Settings; deletion removes your profile and personal data per our Privacy Policy. We may suspend or terminate accounts that breach these terms, with or without notice for serious safety violations.",
+          "You may delete your account at the bottom of Profile; deletion removes your profile and personal data per our Privacy Policy. We may suspend or terminate accounts that breach these terms, with or without notice for serious safety violations.",
         ],
       },
       {
@@ -101,14 +101,14 @@ const CONTENT: Record<
         body: [
           "Subject to the applicable provisions of the DPDP Act and rules, you can request access to a summary of your personal data and its processing, information about sharing, correction or completion of inaccurate data, and erasure of data that is no longer needed or required by law.",
           "You may withdraw your consent and request that processing based on it stop. You can also nominate someone to exercise your rights in the event of your death or incapacity, as provided by applicable law. Withdrawal does not affect the lawfulness of processing carried out before withdrawal.",
-          "Use the profile editor to correct your profile, Privacy settings to manage visibility, or Settings to request account deletion. For access, correction, withdrawal, erasure, nomination or a grievance, email " + PRIVACY_SUPPORT_EMAIL + " from your registered email address and describe the request. We may need to verify your identity. You can also contact us if you have not completed registration.",
+          "Use the profile editor to correct your profile, Privacy settings to manage visibility, or Delete account at the bottom of Profile. For access, correction, withdrawal, erasure, nomination or a grievance, email " + PRIVACY_SUPPORT_EMAIL + " from your registered email address and describe the request. We may need to verify your identity. You can also contact us if you have not completed registration.",
         ],
       },
       {
         h: "5. Security and retention",
         body: [
           "We use encrypted connections and database access restrictions to protect personal information. No service can guarantee absolute security. Please protect your credentials and report suspected misuse.",
-          "We retain information as needed for the stated purposes and applicable legal obligations. Account deletion is available in Settings. Payment, transaction, security and other records may need to be retained to meet legal obligations or resolve disputes; request information about retained data through our privacy contact.",
+          "We retain information as needed for the stated purposes and applicable legal obligations. Delete account is at the bottom of Profile. Payment, transaction, security and other records may need to be retained to meet legal obligations or resolve disputes; request information about retained data through our privacy contact.",
           "Datevra is for adults aged 18 and over. Contact our support team if you believe that a child’s personal data has been collected.",
         ],
       },

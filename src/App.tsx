@@ -114,8 +114,6 @@ function Splash({ children }: { children: ReactNode }) {
   return <SplashLayout>{children}</SplashLayout>;
 }
 
-const SignupPhotos = lazy(() => import("./components/SignupPhotos"));
-
 function RegistrationGate({ children }: { children: ReactNode }) {
   const { pendingProfileId, profileUnavailable, refresh, logout } = useAuth();
   const { pathname } = useLocation();
@@ -132,9 +130,9 @@ function RegistrationGate({ children }: { children: ReactNode }) {
     );
   }
   if (pendingProfileId) {
-    if (pathname === "/register") return <Navigate to="/onboarding" replace />;
-    if (pathname === "/login") return <Navigate to="/app" replace />;
-    return <SignupPhotos key={pendingProfileId} userId={pendingProfileId} />;
+    if (pathname !== "/profile") return <Navigate to="/profile" replace />;
+    // The real Profile editor is available without mounting member navigation.
+    return <Profile key={pendingProfileId} />;
   }
   return children;
 }

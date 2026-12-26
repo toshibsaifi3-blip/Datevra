@@ -130,6 +130,7 @@ export interface MembershipProfileHeroCardProps {
   age?: number;
   /** Profile completion percentage (0–100) */
   completeness: number;
+  awaitingPhotos?: boolean;
   /** Optional wrapper classes (e.g. margin on Profile vs Dashboard) */
   className?: string;
   /** Optional custom accent bar node (defaults to TierAccentBar) */
@@ -151,6 +152,7 @@ export default function MembershipProfileHeroCard({
   displayName,
   age,
   completeness,
+  awaitingPhotos = false,
   className = "",
   accentBar,
   badge,
@@ -361,7 +363,7 @@ export default function MembershipProfileHeroCard({
                   />
                 </>
               )}
-              <span className="text-[#f0dcae]/90 tabular-nums">, {resolvedAge}</span>
+              {(!awaitingPhotos || resolvedAge > 0) && <span className="text-[#f0dcae]/90 tabular-nums">, {resolvedAge}</span>}
             </h1>
             {user.verified && <Badge tone="green">✓ Verified</Badge>}
           </div>
@@ -370,7 +372,7 @@ export default function MembershipProfileHeroCard({
             This is how you'll appear in discovery. Be genuine — it works.
           </p>
 
-          {clampedCompleteness < 100 && (
+          {!awaitingPhotos && clampedCompleteness < 100 && (
             <div className="mt-2.5">
               <Link
                 to="/onboarding?resume=1"

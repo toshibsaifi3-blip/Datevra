@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { ImagePlus, X } from "lucide-react";
 import { demoPhotoSetupKey, useAuth } from "../context/AuthContext";
 import { useBackend } from "../lib/data";
@@ -9,7 +9,6 @@ import {
   type SignupPhotoSelection,
 } from "../lib/photos";
 import { recordSignupPrivacyConsent, supaEnsureProfile, supaGetProfile } from "../lib/supabase/auth";
-import { Logo } from "./ui";
 
 function Preview({ file, label, main, disabled, remove }: {
   file: File; label: string; main?: boolean; disabled: boolean; remove: () => void;
@@ -117,21 +116,23 @@ export function SignupPhotoPicker({ selection, onChange, disabled }: {
   );
 }
 
-export default function SignupPhotos({ userId }: { userId: string }) {
-  const { refresh, logout, mode } = useAuth();
+export default function RequiredProfilePhotos({ userId, onSaving }: {
+  userId: string;
+  onSaving: (saving: boolean) => void;
+}) {
+  const { refresh, mode } = useAuth();
   const [selection, setSelection] = useState<SignupPhotoSelection>({ main: null, gallery: [] });
   const [consent, setConsent] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const saving = useRef(false);
-  const navigate = useNavigate();
-  const { pathname } = useLocation();
   const db = useBackend();
 
   async function finish() {
     if (saving.current || !consent || !hasRequiredSignupPhotos(selection)) return;
     const files = signupPhotoFiles(selection);
     saving.current = true;
+    onSaving(true);
     setError("");
     setStatus("Checking photos…");
     const uploaded: string[] = [];
@@ -159,39 +160,30 @@ export default function SignupPhotos({ userId }: { userId: string }) {
         }
       }
       await refresh();
-      navigate(pathname === "/onboarding" || pathname === "/register" ? "/onboarding" : "/app", { replace: true });
+      onSaving(false);
     } catch {
       // Only remove fresh, unreferenced uploads. Never delete on an ambiguous commit.
       if (!submitted) await Promise.allSettled(uploaded.map(url => db.deletePhoto(userId, url)));
-      setError("We couldn’t finish registration. Check your connection and try again.");
+      setError("We couldn’t save your profile photos. Check your connection and try again.");
       saving.current = false;
+      onSaving(false);
       setStatus("");
     }
   }
 
   return (
-    <main className="min-h-screen flex items-center justify-center px-4 py-12 relative">
-      <div className="absolute inset-0 auth-ambient-glow pointer-events-none" />
-      <div className="relative w-full max-w-lg">
-        <div className="flex flex-col items-center gap-5 mb-7">
-          <Logo size={52} />
-          <h1 className="font-display text-3xl text-ivory">Your profile photos</h1>
-        </div>
-        <div className="glass-strong glow-border rounded-[1.75rem] p-5 sm:p-8 space-y-5">
-          <SignupPhotoPicker selection={selection} onChange={next => { setSelection(next); setError(""); }} disabled={!!status} />
-          <label className="flex items-start gap-3 text-sm text-ivory-dim">
-            <input type="checkbox" checked={consent} disabled={!!status} onChange={e => setConsent(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#c97e5f]" />
-            <span>I agree to Datevra using my account details and photos to provide my profile, matching and safety features. My profile photos may be viewed by people who can access their image links. Read the <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="text-champagne underline">Privacy Policy</Link> for details and how to withdraw consent.</span>
-          </label>
-          {error && <p role="alert" className="text-sm text-rosegold">{error}</p>}
-          <button type="button" onClick={() => void finish()} disabled={!!status || !consent || !hasRequiredSignupPhotos(selection)}
-            className="btn-gold rounded-full px-8 py-3.5 text-sm font-semibold w-full disabled:opacity-50" aria-live="polite">
-            {status || "Save photos & continue"}
-          </button>
-          <button type="button" disabled={!!status} onClick={async () => { await logout(); navigate("/login", { replace: true }); }}
-            className="w-full text-sm text-mist hover:text-ivory">Sign out</button>
-        </div>
-      </div>
-    </main>
+    <div className="space-y-5">
+      <p className="text-sm text-champagne">Add one profile photo and at least two different gallery photos to unlock Datevra.</p>
+      <SignupPhotoPicker selection={selection} onChange={next => { setSelection(next); setError(""); }} disabled={!!status} />
+      <label className="flex items-start gap-3 text-sm text-ivory-dim">
+        <input type="checkbox" checked={consent} disabled={!!status} onChange={e => setConsent(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#c97e5f]" />
+        <span>I agree to Datevra using my account details and photos to provide my profile, matching and safety features. My profile photos may be viewed by people who can access their image links. Read the <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="text-champagne underline">Privacy Policy</Link> for details and how to withdraw consent.</span>
+      </label>
+      {error && <p role="alert" className="text-sm text-rosegold">{error}</p>}
+      <button type="button" onClick={() => void finish()} disabled={!!status || !consent || !hasRequiredSignupPhotos(selection)}
+        className="btn-gold rounded-full px-8 py-3.5 text-sm font-semibold w-full disabled:opacity-50" aria-live="polite">
+        {status || "Save photos & continue"}
+      </button>
+    </div>
   );
 }

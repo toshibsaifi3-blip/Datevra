@@ -442,6 +442,6 @@ export const FAQS: { q: string; a: string; group: string }[] = [
   {
     group: "Privacy",
     q: "Who can see my profile and photos?",
-    a: "Only other Datevra members can see your discovery profile, and your exact location is never shown — only your city. Booking details are shared only with participants and authorized staff. You can delete your account and data at any time from Settings.",
+    a: "Only other Datevra members can see your discovery profile, and your exact location is never shown — only your city. Booking details are shared only with participants and authorized staff. You can delete your account and data at the bottom of Profile.",
   },
 ];

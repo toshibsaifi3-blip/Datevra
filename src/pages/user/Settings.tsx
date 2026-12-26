@@ -37,9 +37,6 @@ export default function Settings() {
     }
   });
   const [confirmReset, setConfirmReset] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deleteTyped, setDeleteTyped] = useState("");
-  const [deleting, setDeleting] = useState(false);
   const [unblockTarget, setUnblockTarget] = useState<BlockedUserEntry | null>(null);
   const [unblocking, setUnblocking] = useState(false);
 
@@ -97,28 +94,6 @@ export default function Settings() {
     setConfirmReset(false);
     toast("Demo data cleared. You've been signed out.", "rose");
     navigate("/");
-  };
-
-  const doDeleteAccount = async () => {
-    if (deleteTyped.trim().toUpperCase() !== "DELETE") {
-      toast('Please type DELETE to confirm.', "rose");
-      return;
-    }
-    setDeleting(true);
-    try {
-      await db.deleteAccount(me.id);
-      await logout();
-      setConfirmDelete(false);
-      toast("Your account and personal data have been permanently deleted.", "rose");
-      navigate("/");
-    } catch (e) {
-      toast(
-        e instanceof Error ? e.message : "Couldn't delete your account. Please try again or contact support.",
-        "rose",
-      );
-    } finally {
-      setDeleting(false);
-    }
   };
 
   const confirmUnblock = async () => {
@@ -270,7 +245,7 @@ export default function Settings() {
         </section>
       </Reveal>
 
-      {/* Danger zone */}
+      {db.resetDemo && <>
       <Reveal>
         <section className="rounded-3xl p-5 sm:p-6 md:p-8 border border-burgundy-soft/50 bg-burgundy-deep/20">
           <h2 className="font-display text-xl text-ivory mb-2">Danger zone</h2>
@@ -284,15 +259,6 @@ export default function Settings() {
               className="rounded-full px-6 min-h-[44px] text-sm bg-burgundy text-ivory hover:bg-burgundy-soft transition-colors"
             >
               Reset demo data
-            </button>
-            <button
-              onClick={() => {
-                setDeleteTyped("");
-                setConfirmDelete(true);
-              }}
-              className="rounded-full px-6 min-h-[44px] text-sm border border-rose/60 text-rose hover:bg-rose hover:text-white transition-colors"
-            >
-              Delete my account
             </button>
           </div>
         </section>
@@ -313,55 +279,7 @@ export default function Settings() {
         </div>
       </Modal>
 
-      <Modal open={confirmDelete} onClose={() => !deleting && setConfirmDelete(false)} title="Delete your account?">
-        <div className="space-y-4 text-sm text-ivory-dim">
-          <p className="text-rose font-medium">
-            This is permanent and cannot be undone.
-          </p>
-          <p>Deleting your account will permanently remove:</p>
-          <ul className="list-disc pl-5 space-y-1">
-            <li>Your profile, photos, bio, and preferences</li>
-            <li>Your likes, matches, conversations, and messages</li>
-            <li>Your applications, bookings, notifications, and saved items</li>
-            <li>Your membership and subscriptions</li>
-          </ul>
-          <p>
-            Payment records are kept in anonymized form (no name, email, or
-            profile attached) for accounting and legal purposes — they can
-            never be linked back to you.
-          </p>
-          <p>
-            You will be signed out immediately. If you change your mind later, you'll need to
-            create a brand-new account.
-          </p>
-          <Field label='Type DELETE to confirm'>
-            <input
-              className={inputCls}
-              value={deleteTyped}
-              onChange={(e) => setDeleteTyped(e.target.value)}
-              placeholder="DELETE"
-              autoComplete="off"
-              disabled={deleting}
-            />
-          </Field>
-        </div>
-        <div className="flex flex-wrap justify-end gap-3 mt-6">
-          <button
-            onClick={() => setConfirmDelete(false)}
-            disabled={deleting}
-            className="btn-ghost rounded-full px-5 min-h-[44px] text-sm disabled:opacity-50"
-          >
-            Keep my account
-          </button>
-          <button
-            onClick={() => void doDeleteAccount()}
-            disabled={deleting || deleteTyped.trim().toUpperCase() !== "DELETE"}
-            className="rounded-full px-5 min-h-[44px] text-sm bg-rose text-white hover:bg-rose/80 transition-colors disabled:opacity-40"
-          >
-            {deleting ? "Deleting…" : "Yes, delete everything"}
-          </button>
-        </div>
-      </Modal>
+      </>}
       <Modal
         open={!!unblockTarget}
         onClose={() => !unblocking && setUnblockTarget(null)}

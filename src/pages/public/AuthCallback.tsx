@@ -8,7 +8,7 @@ import { supaCompleteOAuthCallback } from "../../lib/supabase/auth";
 /**
  * Dedicated OAuth redirect handler (`/auth/callback`).
  * Exchanges the PKCE authorization code (or ingests hash session tokens),
- * keeps new users at photo setup until their member profile is saved,
+ * sends new users to Profile for their first photos,
  * refreshes AuthContext, and navigates straight to `/app` (or `/admin` for admins).
  */
 export default function AuthCallback() {
@@ -56,7 +56,7 @@ export default function AuthCallback() {
   useEffect(() => {
     if (!completed || !ready) return;
     if (pendingProfileId || profileUnavailable) {
-      navigate("/app", { replace: true });
+      navigate("/profile", { replace: true });
     } else if (session) {
       navigate(session.role === "admin" ? "/admin" : "/app", { replace: true });
     } else {

@@ -147,18 +147,6 @@ export default function Privacy() {
         </section>
       </Reveal>
 
-      {/* Deletion */}
-      <Reveal>
-        <section className="rounded-3xl p-5 sm:p-6 md:p-8 border border-burgundy-soft/50 bg-burgundy-deep/20">
-          <h2 className="font-display text-xl text-ivory mb-2">Delete your account</h2>
-          <p className="text-sm text-ivory-dim mb-5">
-            Head to Settings → Danger zone to request account deletion. Certain records may be retained where legally required.
-          </p>
-          <Link to="/settings" className="rounded-full px-6 min-h-[44px] text-sm bg-burgundy text-ivory hover:bg-burgundy-soft transition-colors inline-flex items-center">
-            Go to Settings
-          </Link>
-        </section>
-      </Reveal>
     </div>
   );
 }

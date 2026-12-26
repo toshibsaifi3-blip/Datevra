@@ -338,19 +338,15 @@ async function deletePhoto(userId: string, photoUrl: string): Promise<void> {
   if (res.error) throw new Error(`Couldn't delete the photo: ${res.error.message}`);
 }
 
-/**
- * Permanently delete the caller's own account via the
- * delete_own_account() SECURITY DEFINER function (migration 005).
- * The userId argument must match the signed-in user — defense in depth
- * on top of the function's own auth.uid() check.
- */
+/** Bind the confirmation to the displayed account, including across tab/session changes. */
 async function deleteAccount(userId: string): Promise<void> {
-  const uid = await me().catch(() => null);
-  if (!uid || uid !== userId) {
-    throw new Error("You can only delete your own account.");
-  }
-  const res = await sb().rpc("delete_own_account");
-  if (res.error) throw new Error(`Couldn't delete your account: ${res.error.message}`);
+  const { data: { session } } = await sb().auth.getSession();
+  if (!session || session.user.id !== userId) throw new Error("Please sign in again.");
+  const { data, error } = await sb().functions.invoke("delete-own-account", {
+    headers: { Authorization: `Bearer ${session.access_token}` },
+    body: { confirmation: "DELETE", expectedUserId: userId },
+  });
+  if (error || data?.deleted !== true) throw new Error("Account deletion could not be confirmed.");
 }
 
 async function getPrefs(userId: string): Promise<MatchPreferences> {

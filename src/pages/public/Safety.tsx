@@ -93,7 +93,7 @@ export default function Safety() {
             { n: "1", t: "Block instantly", b: "Blocked members can't see your profile, message you, or appear in your discovery. They are never told you blocked them." },
             { n: "2", t: "Report with context", b: "Choose a reason and add details. Reports go straight to our human moderation team — never an auto-dismiss bot." },
             { n: "3", t: "We review every report", b: "Our team reviews each report individually and can warn, restrict or permanently remove accounts that break community guidelines." },
-            { n: "4", t: "Delete your data anytime", b: "You can delete your account and personal data from Settings whenever you choose. No dark patterns, no retention tricks." },
+            { n: "4", t: "Delete your data anytime", b: "You can delete your account and personal data at the bottom of Profile. Some records may be retained as described in the Privacy Policy." },
           ].map((s, i) => (
             <Reveal key={s.n} delay={i * 0.06}>
               <div className="glass rounded-2xl p-5 sm:p-6 flex gap-4 sm:gap-5 items-start">

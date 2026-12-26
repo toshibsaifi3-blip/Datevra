@@ -18,6 +18,11 @@ import {
   useToast,
 } from "../../components/ui";
 import { useDbRefresh } from "./shared";
+import RequiredProfilePhotos from "../../components/SignupPhotos";
+import DeleteAccount from "../../components/DeleteAccount";
+import { getSupabase } from "../../lib/supabase";
+import { mapProfile } from "../../lib/supabase/mappers";
+import { getUser as demoUser } from "../../lib/mockDb";
 import PhotoManager from "../../components/PhotoManager";
 import MembershipProfileHeroCard from "../../components/MembershipProfileHeroCard";
 import { TierAccentBar } from "../../components/MembershipTierBadge";
@@ -134,13 +139,43 @@ function SectionTitle({ kicker, title, sub }: { kicker: string; title: string; s
 }
 
 export default function Profile() {
-  const { user, refresh } = useAuth();
+  const { user: member, refresh, logout, pendingProfileId, mode, isAdmin } = useAuth();
+  const pending = Boolean(pendingProfileId);
+  const [draft, setDraft] = useState<typeof member>(() =>
+    mode === "demo" && pendingProfileId ? demoUser(pendingProfileId) ?? null : null,
+  );
+  const [draftError, setDraftError] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  useEffect(() => {
+    if (!pendingProfileId || mode === "demo") return;
+    // Display only. No profile, member session or permissions are granted by metadata.
+    let active = true;
+    void getSupabase()?.auth.getSession().then(({ data }) => {
+      const u = data.session?.user;
+      if (!active) return;
+      if (!u || u.id !== pendingProfileId) {
+        setDraftError(true);
+        void refresh();
+        return;
+      }
+      const m = u.user_metadata ?? {};
+      const name = String(m.full_name || m.name || "Member").trim().split(/\s+/);
+      setDraft(mapProfile({
+        id: u.id, first_name: m.first_name || m.given_name || name[0],
+        last_name: m.last_name || m.family_name || name.slice(1).join(" "),
+        age: Number(m.age) || 0, city: m.city, created_at: u.created_at,
+        gender: m.gender, interested_in: m.interested_in, photos: [],
+      }));
+    }).catch(() => { if (active) setDraftError(true); });
+    return () => { active = false; };
+  }, [pendingProfileId, mode, refresh]);
+  const user = pending ? draft : member;
   const { toast } = useToast();
   const db = useBackend();
-  const tick = useDbRefresh("profiles", "subscriptions", "payments");
+  const tick = useDbRefresh(...(pending ? [] : ["profiles", "subscriptions", "payments"] as const));
   const { data: activeSub } = useAsync(
     async (b): Promise<Subscription | undefined> =>
-      user ? b.activeSubscription(user.id) : undefined,
+      !pending && user ? b.activeSubscription(user.id) : undefined,
     [user, tick],
     undefined as Subscription | undefined,
   );
@@ -176,7 +211,14 @@ export default function Profile() {
     setOnline(user.online);
   }, [user]);
 
-  if (!user) return null;
+  if (!user && draftError) return (
+    <div role="alert" className="p-6 text-center">
+      <p>We couldn’t load your profile.</p>
+      <button type="button" className="min-h-[44px] underline" onClick={() => window.location.reload()}>Try again</button>
+      <button type="button" className="ml-4 min-h-[44px]" onClick={() => void logout()}>Sign out</button>
+    </div>
+  );
+  if (!user) return pending ? <p className="p-6 text-center" role="status">Loading profile…</p> : null;
 
   const displayName = [firstName || user.firstName, lastName].filter(Boolean).join(" ");
 
@@ -199,6 +241,7 @@ export default function Profile() {
   };
 
   const save = async () => {
+    if (pending) return;
     const errs = validateBasicIdentity(firstName, Number(age));
     if (errs.firstName || errs.age) {
       toast(errs.firstName || errs.age || "Please check your profile details.", "rose");
@@ -250,7 +293,13 @@ export default function Profile() {
   });
 
   return (
-    <div className="relative max-w-4xl mx-auto px-0 sm:px-4 py-2 sm:py-6 overflow-x-clip">
+    <div className={`relative max-w-4xl mx-auto sm:px-4 py-2 sm:py-6 overflow-x-clip ${pending ? "px-4" : "px-0"}`}>
+      {pending && (
+        <div className="relative z-10 flex items-center justify-between mb-4">
+          <h1 className="font-display text-2xl text-ivory">My profile</h1>
+          <button type="button" disabled={photoBusy} className="text-sm text-mist min-h-[44px]" onClick={() => void logout()}>Sign out</button>
+        </div>
+      )}
       {/* dreamy ambience */}
       <div className="pointer-events-none absolute -top-24 -left-24 h-96 w-96 rounded-full bg-burgundy/30 blur-[120px] animate-aura-shift" />
       <div className="pointer-events-none absolute top-1/3 -right-32 h-80 w-80 rounded-full bg-rosegold/10 blur-[120px]" />
@@ -272,7 +321,8 @@ export default function Profile() {
           subscription={activeSub}
           avatarName={firstName || user.firstName}
           displayName={displayName}
-          age={age}
+          age={pending ? user.age : age}
+          awaitingPhotos={pending}
           completeness={liveCompleteness}
           className="mb-8"
           accentBar={<TierAccentBar tier={myTier} />}
@@ -298,21 +348,24 @@ export default function Profile() {
       </Reveal>
 
       {/* photo showcase + manager */}
-      <Reveal delay={0.05}>
+      {!pending && <Reveal delay={0.05}>
         <section className="mb-8">
           <PhotoShowcase photos={user.photos} name={displayName} />
         </section>
-      </Reveal>
+      </Reveal>}
 
       <Reveal delay={0.08}>
         <div className="glass rounded-[2rem] p-5 sm:p-6 md:p-8 mb-8 relative overflow-hidden">
           <div className="absolute -bottom-20 -left-20 h-56 w-56 rounded-full bg-burgundy/25 blur-[90px]" />
           <div className="relative">
-            <PhotoManager />
+            {pendingProfileId
+              ? <RequiredProfilePhotos userId={pendingProfileId} onSaving={setPhotoBusy} />
+              : <PhotoManager />}
           </div>
         </div>
       </Reveal>
 
+      <div inert={pending} className={pending ? "opacity-60" : undefined}>
       {/* about */}
       <Reveal>
         <section className="glass rounded-[2rem] p-5 sm:p-6 md:p-8 mb-8 relative overflow-hidden">
@@ -479,6 +532,8 @@ export default function Profile() {
         </section>
       </Reveal>
 
+      </div>
+      {!pending && <>
       {/* save */}
       <Reveal>
         <div className="flex justify-end mb-10">
@@ -500,7 +555,7 @@ export default function Profile() {
             <div className="absolute -top-10 -right-10 h-32 w-32 rounded-full bg-rosegold/10 blur-[60px]" />
             <p className="text-[0.7rem] uppercase tracking-[0.25em] text-rosegold mb-2">Account</p>
             <p className="font-display text-xl text-ivory">Settings & data</p>
-            <p className="text-sm text-mist mt-1">Notifications, sign-out, and account deletion live here.</p>
+            <p className="text-sm text-mist mt-1">Notifications and sign-out.</p>
           </Link>
           <Link to="/settings/privacy" className="glass rounded-3xl p-6 card-hover block relative overflow-hidden">
             <div className="absolute -top-10 -right-10 h-32 w-32 rounded-full bg-champagne/10 blur-[60px]" />
@@ -510,6 +565,8 @@ export default function Profile() {
           </Link>
         </div>
       </Reveal>
+      </>}
+      {!isAdmin && <DeleteAccount key={user.id} userId={user.id} disabled={photoBusy || saving} />}
     </div>
   );
 }
