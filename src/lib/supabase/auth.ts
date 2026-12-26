@@ -5,8 +5,10 @@ import {
   MEMBER_PROFILE_COLUMNS,
   MEMBER_PROFILE_COLUMNS_BASE,
   mapProfile,
+  profileCompleteness,
   unmapPrefs,
 } from "./mappers";
+import { validSignupPhotoCount } from "../photos";
 import type { UserProfile } from "../types";
 
 export interface AuthResult {
@@ -46,42 +48,27 @@ export async function supaGetProfile(userId: string): Promise<UserProfile | null
       .eq("id", userId)
       .maybeSingle();
   }
-  if (res.error || !res.data) return null;
+  if (res.error) throw new Error("Could not load your profile. Please try again.");
+  if (!res.data) return null;
   return mapProfile(res.data as Record<string, unknown>);
 }
 
 const ensureProfileInFlight = new Map<string, Promise<UserProfile | null>>();
 
-/**
- * Ensures an authenticated Supabase user (Email or Google OAuth, plus any pre-existing accounts)
- * has a corresponding `profiles` + `match_preferences` row.
- * Uses in-flight deduplication and idempotent upserts (`ignoreDuplicates: true`) so existing
- * accounts are never overwritten or duplicated, even across concurrent auth events.
- */
+/** Sign-in alone never provisions a member. Only finish-registration supplies uploads. */
 export async function supaEnsureProfile(
   userId: string,
-  overrides?: Partial<SupaSignUpInput>,
+  photos: string[] = [],
 ): Promise<UserProfile | null> {
-  const existingPromise = ensureProfileInFlight.get(userId);
-  if (existingPromise && !overrides?.phone) {
-    return existingPromise;
+  if (!validSignupPhotoCount(photos.length) || new Set(photos).size !== photos.length) {
+    return supaGetProfile(userId);
   }
-
+  const existingPromise = ensureProfileInFlight.get(userId);
+  if (existingPromise) return existingPromise;
   const run = (async (): Promise<UserProfile | null> => {
     const c = client();
     const existing = await supaGetProfile(userId);
-    if (existing) {
-      const cleanOverridePhone = overrides?.phone?.trim() || "";
-      if (cleanOverridePhone) {
-        // Backfill phone server-side only when null/empty so phone is never fetched to the client.
-        await c
-          .from("profiles")
-          .update({ phone: cleanOverridePhone, last_active: new Date().toISOString() })
-          .eq("id", userId)
-          .or("phone.is.null,phone.eq.");
-      }
-      return existing;
-    }
+    if (existing) return existing;
 
     const { data: userRes } = await c.auth.getUser();
     const authUser = userRes.user;
@@ -94,40 +81,34 @@ export async function supaEnsureProfile(
       "";
     const nameParts = fullName ? fullName.split(/\s+/) : [];
     const firstName =
-      overrides?.firstName?.trim() ||
       (typeof meta.first_name === "string" && meta.first_name.trim()) ||
       (typeof meta.given_name === "string" && meta.given_name.trim()) ||
       nameParts[0] ||
       "Member";
     const lastName =
-      overrides?.lastName?.trim() ||
       (typeof meta.last_name === "string" && meta.last_name.trim()) ||
       (typeof meta.family_name === "string" && meta.family_name.trim()) ||
       (nameParts.length > 1 ? nameParts.slice(1).join(" ") : "");
     const rawPhone =
-      overrides?.phone?.trim() ||
       (typeof meta.phone === "string" && meta.phone.trim()) ||
       "";
     const phone: string | null = rawPhone || null;
     const email =
-      overrides?.email?.trim().toLowerCase() ||
       authUser.email?.trim().toLowerCase() ||
       `${userId}@member.datevra.local`;
-    const rawAge = Number(overrides?.age ?? meta.age);
+    const rawAge = Number(meta.age);
     const safeAge = Number.isFinite(rawAge) && rawAge >= 18 && rawAge <= 100 ? rawAge : 18;
-    const rawGender = overrides?.gender ?? (meta.gender as UserProfile["gender"]);
+    const rawGender = meta.gender as UserProfile["gender"];
     const gender: UserProfile["gender"] =
       rawGender === "woman" || rawGender === "man" || rawGender === "nonbinary"
         ? rawGender
         : "woman";
-    const rawInterestedIn =
-      overrides?.interestedIn ?? (meta.interested_in as UserProfile["interestedIn"]);
+    const rawInterestedIn = meta.interested_in as UserProfile["interestedIn"];
     const interestedIn: UserProfile["interestedIn"] =
       rawInterestedIn === "women" || rawInterestedIn === "men" || rawInterestedIn === "everyone"
         ? rawInterestedIn
         : "everyone";
     const city =
-      overrides?.city?.trim() ||
       (typeof meta.city === "string" && meta.city.trim()) ||
       "Mumbai";
 
@@ -139,7 +120,8 @@ export async function supaEnsureProfile(
       gender,
       interested_in: interestedIn,
       city,
-      profile_complete: 35,
+      photos,
+      profile_complete: profileCompleteness({ bio: "", relationshipIntent: "", city, interests: [], photos }),
       last_active: new Date().toISOString(),
     };
 
@@ -160,7 +142,7 @@ export async function supaEnsureProfile(
       // If a concurrent request or pre-existing row already created the profile, retrieve it.
       const fallbackExisting = await supaGetProfile(userId);
       if (fallbackExisting) return fallbackExisting;
-      console.warn("[auth] Could not provision profile row:", pErr.message);
+      if (!pErr.code) throw new Error("Profile save could not be confirmed.");
       return null;
     }
 
@@ -207,10 +189,6 @@ export async function supaSignIn(
   const uid = data.user?.id;
   if (!uid) return { ok: false, error: "Sign-in failed. Please try again." };
 
-  const profile = await supaEnsureProfile(uid, { email: cleanEmail });
-  if (!profile) {
-    return { ok: false, error: "Signed in, but your profile could not be loaded. Contact support." };
-  }
   return { ok: true, userId: uid };
 }
 
@@ -280,40 +258,11 @@ export async function supaSignUp(input: SupaSignUpInput): Promise<AuthResult> {
   }
 
   // No session yet → email OTP confirmation via Resend SMTP is pending.
-  // Profile row is created only after email OTP verification succeeds.
+  // Profile creation also requires successful uploads after authentication.
   if (!data.session) {
     return { ok: true, userId: uid, needsVerification: true };
   }
 
-  const { error: pErr } = await c.from("profiles").insert({
-    id: uid,
-    email,
-    first_name: input.firstName.trim(),
-    last_name: lastName,
-    phone,
-    age: input.age,
-    gender: input.gender,
-    interested_in: input.interestedIn,
-    city: input.city,
-    profile_complete: 35,
-    last_active: new Date().toISOString(),
-  });
-  if (pErr) {
-    await c.auth.signOut();
-    return { ok: false, error: "Account created, but the profile could not be saved. Please contact support." };
-  }
-  await c.from("match_preferences").insert({
-    user_id: uid,
-    ...unmapPrefs({
-      ageMin: 18,
-      ageMax: 60,
-      interestedIn: input.interestedIn,
-      cities: [input.city],
-      maxDistanceKm: 50,
-      relationshipIntents: [],
-      minSharedInterests: 1,
-    }),
-  });
   return { ok: true, userId: uid };
 }
 
@@ -439,7 +388,7 @@ export async function supaSignInWithOAuth(
 /**
  * Completes the Google OAuth redirect callback on `/auth/callback`.
  * Handles both PKCE (`?code=...`) and implicit hash tokens (`#access_token=...`),
- * ensures the member's `profiles` and `match_preferences` rows exist without duplicates,
+ * checks for an existing member without creating a profile,
  * and strips sensitive callback parameters from browser history.
  */
 export async function supaCompleteOAuthCallback(): Promise<AuthResult> {
@@ -510,12 +459,11 @@ export async function supaCompleteOAuthCallback(): Promise<AuthResult> {
     };
   }
 
-  const profile = await supaEnsureProfile(userId);
-  if (!profile) {
-    return {
-      ok: false,
-      error: "Signed in with Google, but your profile could not be loaded. Please try again or contact support.",
-    };
+  // A missing profile is expected for a new Google sign-in.
+  try {
+    await supaEnsureProfile(userId);
+  } catch {
+    return { ok: false, error: "Could not load your profile. Please try again." };
   }
 
   return { ok: true, userId };
@@ -535,19 +483,13 @@ export async function supaSendPasswordReset(email: string): Promise<AuthResult> 
   return { ok: true };
 }
 
-/**
- * Verify the 6-digit email OTP sent at signup via Resend SMTP. On success Supabase creates
- * a session; we then create the profile (including the mandatory phone contact field) +
- * match preferences so the user lands authenticated without creating duplicates.
- */
+/** Verify the email identity. The signup metadata is read after photo upload. */
 export async function supaVerifySignupOtp(
   email: string,
   token: string,
-  profile: Omit<SupaSignUpInput, "email" | "password">,
 ): Promise<AuthResult> {
   const c = client();
   const cleanEmail = email.trim().toLowerCase();
-  const cleanPhone = profile.phone.trim();
   const { data, error } = await c.auth.verifyOtp({
     email: cleanEmail,
     token: token.trim(),
@@ -557,46 +499,6 @@ export async function supaVerifySignupOtp(
   const uid = data.user?.id;
   if (!uid) return { ok: false, error: "Verification failed. Please try again." };
 
-  // Create profile if missing (idempotent — safe on double-verify).
-  const existing = await supaGetProfile(uid);
-  if (!existing) {
-    const { error: pErr } = await c.from("profiles").insert({
-      id: uid,
-      email: cleanEmail,
-      first_name: profile.firstName.trim(),
-      last_name: profile.lastName?.trim() || "",
-      phone: cleanPhone,
-      age: profile.age,
-      gender: profile.gender,
-      interested_in: profile.interestedIn,
-      city: profile.city,
-      profile_complete: 35,
-      last_active: new Date().toISOString(),
-    });
-    if (pErr) {
-      await c.auth.signOut();
-      return { ok: false, error: "Verified, but your profile could not be saved. Please contact support." };
-    }
-    await c.from("match_preferences").insert({
-      user_id: uid,
-      ...unmapPrefs({
-        ageMin: 18,
-        ageMax: 60,
-        interestedIn: profile.interestedIn,
-        cities: [profile.city],
-        maxDistanceKm: 50,
-        relationshipIntents: [],
-        minSharedInterests: 1,
-      }),
-    });
-  } else if (cleanPhone) {
-    // Backfill phone server-side only when null/empty without exposing phone to the client.
-    await c
-      .from("profiles")
-      .update({ phone: cleanPhone, last_active: new Date().toISOString() })
-      .eq("id", uid)
-      .or("phone.is.null,phone.eq.");
-  }
   return { ok: true, userId: uid };
 }
 

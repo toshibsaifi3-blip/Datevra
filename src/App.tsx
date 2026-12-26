@@ -1,7 +1,7 @@
 import { Suspense, lazy, type ReactNode } from "react";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import { motion } from "framer-motion";
-import { AuthProvider } from "./context/AuthContext";
+import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ToastProvider, Logo, BrandWordmark } from "./components/ui";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import PresenceController from "./components/PresenceController";
@@ -114,6 +114,25 @@ function Splash({ children }: { children: ReactNode }) {
   return <SplashLayout>{children}</SplashLayout>;
 }
 
+const SignupPhotos = lazy(() => import("./components/SignupPhotos"));
+
+function RegistrationGate({ children }: { children: ReactNode }) {
+  const { pendingProfileId, profileUnavailable, refresh, logout } = useAuth();
+  const { pathname } = useLocation();
+  if (pathname === "/auth/callback" || pathname === "/reset-password") return children;
+  if (profileUnavailable) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-5 p-5">
+        <p role="alert">We couldn’t load your profile.</p>
+        <button className="btn-gold rounded-full px-6 py-3" onClick={() => void refresh()}>Try again</button>
+        <button onClick={() => void logout()}>Sign out</button>
+      </div>
+    );
+  }
+  if (pendingProfileId) return <SignupPhotos key={pendingProfileId} userId={pendingProfileId} />;
+  return children;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -123,6 +142,7 @@ export default function App() {
           <ScrollToTop />
           <ErrorBoundary>
           <Suspense fallback={<BrandedLoader />}>
+            <RegistrationGate>
             <Routes>
               {/* public */}
               <Route element={<PublicLayout />}>
@@ -203,6 +223,7 @@ export default function App() {
 
               <Route path="*" element={<NotFound />} />
             </Routes>
+            </RegistrationGate>
           </Suspense>
           </ErrorBoundary>
         </ToastProvider>

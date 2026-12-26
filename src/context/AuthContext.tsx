@@ -15,10 +15,10 @@ import {
   logout as mockLogout,
   onEvent as mockOnEvent,
   register as mockRegister,
+  updateUser as mockUpdateUser,
 } from "../lib/mockDb";
 import {
   hasPendingOAuthCallback,
-  supaEnsureProfile,
   supaGetProfile,
   supaGetUserId,
   supaOnAuthChange,
@@ -33,6 +33,7 @@ import {
   type SupaSignUpInput,
 } from "../lib/supabase/auth";
 import { getSupabase, isSupabaseConfigured } from "../lib/supabase";
+import { validSignupPhotoCount, validatePhotoFile } from "../lib/photos";
 import { backendMode, type Session } from "../lib/data";
 import { runLogoutPresenceCleanup } from "../lib/presenceSession";
 import type { UserProfile } from "../lib/types";
@@ -78,11 +79,13 @@ interface AuthContextValue {
   mode: "demo" | "supabase";
   login: (email: string, password: string) => Promise<AuthResult>;
   loginWithOAuth: (provider: "google") => Promise<AuthResult>;
-  register: (input: SupaSignUpInput) => Promise<AuthResult>;
+  pendingProfileId: string | null;
+  profileUnavailable: boolean;
+  signupFiles: File[];
+  register: (input: SupaSignUpInput, files: File[]) => Promise<AuthResult>;
   verifySignupOtp: (
     email: string,
     token: string,
-    profile: Omit<SupaSignUpInput, "email" | "password">,
   ) => Promise<AuthResult>;
   resendSignupOtp: (email: string) => Promise<AuthResult>;
   updatePassword: (password: string) => Promise<AuthResult>;
@@ -120,6 +123,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [ready, setReady] = useState(false);
+  const [pendingProfileId, setPendingProfileId] = useState<string | null>(null);
+  const [profileUnavailable, setProfileUnavailable] = useState(false);
+  const [draft, setDraft] = useState<{ uid: string; files: File[] } | null>(null);
   const refreshSeqRef = useRef(0);
   const mode = backendMode();
 
@@ -136,6 +142,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const uid = await supaGetUserId();
     if (seq !== refreshSeqRef.current) return;
     if (!uid) {
+      setPendingProfileId(null);
+      setProfileUnavailable(false);
       setSession(null);
       setUser(null);
       // If an OAuth PKCE/hash callback is still being exchanged in the URL, wait for the
@@ -145,12 +153,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       return;
     }
-    let [profile, role] = await Promise.all([supaGetProfile(uid), supaRole(uid)]);
+    const [result, role] = await Promise.all([
+      supaGetProfile(uid).then(profile => ({ profile, failed: false }), () => ({ profile: null, failed: true })),
+      supaRole(uid),
+    ]);
     if (seq !== refreshSeqRef.current) return;
+    const { profile, failed } = result;
+    setProfileUnavailable(failed);
+    setPendingProfileId(!profile && !failed ? uid : null);
     if (!profile) {
-      profile = await supaEnsureProfile(uid);
-      if (seq !== refreshSeqRef.current) return;
+      setUser(null);
+      setSession(null);
+      setReady(true);
+      return;
     }
+    setDraft(null);
     const finalRole: "user" | "admin" = role === "admin" || Boolean(profile?.isAdmin) ? "admin" : "user";
     setSession({ userId: uid, role: finalRole });
     setUser(profile);
@@ -241,19 +258,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const register = useCallback(
-    async (input: SupaSignUpInput): Promise<AuthResult> => {
+    async (input: SupaSignUpInput, files: File[]): Promise<AuthResult> => {
+      if (!validSignupPhotoCount(files.length) || files.some(validatePhotoFile)) {
+        return { ok: false, error: "Choose at least two valid profile photos." };
+      }
       if (!isSupabaseConfigured) {
         const r = mockRegister(input);
-        if (r.ok) await refresh();
+        if (r.ok) {
+          mockUpdateUser(r.session.userId, { photos: files.map(f => URL.createObjectURL(f)) });
+          await refresh();
+        }
         return r.ok ? { ok: true } : { ok: false, error: r.error };
       }
       const r = await supaSignUp(input);
       if (!r.ok) return { ok: false, error: r.error ?? "Sign-up failed." };
+      if (r.userId) setDraft({ uid: r.userId, files });
       if (r.needsVerification) {
         return {
           ok: true,
           notice:
-            "Account created — please check your email for the 6-digit verification code.",
+            "Please check your email for the 6-digit verification code.",
         };
       }
       await refresh();
@@ -266,12 +290,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (
       email: string,
       token: string,
-      profile: Omit<SupaSignUpInput, "email" | "password">,
     ): Promise<AuthResult> => {
       if (!isSupabaseConfigured) {
         return { ok: false, error: "Email verification needs a live connection." };
       }
-      const r = await supaVerifySignupOtp(email, token, profile);
+      const r = await supaVerifySignupOtp(email, token);
       if (!r.ok) return { ok: false, error: r.error ?? "Verification failed." };
       await refresh();
       return { ok: true };
@@ -309,6 +332,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       /* never block sign-out if presence cleanup fails */
     }
+    ++refreshSeqRef.current;
+    setDraft(null);
+    setPendingProfileId(null);
+    setProfileUnavailable(false);
     setSession(null);
     setUser(null);
     if (!isSupabaseConfigured) {
@@ -336,6 +363,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       session,
       user,
+      pendingProfileId,
+      profileUnavailable,
+      signupFiles: draft && draft.uid === pendingProfileId ? draft.files : [],
       isAdmin: session?.role === "admin",
       isDesignatedAdminOnly: isDesignatedAdminSession(session),
       ready,
@@ -353,6 +383,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [
       session,
       user,
+      pendingProfileId,
+      profileUnavailable,
+      draft,
       ready,
       mode,
       login,

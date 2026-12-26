@@ -60,3 +60,32 @@ export function storagePathFromUrl(photoUrl: string, bucket = "profile-photos"):
     return null;
   }
 }
+
+export const MIN_SIGNUP_PHOTOS = 2;
+
+export function validSignupPhotoCount(count: number): boolean {
+  return Number.isInteger(count) && count >= MIN_SIGNUP_PHOTOS && count <= MAX_PHOTOS;
+}
+
+export async function checkSignupFiles(files: File[]): Promise<void> {
+  if (files.length > MAX_PHOTOS) throw new Error("Choose up to six photos.");
+  const seen = new Set<string>();
+  for (const file of files) {
+    const problem = validatePhotoFile(file);
+    if (problem) throw new Error(problem);
+    const fingerprint = new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())).join("-");
+    if (seen.has(fingerprint)) throw new Error("Choose different photos. This one is already selected.");
+    seen.add(fingerprint);
+    const preview = URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      image.src = preview;
+      await image.decode();
+      if (!image.naturalWidth || !image.naturalHeight) throw new Error();
+    } catch {
+      throw new Error("This image couldn’t be opened. Choose another photo.");
+    } finally {
+      URL.revokeObjectURL(preview);
+    }
+  }
+}

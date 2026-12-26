@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Field, Logo, inputCls } from "../../components/ui";
+import { SignupPhotoPicker } from "../../components/SignupPhotos";
+import { validSignupPhotoCount } from "../../lib/photos";
 import { IndiaLocationPicker } from "../../components/IndiaLocationPicker";
 import { CITIES } from "../../data/seed";
 import { hasStoredAuthHint, useAuth } from "../../context/AuthContext";
@@ -36,7 +38,7 @@ export default function Register() {
   const [email, setEmail] = useState("");
   const [countryCode, setCountryCode] = useState(DEFAULT_COUNTRY_CODE);
   const [phoneDigits, setPhoneDigits] = useState("");
-  const [validatedPhoneE164, setValidatedPhoneE164] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
   const [password, setPassword] = useState("");
   const [age, setAge] = useState("");
   const [gender, setGender] = useState<Gender>("woman");
@@ -113,6 +115,7 @@ export default function Register() {
     if (ageNum < 18 || ageNum > 100) {
       return setError("You must be between 18 and 100 to join Datevra.");
     }
+    if (!validSignupPhotoCount(files.length)) return setError("Choose at least two photos.");
     if (!terms) return setError("Please accept the Terms of Service to continue.");
 
     setBusy(true);
@@ -128,14 +131,13 @@ export default function Register() {
         gender,
         interestedIn,
         city,
-      });
+      }, files);
       if (!r.ok) {
         setError(r.error);
         return;
       }
       if (r.notice) {
         // Email OTP sent via Supabase Auth + Resend SMTP — verify before completing registration.
-        setValidatedPhoneE164(contactCheck.phoneE164);
         setStep("otp");
         setCode("");
         setOtpError("");
@@ -159,15 +161,7 @@ export default function Register() {
     setOtpBusy(true);
     setOtpError("");
     try {
-      const r = await verifySignupOtp(email.trim().toLowerCase(), token, {
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
-        phone: validatedPhoneE164,
-        age: Number(age),
-        gender,
-        interestedIn,
-        city,
-      });
+      const r = await verifySignupOtp(email.trim().toLowerCase(), token);
       if (!r.ok) {
         setOtpError(r.error);
         return;
@@ -213,7 +207,7 @@ export default function Register() {
           <p className="text-sm text-ivory-dim/80 mt-2 break-words">
             {step === "otp"
               ? `We sent a 6-digit email verification code to ${email.trim()}.`
-              : "Free to join · 18+ only · takes two minutes"}
+              : "Free to join · 18+ only · 2 photos required"}
           </p>
         </div>
 
@@ -451,6 +445,8 @@ export default function Register() {
               />
             </Field>
 
+            <SignupPhotoPicker files={files} onChange={setFiles} disabled={busy || oauthBusy !== null} />
+
             <label className="flex items-start gap-3 text-sm text-ivory-dim/85 cursor-pointer">
               <input
                 type="checkbox"
@@ -495,7 +491,7 @@ export default function Register() {
 
             <button
               type="submit"
-              disabled={busy || oauthBusy !== null}
+              disabled={busy || oauthBusy !== null || !validSignupPhotoCount(files.length)}
               className="btn-gold rounded-full px-8 py-3.5 min-h-[48px] text-sm font-semibold w-full disabled:opacity-60"
             >
               {busy ? "Sending verification code…" : "Send Email Verification Code"}
