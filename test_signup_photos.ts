@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { checkSignupFiles, validSignupPhotoCount } from "./src/lib/photos";
+import { checkSignupFiles, validSignupPhotoCount, hasRequiredSignupPhotos, signupPhotoFiles } from "./src/lib/photos";
 
 describe("Datevra signup photos", () => {
-  it("requires two to six photos", () => {
-    for (const n of [0, 1, 7, -1, NaN, 1.5]) assert.equal(validSignupPhotoCount(n), false);
-    for (const n of [2, 3, 4, 5, 6]) assert.equal(validSignupPhotoCount(n), true);
+  it("requires three to six photos", () => {
+    for (const n of [0, 1, 2, 7, -1, NaN, 1.5]) assert.equal(validSignupPhotoCount(n), false);
+    for (const n of [3, 4, 5, 6]) assert.equal(validSignupPhotoCount(n), true);
+  });
+  it("requires a separate main photo and two additional gallery photos, keeping the main first", () => {
+    const a = new File(["main"], "main.png", { type: "image/png" });
+    const b = new File(["gallery 1"], "gallery1.png", { type: "image/png" });
+    const c = new File(["gallery 2"], "gallery2.png", { type: "image/png" });
+    assert.equal(hasRequiredSignupPhotos({ main: null, gallery: [a, b, c] }), false);
+    assert.equal(hasRequiredSignupPhotos({ main: a, gallery: [b] }), false);
+    assert.equal(hasRequiredSignupPhotos({ main: a, gallery: [b, c] }), true);
+    assert.deepEqual(signupPhotoFiles({ main: a, gallery: [b, c] }), [a, b, c]);
+    assert.equal(hasRequiredSignupPhotos({ main: a, gallery: [b, c, b, c, b, c] }), false);
   });
   it("rejects invalid uploads before creating any member record", async () => {
     await assert.rejects(checkSignupFiles([new File([], "empty.jpg", { type: "image/jpeg" })]), /empty/);

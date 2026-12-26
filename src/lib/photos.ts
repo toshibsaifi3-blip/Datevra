@@ -61,7 +61,23 @@ export function storagePathFromUrl(photoUrl: string, bucket = "profile-photos"):
   }
 }
 
-export const MIN_SIGNUP_PHOTOS = 2;
+export const MIN_SIGNUP_GALLERY_PHOTOS = 2;
+export const MIN_SIGNUP_PHOTOS = 1 + MIN_SIGNUP_GALLERY_PHOTOS;
+export const MAX_SIGNUP_GALLERY_PHOTOS = MAX_PHOTOS - 1;
+export const SIGNUP_PHOTO_REQUIRED_MESSAGE = "Add one profile photo and at least two gallery photos.";
+
+export type SignupPhotoSelection = { main: File | null; gallery: File[] };
+
+/** The existing profile model stores the primary photo at index 0. */
+export function signupPhotoFiles(selection: SignupPhotoSelection): File[] {
+  return selection.main ? [selection.main, ...selection.gallery] : [...selection.gallery];
+}
+
+export function hasRequiredSignupPhotos(selection: SignupPhotoSelection): boolean {
+  return !!selection.main &&
+    selection.gallery.length >= MIN_SIGNUP_GALLERY_PHOTOS &&
+    selection.gallery.length <= MAX_SIGNUP_GALLERY_PHOTOS;
+}
 
 export function validSignupPhotoCount(count: number): boolean {
   return Number.isInteger(count) && count >= MIN_SIGNUP_PHOTOS && count <= MAX_PHOTOS;

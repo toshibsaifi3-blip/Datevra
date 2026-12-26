@@ -33,7 +33,7 @@ import {
   type SupaSignUpInput,
 } from "../lib/supabase/auth";
 import { getSupabase, isSupabaseConfigured } from "../lib/supabase";
-import { validSignupPhotoCount, validatePhotoFile } from "../lib/photos";
+import { validSignupPhotoCount, validatePhotoFile, SIGNUP_PHOTO_REQUIRED_MESSAGE } from "../lib/photos";
 import { backendMode, type Session } from "../lib/data";
 import { runLogoutPresenceCleanup } from "../lib/presenceSession";
 import type { UserProfile } from "../lib/types";
@@ -260,7 +260,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const register = useCallback(
     async (input: SupaSignUpInput, files: File[]): Promise<AuthResult> => {
       if (!validSignupPhotoCount(files.length) || files.some(validatePhotoFile)) {
-        return { ok: false, error: "Choose at least two valid profile photos." };
+        return { ok: false, error: SIGNUP_PHOTO_REQUIRED_MESSAGE };
       }
       if (!isSupabaseConfigured) {
         const r = mockRegister(input);

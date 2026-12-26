@@ -3,12 +3,16 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { ImagePlus, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useBackend } from "../lib/data";
-import { ACCEPTED_PHOTO_TYPES, checkSignupFiles, MAX_PHOTOS, validSignupPhotoCount } from "../lib/photos";
+import {
+  ACCEPTED_PHOTO_TYPES, checkSignupFiles, MAX_SIGNUP_GALLERY_PHOTOS,
+  MIN_SIGNUP_GALLERY_PHOTOS, hasRequiredSignupPhotos, signupPhotoFiles,
+  type SignupPhotoSelection,
+} from "../lib/photos";
 import { supaEnsureProfile, supaGetProfile } from "../lib/supabase/auth";
 import { Logo } from "./ui";
 
-function Preview({ file, index, disabled, remove }: {
-  file: File; index: number; disabled: boolean; remove: () => void;
+function Preview({ file, label, main, disabled, remove }: {
+  file: File; label: string; main?: boolean; disabled: boolean; remove: () => void;
 }) {
   const image = useRef<HTMLImageElement>(null);
   useEffect(() => {
@@ -18,9 +22,9 @@ function Preview({ file, index, disabled, remove }: {
   }, [file]);
   return (
     <div className="relative aspect-square rounded-2xl overflow-hidden border border-champagne/30">
-      <img ref={image} alt={`Profile photo ${index + 1}`} className="h-full w-full object-cover" />
-      {index === 0 && <span className="absolute left-2 bottom-2 rounded-full bg-onyx/85 px-2 py-1 text-xs text-champagne">Main</span>}
-      <button type="button" aria-label={`Remove photo ${index + 1}`} disabled={disabled} onClick={remove}
+      <img ref={image} alt={label} className="h-full w-full object-cover" />
+      {main && <span className="absolute left-2 bottom-2 rounded-full bg-onyx/85 px-2 py-1 text-xs text-champagne">Main</span>}
+      <button type="button" aria-label={`Remove ${label.toLowerCase()}`} disabled={disabled} onClick={remove}
         className="absolute right-1 top-1 rounded-full bg-black/70 p-2 text-ivory">
         <X size={18} />
       </button>
@@ -28,21 +32,27 @@ function Preview({ file, index, disabled, remove }: {
   );
 }
 
-export function SignupPhotoPicker({ files, onChange, disabled }: {
-  files: File[]; onChange: (next: File[]) => void; disabled: boolean;
+export function SignupPhotoPicker({ selection, onChange, disabled }: {
+  selection: SignupPhotoSelection; onChange: (next: SignupPhotoSelection) => void; disabled: boolean;
 }) {
-  const input = useRef<HTMLInputElement>(null);
+  const mainInput = useRef<HTMLInputElement>(null);
+  const galleryInput = useRef<HTMLInputElement>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState("");
   const locked = checking || disabled;
 
-  async function choose(selected: File[]) {
+  async function choose(selected: File[], target: "main" | "gallery") {
     if (!selected.length || locked) return;
     setError("");
     setChecking(true);
     try {
-      const next = [...files, ...selected];
-      await checkSignupFiles(next);
+      const next: SignupPhotoSelection = target === "main"
+        ? { ...selection, main: selected[0] }
+        : { ...selection, gallery: [...selection.gallery, ...selected] };
+      if (next.gallery.length > MAX_SIGNUP_GALLERY_PHOTOS) {
+        throw new Error("Choose up to five gallery photos.");
+      }
+      await checkSignupFiles(signupPhotoFiles(next));
       onChange(next);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Please choose another photo.");
@@ -51,32 +61,57 @@ export function SignupPhotoPicker({ files, onChange, disabled }: {
     }
   }
 
+  const tileClass = "aspect-square flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-champagne/55 bg-champagne/5 text-champagne hover:bg-champagne/10";
   return (
-    <fieldset className="min-w-0 space-y-3" disabled={locked}>
-      <legend className="text-xs font-semibold uppercase tracking-[0.18em] text-ivory">
-        Profile photos <span className="text-rosegold">*</span>
-      </legend>
-      <p className="text-sm text-ivory-dim">Choose at least 2 different photos. The first is your main profile photo.</p>
-      <input ref={input} type="file" multiple accept={ACCEPTED_PHOTO_TYPES.join(",")} className="hidden"
-        aria-label="Choose profile photos" onChange={e => {
-          const selected = Array.from(e.currentTarget.files ?? []);
-          e.currentTarget.value = "";
-          void choose(selected);
-        }} />
-      <div className="grid grid-cols-3 gap-2.5">
-        {files.map((file, index) => (
-          <Preview key={index} file={file} index={index} disabled={locked}
-            remove={() => { setError(""); onChange(files.filter((_, i) => i !== index)); }} />
-        ))}
-        {files.length < MAX_PHOTOS && (
-          <button type="button" onClick={() => input.current?.click()}
-            className="aspect-square flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-champagne/55 bg-champagne/5 text-champagne hover:bg-champagne/10">
-            <ImagePlus size={24} />
-            <span className="text-xs">{checking ? "Checking…" : "Add photos"}</span>
-          </button>
-        )}
+    <fieldset className="min-w-0 space-y-5" disabled={locked}>
+      <div className="space-y-2">
+        <h3 className="text-xs font-semibold uppercase tracking-[0.18em] text-ivory">
+          Profile photo <span className="text-rosegold">*</span>
+        </h3>
+        <p className="text-sm text-ivory-dim">Add the main photo members will see on your profile.</p>
+        <input ref={mainInput} type="file" accept={ACCEPTED_PHOTO_TYPES.join(",")} className="hidden"
+          aria-label="Choose main profile photo" onChange={e => {
+            const selected = Array.from(e.currentTarget.files ?? []);
+            e.currentTarget.value = "";
+            void choose(selected, "main");
+          }} />
+        <div className="w-36 max-w-full">
+          {selection.main ? (
+            <Preview file={selection.main} label="Main profile photo" main disabled={locked}
+              remove={() => { setError(""); onChange({ ...selection, main: null }); }} />
+          ) : (
+            <button type="button" onClick={() => mainInput.current?.click()} className={`${tileClass} w-full`}>
+              <ImagePlus size={24} />
+              <span className="text-xs">Add profile photo</span>
+            </button>
+          )}
+        </div>
       </div>
-      <p aria-live="polite" className="text-xs text-mist">{files.length} of {MAX_PHOTOS} selected · JPG, PNG or WebP · 5 MB each</p>
+      <div className="space-y-2">
+        <h3 className="text-xs font-semibold uppercase tracking-[0.18em] text-ivory">Gallery photos <span className="text-rosegold">*</span></h3>
+        <p className="text-sm text-ivory-dim">Add at least two more different photos to your gallery.</p>
+        <input ref={galleryInput} type="file" multiple accept={ACCEPTED_PHOTO_TYPES.join(",")} className="hidden"
+          aria-label="Choose gallery photos" onChange={e => {
+            const selected = Array.from(e.currentTarget.files ?? []);
+            e.currentTarget.value = "";
+            void choose(selected, "gallery");
+          }} />
+        <div className="grid grid-cols-3 gap-2.5">
+          {selection.gallery.map((file, index) => (
+            <Preview key={index} file={file} label={`Gallery photo ${index + 1}`} disabled={locked}
+              remove={() => { setError(""); onChange({ ...selection, gallery: selection.gallery.filter((_, i) => i !== index) }); }} />
+          ))}
+          {selection.gallery.length < MAX_SIGNUP_GALLERY_PHOTOS && (
+            <button type="button" onClick={() => galleryInput.current?.click()} className={tileClass}>
+              <ImagePlus size={24} />
+              <span className="text-xs">Add gallery photos</span>
+            </button>
+          )}
+        </div>
+        <p aria-live="polite" className="text-xs text-mist">{selection.gallery.length} gallery photos selected · minimum {MIN_SIGNUP_GALLERY_PHOTOS}</p>
+      </div>
+      <p className="text-xs text-mist">JPG, PNG or WebP · 5 MB each · up to 5 gallery photos</p>
+      {checking && <p role="status" className="text-sm text-mist">Checking photos…</p>}
       {error && <p role="alert" className="text-sm text-rosegold">{error}</p>}
     </fieldset>
   );
@@ -84,7 +119,7 @@ export function SignupPhotoPicker({ files, onChange, disabled }: {
 
 export default function SignupPhotos({ userId }: { userId: string }) {
   const { signupFiles, refresh, logout } = useAuth();
-  const [files, setFiles] = useState(signupFiles);
+  const [selection, setSelection] = useState<SignupPhotoSelection>(() => ({ main: signupFiles[0] ?? null, gallery: signupFiles.slice(1) }));
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const saving = useRef(false);
@@ -93,7 +128,8 @@ export default function SignupPhotos({ userId }: { userId: string }) {
   const db = useBackend();
 
   async function finish() {
-    if (saving.current || !validSignupPhotoCount(files.length)) return;
+    if (saving.current || !hasRequiredSignupPhotos(selection)) return;
+    const files = signupPhotoFiles(selection);
     saving.current = true;
     setError("");
     setStatus("Checking photos…");
@@ -134,9 +170,9 @@ export default function SignupPhotos({ userId }: { userId: string }) {
           <h1 className="font-display text-3xl text-ivory">Your profile photos</h1>
         </div>
         <div className="glass-strong glow-border rounded-[1.75rem] p-5 sm:p-8 space-y-5">
-          <SignupPhotoPicker files={files} onChange={next => { setFiles(next); setError(""); }} disabled={!!status} />
+          <SignupPhotoPicker selection={selection} onChange={next => { setSelection(next); setError(""); }} disabled={!!status} />
           {error && <p role="alert" className="text-sm text-rosegold">{error}</p>}
-          <button type="button" onClick={() => void finish()} disabled={!!status || !validSignupPhotoCount(files.length)}
+          <button type="button" onClick={() => void finish()} disabled={!!status || !hasRequiredSignupPhotos(selection)}
             className="btn-gold rounded-full px-8 py-3.5 text-sm font-semibold w-full disabled:opacity-50" aria-live="polite">
             {status || "Create my account"}
           </button>
