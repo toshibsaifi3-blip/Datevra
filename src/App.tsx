@@ -1,5 +1,5 @@
 import { Suspense, lazy, type ReactNode } from "react";
-import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, useLocation, Navigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ToastProvider, Logo, BrandWordmark } from "./components/ui";
@@ -119,7 +119,9 @@ const SignupPhotos = lazy(() => import("./components/SignupPhotos"));
 function RegistrationGate({ children }: { children: ReactNode }) {
   const { pendingProfileId, profileUnavailable, refresh, logout } = useAuth();
   const { pathname } = useLocation();
-  if (pathname === "/auth/callback" || pathname === "/reset-password") return children;
+  // A signed-in person who has not completed photo setup can still read the
+  // privacy notice and contact support, but cannot access any member screen.
+  if (["/auth/callback", "/reset-password", "/privacy", "/terms", "/contact"].includes(pathname)) return children;
   if (profileUnavailable) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-5 p-5">
@@ -129,7 +131,11 @@ function RegistrationGate({ children }: { children: ReactNode }) {
       </div>
     );
   }
-  if (pendingProfileId) return <SignupPhotos key={pendingProfileId} userId={pendingProfileId} />;
+  if (pendingProfileId) {
+    if (pathname === "/register") return <Navigate to="/onboarding" replace />;
+    if (pathname === "/login") return <Navigate to="/app" replace />;
+    return <SignupPhotos key={pendingProfileId} userId={pendingProfileId} />;
+  }
   return children;
 }
 

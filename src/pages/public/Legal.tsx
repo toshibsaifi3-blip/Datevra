@@ -1,6 +1,7 @@
 import { motion } from "framer-motion";
 import { Link } from "react-router-dom";
 import { PageHero, Reveal } from "../../components/ui";
+import { PRIVACY_REQUEST_URL, PRIVACY_SUPPORT_EMAIL } from "../../lib/privacyNotice";
 
 interface LegalSection {
   h: string;
@@ -69,49 +70,53 @@ const CONTENT: Record<
   privacy: {
     kicker: "Legal",
     title: "Privacy Policy",
-    sub: "What we collect, why we collect it, and the control you keep over your data.",
-    updated: "Last updated: 1 October 2026",
+    sub: "What we collect, how we use it, and your choices under India’s Digital Personal Data Protection Act, 2023 (DPDP Act), and applicable rules.",
+    updated: "Last updated: 26 December 2026",
     sections: [
       {
-        h: "1. Data we collect",
+        h: "1. What data we collect",
         body: [
-          "Account data: name, email, age, gender, city and the profile details you choose to share — photos, bio, interests, hobbies and relationship intentions.",
-          "Activity data: likes, passes, matches, messages, experience applications and bookings, membership and payment records, reports and blocks.",
-          "Technical data: device and session information needed for security, fraud prevention and keeping you signed in.",
+          "Account and sign-in data: your name, email, phone number, age, gender, city, authentication information, and Google sign-in information when you use that option.",
+          "Profile data: your main photo and gallery photos, matching preferences, bio, interests, hobbies, and details you choose to share. New members must provide a main profile photo and two gallery photos before accessing member features.",
+          "Activity and transactions: likes, matches, messages, bookings, membership details, payment references (UTR), payment proof images, reports and blocks. Technical data includes device, visitor and session information used for operating the service and preventing abuse.",
         ],
       },
       {
-        h: "2. How we use it",
+        h: "2. Why we use your data",
         body: [
-          "To operate Datevra: matching based on your stated preferences, private messaging between mutual matches, experience curation, payments and customer support.",
-          "To keep the platform safe: verification, moderation, investigating reports and preventing abuse. We never sell your personal data, and we never use your messages to train advertising models.",
+          "We use your account data for authentication, communications and customer support. We display profile information and photos to enable discovery and matching, and use your preferences to find eligible profiles. Messages, bookings and payment details are processed to provide the services you request.",
+          "We process activity and technical information for service reliability, security, fraud prevention, moderation and legal obligations. When you register, you can read this notice before filling in your details. New members explicitly agree to the processing described here when completing photo setup.",
+          "If you choose not to provide the information needed for a service, or withdraw consent to processing necessary to provide it, we may be unable to provide that service.",
         ],
       },
       {
-        h: "3. What we share — and don't",
+        h: "3. Who can access your data",
         body: [
-          "Your profile is visible only to other Datevra members, and only the details you choose to publish. We never publicly expose sensitive data such as exact location, payment details or report history.",
-          "Date-booking details are shared only with the participants and authorised personnel who need them. We share data with service providers (hosting, payment processors, communications) strictly as needed to operate the service, and with authorities only when legally compelled.",
+          "Eligible members can see your discovery profile. Profile photos are stored using public image links, so anyone who obtains an image link may be able to view or copy that photo. Do not upload images or personal details you do not want others to see. We do not include your private contact and payment details in public profiles.",
+          "Authorised Datevra staff and service providers process information needed to operate the platform, including Supabase (authentication, database and storage), Vercel (hosting), email providers, and Google sign-in if selected. When you submit a payment proof, its screenshot may be sent to Google Gemini to check the payment reference and amount. Booking information is shared as needed to arrange the booking. Authorities may receive information where required by law.",
         ],
       },
       {
-        h: "4. Your rights & controls",
+        h: "4. Your data rights under the DPDP Act",
         body: [
-          "You can view, edit and download your profile data at any time. Privacy controls let you manage visibility and messaging preferences. You may request correction or deletion of your personal data by writing to our support email.",
-          "Deleting your account removes your profile and personal data from our active systems. Some records (e.g. payment receipts, moderation decisions) are retained as required by law and for platform safety.",
+          "Subject to the applicable provisions of the DPDP Act and rules, you can request access to a summary of your personal data and its processing, information about sharing, correction or completion of inaccurate data, and erasure of data that is no longer needed or required by law.",
+          "You may withdraw your consent and request that processing based on it stop. You can also nominate someone to exercise your rights in the event of your death or incapacity, as provided by applicable law. Withdrawal does not affect the lawfulness of processing carried out before withdrawal.",
+          "Use the profile editor to correct your profile, Privacy settings to manage visibility, or Settings to request account deletion. For access, correction, withdrawal, erasure, nomination or a grievance, email " + PRIVACY_SUPPORT_EMAIL + " from your registered email address and describe the request. We may need to verify your identity. You can also contact us if you have not completed registration.",
         ],
       },
       {
-        h: "5. Security & retention",
+        h: "5. Security and retention",
         body: [
-          "We use industry-standard safeguards — encrypted connections, access controls and audit logs for sensitive operations. No system is perfectly secure, so we also encourage strong, unique passwords.",
-          "We retain data only as long as needed for the purposes above or as required by Indian law, after which it is deleted or anonymised.",
+          "We use encrypted connections and database access restrictions to protect personal information. No service can guarantee absolute security. Please protect your credentials and report suspected misuse.",
+          "We retain information as needed for the stated purposes and applicable legal obligations. Account deletion is available in Settings. Payment, transaction, security and other records may need to be retained to meet legal obligations or resolve disputes; request information about retained data through our privacy contact.",
+          "Datevra is for adults aged 18 and over. Contact our support team if you believe that a child’s personal data has been collected.",
         ],
       },
       {
-        h: "6. Contact",
+        h: "6. Privacy contact and grievances",
         body: [
-          "For privacy questions, access or deletion requests, write to our support email listed on the Contact page. We respond to privacy requests within 30 days.",
+          "For questions about processing personal data, to exercise your rights, or to raise a grievance, email " + PRIVACY_SUPPORT_EMAIL + " with the subject Datevra privacy request. Please do not include passwords, OTPs or unnecessary sensitive data.",
+          "If a grievance is not resolved after using our grievance process, you may approach the Data Protection Board of India in accordance with the applicable provisions and procedures of the DPDP Act.",
         ],
       },
     ],
@@ -205,6 +210,11 @@ export default function Legal({ slug }: { slug: "terms" | "privacy" | "refund" }
           ))}
         </div>
 
+        {slug === "privacy" && (
+          <Reveal className="text-center mt-8">
+            <a href={PRIVACY_REQUEST_URL} className="btn-gold inline-flex items-center min-h-[44px] rounded-full px-6 py-3 text-sm font-semibold">Submit a privacy request by email</a>
+          </Reveal>
+        )}
         <Reveal className="text-center mt-12">
           <p className="text-sm text-ivory-dim/80">
             Questions about these terms?{" "}

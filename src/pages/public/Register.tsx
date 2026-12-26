@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Field, Logo, inputCls } from "../../components/ui";
-import { SignupPhotoPicker } from "../../components/SignupPhotos";
-import { hasRequiredSignupPhotos, signupPhotoFiles, SIGNUP_PHOTO_REQUIRED_MESSAGE, type SignupPhotoSelection } from "../../lib/photos";
 import { IndiaLocationPicker } from "../../components/IndiaLocationPicker";
 import { CITIES } from "../../data/seed";
 import { hasStoredAuthHint, useAuth } from "../../context/AuthContext";
@@ -38,7 +36,6 @@ export default function Register() {
   const [email, setEmail] = useState("");
   const [countryCode, setCountryCode] = useState(DEFAULT_COUNTRY_CODE);
   const [phoneDigits, setPhoneDigits] = useState("");
-  const [selection, setSelection] = useState<SignupPhotoSelection>({ main: null, gallery: [] });
   const [password, setPassword] = useState("");
   const [age, setAge] = useState("");
   const [gender, setGender] = useState<Gender>("woman");
@@ -115,7 +112,6 @@ export default function Register() {
     if (ageNum < 18 || ageNum > 100) {
       return setError("You must be between 18 and 100 to join Datevra.");
     }
-    if (!hasRequiredSignupPhotos(selection)) return setError(SIGNUP_PHOTO_REQUIRED_MESSAGE);
     if (!terms) return setError("Please accept the Terms of Service to continue.");
 
     setBusy(true);
@@ -131,7 +127,7 @@ export default function Register() {
         gender,
         interestedIn,
         city,
-      }, signupPhotoFiles(selection));
+      });
       if (!r.ok) {
         setError(r.error);
         return;
@@ -207,7 +203,7 @@ export default function Register() {
           <p className="text-sm text-ivory-dim/80 mt-2 break-words">
             {step === "otp"
               ? `We sent a 6-digit email verification code to ${email.trim()}.`
-              : "Free to join · 18+ only · 3 photos required"}
+              : "Free to join · 18+ only · takes two minutes"}
           </p>
         </div>
 
@@ -445,8 +441,6 @@ export default function Register() {
               />
             </Field>
 
-            <SignupPhotoPicker selection={selection} onChange={setSelection} disabled={busy || oauthBusy !== null} />
-
             <label className="flex items-start gap-3 text-sm text-ivory-dim/85 cursor-pointer">
               <input
                 type="checkbox"
@@ -491,7 +485,7 @@ export default function Register() {
 
             <button
               type="submit"
-              disabled={busy || oauthBusy !== null || !hasRequiredSignupPhotos(selection)}
+              disabled={busy || oauthBusy !== null}
               className="btn-gold rounded-full px-8 py-3.5 min-h-[48px] text-sm font-semibold w-full disabled:opacity-60"
             >
               {busy ? "Sending verification code…" : "Send Email Verification Code"}

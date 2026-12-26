@@ -9,6 +9,7 @@ import {
   unmapPrefs,
 } from "./mappers";
 import { validSignupPhotoCount } from "../photos";
+import { SIGNUP_PRIVACY_NOTICE_VERSION } from "../privacyNotice";
 import type { UserProfile } from "../types";
 
 export interface AuthResult {
@@ -51,6 +52,15 @@ export async function supaGetProfile(userId: string): Promise<UserProfile | null
   if (res.error) throw new Error("Could not load your profile. Please try again.");
   if (!res.data) return null;
   return mapProfile(res.data as Record<string, unknown>);
+}
+
+/** Idempotent, owner-scoped receipt written only after the user agrees to the notice. */
+export async function recordSignupPrivacyConsent(userId: string): Promise<void> {
+  const { error } = await client().from("signup_privacy_consents").upsert(
+    { user_id: userId, notice_version: SIGNUP_PRIVACY_NOTICE_VERSION },
+    { onConflict: "user_id,notice_version", ignoreDuplicates: true },
+  );
+  if (error) throw new Error("Could not save your privacy consent. Please try again.");
 }
 
 const ensureProfileInFlight = new Map<string, Promise<UserProfile | null>>();

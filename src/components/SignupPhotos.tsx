@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ImagePlus, X } from "lucide-react";
-import { useAuth } from "../context/AuthContext";
+import { demoPhotoSetupKey, useAuth } from "../context/AuthContext";
 import { useBackend } from "../lib/data";
 import {
   ACCEPTED_PHOTO_TYPES, checkSignupFiles, MAX_SIGNUP_GALLERY_PHOTOS,
   MIN_SIGNUP_GALLERY_PHOTOS, hasRequiredSignupPhotos, signupPhotoFiles,
   type SignupPhotoSelection,
 } from "../lib/photos";
-import { supaEnsureProfile, supaGetProfile } from "../lib/supabase/auth";
+import { recordSignupPrivacyConsent, supaEnsureProfile, supaGetProfile } from "../lib/supabase/auth";
 import { Logo } from "./ui";
 
 function Preview({ file, label, main, disabled, remove }: {
@@ -118,8 +118,9 @@ export function SignupPhotoPicker({ selection, onChange, disabled }: {
 }
 
 export default function SignupPhotos({ userId }: { userId: string }) {
-  const { signupFiles, refresh, logout } = useAuth();
-  const [selection, setSelection] = useState<SignupPhotoSelection>(() => ({ main: signupFiles[0] ?? null, gallery: signupFiles.slice(1) }));
+  const { refresh, logout, mode } = useAuth();
+  const [selection, setSelection] = useState<SignupPhotoSelection>({ main: null, gallery: [] });
+  const [consent, setConsent] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const saving = useRef(false);
@@ -128,7 +129,7 @@ export default function SignupPhotos({ userId }: { userId: string }) {
   const db = useBackend();
 
   async function finish() {
-    if (saving.current || !hasRequiredSignupPhotos(selection)) return;
+    if (saving.current || !consent || !hasRequiredSignupPhotos(selection)) return;
     const files = signupPhotoFiles(selection);
     saving.current = true;
     setError("");
@@ -136,13 +137,20 @@ export default function SignupPhotos({ userId }: { userId: string }) {
     const uploaded: string[] = [];
     let submitted = false;
     try {
-      if (!await supaGetProfile(userId)) {
+      if (mode === "demo") {
         await checkSignupFiles(files);
+        for (const file of files) uploaded.push(await db.uploadPhoto(userId, file));
+        await db.updateUser(userId, { photos: uploaded });
+        submitted = true;
+        localStorage.removeItem(demoPhotoSetupKey(userId));
+      } else if (!await supaGetProfile(userId)) {
+        await checkSignupFiles(files);
+        await recordSignupPrivacyConsent(userId);
         for (const file of files) {
           setStatus(`Uploading photo ${uploaded.length + 1} of ${files.length}…`);
           uploaded.push(await db.uploadPhoto(userId, file));
         }
-        setStatus("Creating your account…");
+        setStatus("Saving your profile…");
         submitted = true;
         const profile = await supaEnsureProfile(userId, uploaded);
         if (!profile) {
@@ -171,10 +179,14 @@ export default function SignupPhotos({ userId }: { userId: string }) {
         </div>
         <div className="glass-strong glow-border rounded-[1.75rem] p-5 sm:p-8 space-y-5">
           <SignupPhotoPicker selection={selection} onChange={next => { setSelection(next); setError(""); }} disabled={!!status} />
+          <label className="flex items-start gap-3 text-sm text-ivory-dim">
+            <input type="checkbox" checked={consent} disabled={!!status} onChange={e => setConsent(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#c97e5f]" />
+            <span>I agree to Datevra using my account details and photos to provide my profile, matching and safety features. My profile photos may be viewed by people who can access their image links. Read the <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="text-champagne underline">Privacy Policy</Link> for details and how to withdraw consent.</span>
+          </label>
           {error && <p role="alert" className="text-sm text-rosegold">{error}</p>}
-          <button type="button" onClick={() => void finish()} disabled={!!status || !hasRequiredSignupPhotos(selection)}
+          <button type="button" onClick={() => void finish()} disabled={!!status || !consent || !hasRequiredSignupPhotos(selection)}
             className="btn-gold rounded-full px-8 py-3.5 text-sm font-semibold w-full disabled:opacity-50" aria-live="polite">
-            {status || "Create my account"}
+            {status || "Save photos & continue"}
           </button>
           <button type="button" disabled={!!status} onClick={async () => { await logout(); navigate("/login", { replace: true }); }}
             className="w-full text-sm text-mist hover:text-ivory">Sign out</button>

@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { checkSignupFiles, validSignupPhotoCount, hasRequiredSignupPhotos, signupPhotoFiles } from "./src/lib/photos";
 
 describe("Datevra signup photos", () => {
+  it("keeps photo selection off the original account form and gates access after authentication", () => {
+    const register = readFileSync("src/pages/public/Register.tsx", "utf8");
+    const app = readFileSync("src/App.tsx", "utf8");
+    const setup = readFileSync("src/components/SignupPhotos.tsx", "utf8");
+    assert.doesNotMatch(register, /SignupPhotoPicker|type="file"|hasRequiredSignupPhotos/);
+    assert.match(app, /if \(pendingProfileId\)/);
+    assert.match(setup, /!consent \|\| !hasRequiredSignupPhotos\(selection\)/);
+    assert.match(setup, /await recordSignupPrivacyConsent\(userId\)/);
+  });
   it("requires three to six photos", () => {
     for (const n of [0, 1, 2, 7, -1, NaN, 1.5]) assert.equal(validSignupPhotoCount(n), false);
     for (const n of [3, 4, 5, 6]) assert.equal(validSignupPhotoCount(n), true);

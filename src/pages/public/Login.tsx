@@ -163,6 +163,7 @@ export default function Login() {
               <span aria-hidden className="text-base font-bold text-champagne">G</span>
               <span>{oauthBusy === "google" ? "Redirecting…" : "Continue with Google"}</span>
             </button>
+            <p className="mt-2 text-xs text-mist">New to Datevra? Read our <Link to="/privacy" className="text-champagne underline">Privacy Policy</Link> before continuing.</p>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm pt-1">

@@ -1,8 +1,9 @@
 import { Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { useAsync, useBackend } from "../../lib/data";
-import { Badge, Reveal, useToast } from "../../components/ui";
+import { Reveal, useToast } from "../../components/ui";
 import { useDbRefresh } from "./shared";
+import { PRIVACY_REQUEST_URL } from "../../lib/privacyNotice";
 
 const DATA_STORED = [
   "Profile details you provide — name, age, city, bio, interests, hobbies, lifestyle notes",
@@ -88,7 +89,7 @@ export default function Privacy() {
           <h2 className="font-display text-xl text-ivory mb-2">Who can see your profile</h2>
           <ul className="text-sm text-ivory-dim space-y-2 leading-relaxed">
             <li className="flex gap-2"><span className="text-rosegold">✦</span>Your profile appears in Discover only for people whose preferences you fit — and vice versa.</li>
-            <li className="flex gap-2"><span className="text-rosegold">✦</span>Your full details are visible only to people browsing discovery; your email is never shown to anyone.</li>
+            <li className="flex gap-2"><span className="text-rosegold">✦</span>Other members can see your discovery profile. Your contact details are not included in public profiles. Anyone with a public link to a profile photo may be able to view that image.</li>
             <li className="flex gap-2"><span className="text-rosegold">✦</span>Booking details are shared only with your date partner and the authorised Datevra team.</li>
             <li className="flex gap-2"><span className="text-rosegold">✦</span>Blocked people can't see you, message you, or appear in your discovery.</li>
           </ul>
@@ -122,7 +123,6 @@ export default function Privacy() {
         <section className="glass rounded-3xl p-5 sm:p-6 md:p-8 mb-6">
           <div className="flex flex-wrap items-center gap-3 mb-4">
             <h2 className="font-display text-xl text-ivory">What we store about you</h2>
-            <Badge tone="muted">Demo: this browser</Badge>
           </div>
           <ul className="space-y-2.5">
             {DATA_STORED.map((d) => (
@@ -135,13 +135,24 @@ export default function Privacy() {
         </section>
       </Reveal>
 
+      {/* Privacy rights */}
+      <Reveal>
+        <section className="glass rounded-3xl p-5 sm:p-6 md:p-8 mb-6">
+          <h2 className="font-display text-xl text-ivory mb-2">Your data rights</h2>
+          <p className="text-sm text-mist mb-4">Under the DPDP Act and applicable rules, you can request access, correction, erasure, withdrawal of consent, nomination or grievance resolution.</p>
+          <div className="flex flex-wrap gap-3">
+            <a href={PRIVACY_REQUEST_URL} className="btn-gold rounded-full px-5 min-h-[44px] text-sm inline-flex items-center">Submit privacy request</a>
+            <Link to="/privacy" className="btn-ghost rounded-full px-5 min-h-[44px] text-sm inline-flex items-center">Privacy Policy</Link>
+          </div>
+        </section>
+      </Reveal>
+
       {/* Deletion */}
       <Reveal>
         <section className="rounded-3xl p-5 sm:p-6 md:p-8 border border-burgundy-soft/50 bg-burgundy-deep/20">
           <h2 className="font-display text-xl text-ivory mb-2">Delete your account</h2>
           <p className="text-sm text-ivory-dim mb-5">
-            Want everything erased? Head to Settings → Danger zone to permanently delete your
-            account and all personal data.
+            Head to Settings → Danger zone to request account deletion. Certain records may be retained where legally required.
           </p>
           <Link to="/settings" className="rounded-full px-6 min-h-[44px] text-sm bg-burgundy text-ivory hover:bg-burgundy-soft transition-colors inline-flex items-center">
             Go to Settings

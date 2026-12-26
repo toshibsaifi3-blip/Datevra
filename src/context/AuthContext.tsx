@@ -15,7 +15,6 @@ import {
   logout as mockLogout,
   onEvent as mockOnEvent,
   register as mockRegister,
-  updateUser as mockUpdateUser,
 } from "../lib/mockDb";
 import {
   hasPendingOAuthCallback,
@@ -33,7 +32,6 @@ import {
   type SupaSignUpInput,
 } from "../lib/supabase/auth";
 import { getSupabase, isSupabaseConfigured } from "../lib/supabase";
-import { validSignupPhotoCount, validatePhotoFile, SIGNUP_PHOTO_REQUIRED_MESSAGE } from "../lib/photos";
 import { backendMode, type Session } from "../lib/data";
 import { runLogoutPresenceCleanup } from "../lib/presenceSession";
 import type { UserProfile } from "../lib/types";
@@ -46,6 +44,10 @@ export function isDesignatedAdminSession(session: Session | null): boolean {
       session.role === "admin" &&
       session.userId === DESIGNATED_ADMIN_ONLY_USER_ID,
   );
+}
+
+export function demoPhotoSetupKey(userId: string): string {
+  return `datevra-demo-photo-setup-${userId}`;
 }
 
 export function hasStoredAuthHint(): boolean {
@@ -81,8 +83,7 @@ interface AuthContextValue {
   loginWithOAuth: (provider: "google") => Promise<AuthResult>;
   pendingProfileId: string | null;
   profileUnavailable: boolean;
-  signupFiles: File[];
-  register: (input: SupaSignUpInput, files: File[]) => Promise<AuthResult>;
+  register: (input: SupaSignUpInput) => Promise<AuthResult>;
   verifySignupOtp: (
     email: string,
     token: string,
@@ -125,7 +126,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [pendingProfileId, setPendingProfileId] = useState<string | null>(null);
   const [profileUnavailable, setProfileUnavailable] = useState(false);
-  const [draft, setDraft] = useState<{ uid: string; files: File[] } | null>(null);
   const refreshSeqRef = useRef(0);
   const mode = backendMode();
 
@@ -134,8 +134,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!isSupabaseConfigured) {
       const s = mockGetSession();
       if (seq !== refreshSeqRef.current) return;
-      setSession(s);
-      setUser(s ? (mockGetUser(s.userId) ?? null) : null);
+      const pending = s?.role === "user" && localStorage.getItem(demoPhotoSetupKey(s.userId)) === "pending";
+      setPendingProfileId(pending ? s.userId : null);
+      setSession(pending ? null : s);
+      setUser(!pending && s ? (mockGetUser(s.userId) ?? null) : null);
       setReady(true);
       return;
     }
@@ -167,7 +169,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setReady(true);
       return;
     }
-    setDraft(null);
     const finalRole: "user" | "admin" = role === "admin" || Boolean(profile?.isAdmin) ? "admin" : "user";
     setSession({ userId: uid, role: finalRole });
     setUser(profile);
@@ -258,21 +259,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const register = useCallback(
-    async (input: SupaSignUpInput, files: File[]): Promise<AuthResult> => {
-      if (!validSignupPhotoCount(files.length) || files.some(validatePhotoFile)) {
-        return { ok: false, error: SIGNUP_PHOTO_REQUIRED_MESSAGE };
-      }
+    async (input: SupaSignUpInput): Promise<AuthResult> => {
       if (!isSupabaseConfigured) {
         const r = mockRegister(input);
         if (r.ok) {
-          mockUpdateUser(r.session.userId, { photos: files.map(f => URL.createObjectURL(f)) });
+          localStorage.setItem(demoPhotoSetupKey(r.session.userId), "pending");
           await refresh();
         }
         return r.ok ? { ok: true } : { ok: false, error: r.error };
       }
       const r = await supaSignUp(input);
       if (!r.ok) return { ok: false, error: r.error ?? "Sign-up failed." };
-      if (r.userId) setDraft({ uid: r.userId, files });
       if (r.needsVerification) {
         return {
           ok: true,
@@ -333,7 +330,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       /* never block sign-out if presence cleanup fails */
     }
     ++refreshSeqRef.current;
-    setDraft(null);
     setPendingProfileId(null);
     setProfileUnavailable(false);
     setSession(null);
@@ -365,7 +361,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       pendingProfileId,
       profileUnavailable,
-      signupFiles: draft && draft.uid === pendingProfileId ? draft.files : [],
       isAdmin: session?.role === "admin",
       isDesignatedAdminOnly: isDesignatedAdminSession(session),
       ready,
@@ -385,7 +380,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       pendingProfileId,
       profileUnavailable,
-      draft,
       ready,
       mode,
       login,
