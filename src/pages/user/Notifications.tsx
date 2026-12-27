@@ -37,14 +37,14 @@ function extractAcceptedDateInviteId(n: AppNotification): string | null {
   }
 }
 
-function TermsAsterisk() {
+function TermsAsterisk({ preview = false }: { preview?: boolean }) {
   const { toast } = useToast();
   return (
     <button
       type="button"
       aria-label="Show terms and conditions"
       className="relative inline-flex align-middle items-center justify-center w-6 h-6 rounded-full text-xl leading-none font-semibold text-champagne hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-champagne before:absolute before:-inset-2.5"
-      onClick={() => toast("Terms and conditions apply.")}
+      onClick={() => toast(preview ? "Terms and conditions apply. (Preview)" : "Terms and conditions apply.")}
     >
       <span aria-hidden="true" className="translate-y-0.5">*</span>
     </button>
@@ -74,7 +74,7 @@ function LikePreview({ userId }: { userId: string }) {
     <aside aria-label="Likes preview" className="mb-5 glass rounded-2xl border border-rosegold/25 flex items-start">
       <div className="flex-1 min-w-0 p-4 pr-0">
         <p className="text-xs uppercase tracking-[0.13em] font-semibold text-champagne">Preview</p>
-        <p className="mt-1.5 text-ivory font-medium">“Someone liked your profile”<TermsAsterisk /></p>
+        <p className="mt-1.5 text-ivory font-medium">“Someone liked your profile”<TermsAsterisk preview /></p>
         <Link to="/membership#plans" className="btn-gold mt-3 rounded-full px-5 min-h-[44px] text-sm font-semibold inline-flex items-center justify-center text-center">
           Upgrade to see
         </Link>
