@@ -311,7 +311,7 @@ export default function Likes() {
                     Discover people
                   </Link>
                   <Link
-                    to="/membership"
+                    to="/membership#plans"
                     className="btn-gold rounded-full px-6 py-2.5 min-h-[44px] text-sm inline-flex items-center font-medium"
                   >
                     View Membership Plans →
@@ -337,7 +337,7 @@ export default function Likes() {
                   </p>
                 </div>
                 <Link
-                  to="/membership"
+                  to="/membership#plans"
                   className="btn-gold rounded-full px-6 py-3 min-h-[44px] text-sm font-medium inline-flex items-center justify-center shrink-0 text-center"
                 >
                   Upgrade to see who liked you
@@ -378,7 +378,7 @@ export default function Likes() {
                       <div className="mt-4 pt-3.5 border-t border-white/10 flex items-center justify-between gap-2">
                         <span className="text-xs text-ivory-dim">Identity hidden</span>
                         <Link
-                          to="/membership"
+                          to="/membership#plans"
                           className="text-xs font-medium text-champagne hover:text-ivory underline underline-offset-4"
                         >
                           Unlock with Membership →

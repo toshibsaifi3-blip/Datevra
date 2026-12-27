@@ -932,8 +932,23 @@ async function notificationsFor(userId: string): Promise<AppNotification[]> {
   const res = await sb().from("notifications").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(100);
   const rows = throwIf(res, "Could not load notifications").map((r) => mapNotification(r as Record<string, unknown>));
   const reminder = (n: AppNotification) => n.kind === "like" && n.link === pendingLikeReminderLink;
-  if (!rows.some(reminder) || await shouldShowLikeReminder()) return rows;
-  return rows.filter(n => !reminder(n));
+  const received = (n: AppNotification) => n.kind === "like" && (n.link === "/likes" || n.link === "/app/likes");
+  const visible = !rows.some(reminder) || await shouldShowLikeReminder() ? rows : rows.filter(n => !reminder(n));
+  if (!visible.some(received)) return visible;
+
+  // The INSERT trigger timestamps the notification and like in the same transaction.
+  // Only show a purchase link for a currently locked, unmatched like.
+  const summary = await getReceivedLikesSummary(userId).catch(() => null);
+  const pending = new Set(summary && !summary.isPaid && summary.totalCount > 0
+    ? summary.redactedSlots.map(slot => Date.parse(slot.createdAt)).filter(Number.isFinite)
+    : []);
+  return visible.map(n => {
+    if (!received(n)) return n;
+    if (pending.has(Date.parse(n.createdAt))) {
+      return { ...n, title: "Someone liked your profile", body: "Upgrade to see who liked you.", link: "/membership#plans" };
+    }
+    return n.title === "Someone liked your profile" ? { ...n, body: "View your likes." } : n;
+  });
 }
 
 async function getDailyUsage(): Promise<DailyUsage> {

@@ -177,6 +177,19 @@ export default function Membership() {
     null as MembershipData | null,
   );
 
+  // Deep links from Likes should land on the plan cards once pricing has loaded.
+  const plansRef = useRef<HTMLDivElement>(null);
+  const scrolledEntry = useRef<string | null>(null);
+  useEffect(() => {
+    if (location.hash !== "#plans" || loading || error || scrolledEntry.current === location.key) return;
+    const frame = requestAnimationFrame(() => {
+      if (!plansRef.current) return;
+      plansRef.current.scrollIntoView({ block: "start", behavior: "instant" });
+      scrolledEntry.current = location.key;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [location.hash, location.key, loading, error]);
+
   // Return-URL tracking: reads `?direct_upi_order=` purely to query backend status — NEVER activates client-side!
   const fetchDirectUpiStatus = useCallback(
     async (lookup: { paymentId?: string; datevraOrderId?: string }, silent = false) => {
@@ -1002,7 +1015,7 @@ export default function Membership() {
           )}
 
           {/* Plans */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-y-7 md:gap-5 mb-12 items-stretch">
+          <div id="plans" ref={plansRef} className="scroll-mt-28 grid grid-cols-1 md:grid-cols-3 gap-y-7 md:gap-5 mb-12 items-stretch">
             {PLANS.map((p, i) => {
               const isCurrent = data?.sub?.planId === p.id;
               const isScheduled = scheduledPlan?.id === p.id;
