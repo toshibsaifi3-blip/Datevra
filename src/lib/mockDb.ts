@@ -161,12 +161,13 @@ export interface DailyLimitRow {
   /** IST calendar date (YYYY-MM-DD) — server-side reset rule. */
   day: string;
   used: number;
+  viewedIds?: string[];
 }
 
 export const FIRST_24H_LIKE_LIMIT = 25;
 export const SUBSEQUENT_24H_LIKE_LIMIT = 5;
 export const DAILY_LIKE_LIMIT = FIRST_24H_LIKE_LIMIT;
-export const DAILY_INTEREST_LIMIT = 20;
+export const DAILY_INTEREST_LIMIT = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface LikeQuotaWindow {
@@ -306,9 +307,16 @@ export function recordProfileInterest(viewerId: string, viewedId: string): { use
   const db = load();
   if (!viewerId || viewerId === viewedId) throw new Error("Invalid profile.");
   if (!db.users.some((u) => u.id === viewedId)) throw new Error("Profile not found.");
+  if (isPaidMember(viewerId)) return { used: 0, limit: DAILY_INTEREST_LIMIT };
+  const day = istToday();
+  const today = () => db.dailyLimits.find(r => r.userId === viewerId && r.action === "interest" && r.day === day);
+  const prior = today();
+  if (prior?.viewedIds?.includes(viewedId)) return { used: prior.used, limit: DAILY_INTEREST_LIMIT };
   if (!consumeDailyAction(db, viewerId, "interest")) {
     throw new Error("DAILY_INTEREST_LIMIT_REACHED");
   }
+  const row = today();
+  if (row) row.viewedIds = [...(row.viewedIds ?? []), viewedId];
   save(db);
   return { used: dailyUsed(db, viewerId, "interest"), limit: DAILY_INTEREST_LIMIT };
 }

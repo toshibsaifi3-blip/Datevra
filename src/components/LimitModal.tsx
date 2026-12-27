@@ -5,6 +5,7 @@ interface Props {
   open: boolean;
   kind: "likes" | "interests";
   likeLimit?: number;
+  interestLimit?: number;
   isFirst24h?: boolean;
   resetsAt?: string;
   onClose: () => void;
@@ -33,6 +34,7 @@ export function LimitReachedModal({
   open,
   kind,
   likeLimit,
+  interestLimit = 5,
   isFirst24h,
   resetsAt,
   onClose,
@@ -73,7 +75,7 @@ export function LimitReachedModal({
               </>
             ) : (
               <>
-                Free members can open <span className="text-ivory font-medium">20 full profiles</span>{" "}
+                Free members can see <span className="text-ivory font-medium">{interestLimit} profiles</span>{" "}
                 per day.
               </>
             )}{" "}

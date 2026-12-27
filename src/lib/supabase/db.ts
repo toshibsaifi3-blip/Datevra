@@ -933,7 +933,7 @@ async function getDailyUsage(): Promise<DailyUsage> {
           : Math.max(0, likeLimit - likesUsed),
     interestsUsed: Number(d.interests_used ?? 0),
     likeLimit,
-    interestLimit: Number(d.interest_limit ?? 20),
+    interestLimit: Number(d.interest_limit ?? 5),
     isFirst24h: d.is_first_24h !== undefined ? Boolean(d.is_first_24h) : likeLimit >= 25,
     isPaid,
     resetsAt: likesResetsAt,
@@ -954,7 +954,7 @@ async function recordProfileInterest(viewerIdOrTarget: string, targetUserId?: st
   }
   const d = res.data as Record<string, unknown>;
   if (!d.allowed) throw new Error("DAILY_INTEREST_LIMIT_REACHED");
-  return { used: Number(d.used ?? 0), limit: Number(d.limit ?? 20) };
+  return { used: Number(d.used ?? 0), limit: Number(d.limit ?? 5) };
 }
 
 async function unreadCount(userId: string): Promise<number> {

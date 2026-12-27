@@ -58,9 +58,31 @@ const viewer = allUsers[0];
 const target = allUsers[1];
 const interestRes = mockDb.recordProfileInterest(viewer.id, target.id);
 assert(
-  typeof interestRes.used === "number" && interestRes.limit === 20,
+  typeof interestRes.used === "number" && interestRes.limit === 5,
   "Functional test: recording interest on a valid distinct profile succeeds"
 );
+
+const freeViewer = allUsers.find((u) => !mockDb.getDailyUsage(u.id).isPaid)!;
+const cards = allUsers.filter((u) => u.id !== freeViewer.id).slice(0, 6);
+const likesBefore = mockDb.getDailyUsage(freeViewer.id).likesUsed;
+for (let i = 0; i < 5; i++) {
+  const first = mockDb.recordProfileInterest(freeViewer.id, cards[i].id);
+  const again = mockDb.recordProfileInterest(freeViewer.id, cards[i].id);
+  assert(first.used === i + 1 && again.used === first.used, "Count each distinct Discover card once");
+}
+let denied = false;
+try {
+  mockDb.recordProfileInterest(freeViewer.id, cards[5].id);
+} catch (error) {
+  denied = error instanceof Error && error.message === "DAILY_INTEREST_LIMIT_REACHED";
+}
+assert(denied, "Free accounts cannot view a sixth distinct Discover card");
+assert(mockDb.recordProfileInterest(freeViewer.id, cards[0].id).used === 5, "Previously seen cards can reopen");
+assert(mockDb.getDailyUsage(freeViewer.id).likesUsed === likesBefore, "Discover views never spend likes");
+const paidViewer = allUsers.find((u) => mockDb.getDailyUsage(u.id).isPaid)!;
+for (const card of allUsers.filter((u) => u.id !== paidViewer.id).slice(0, 6)) {
+  assert(mockDb.recordProfileInterest(paidViewer.id, card.id).used === 0, "Paid discovery stays unlimited");
+}
 
 // ----------------------------------------------------------------------------
 // TEST 2: Screenshot Error B — Verification Approval RPC & Missing Migration Guard

@@ -377,7 +377,7 @@ export default function Discover() {
     [passedState, user?.id],
   );
 
-  // Free-tier daily caps (20 likes / 20 interests per IST day; paid = exempt).
+  // Like windows and daily Discover views have independent reset times.
   const { data: usage, refresh: refreshUsage } = useAsync(
     (b) => (user ? b.getDailyUsage(user.id) : Promise.resolve(null)),
     [db, user?.id],
@@ -415,7 +415,44 @@ export default function Discover() {
     () => deck.filter((d) => !actedLocal.has(d.profile.id)),
     [deck, actedLocal],
   );
-  const current = visibleDeck[0] ?? null;
+  // Authorize the current card before displaying it or enabling keyboard actions.
+  // The server counts distinct profiles across reloads, filter changes and tabs.
+  const candidate = visibleDeck[0] ?? null;
+  const viewDay = Math.floor((nowMs + 330 * 60_000) / 86_400_000); // Midnight IST
+  const viewKey = user && candidate ? `${user.id}:${candidate.profile.id}:${viewDay}` : "";
+  const [decision, setDecision] = useState<{ key: string; status: "allowed" | "limited" | "error" } | null>(null);
+  const deferred = loading || !!error || busyAction || !!celebration || !!compatBlocked || filtersOpen || !!viewing || !!limitKind;
+  useEffect(() => {
+    if (!user || !candidate || deferred || decision?.key === viewKey) return;
+    const me = user;
+    const profile = candidate.profile;
+    let cancelled = false;
+    const authorize = async () => {
+      if (cancelled || document.hidden) return;
+      document.removeEventListener("visibilitychange", authorize);
+      try {
+        await db.recordProfileInterest(me.id, profile.id);
+        if (cancelled) return;
+        setDecision({ key: viewKey, status: "allowed" });
+      } catch (err) {
+        if (cancelled) return;
+        const limited = err instanceof Error && err.message.includes("DAILY_INTEREST_LIMIT_REACHED");
+        setDecision({ key: viewKey, status: limited ? "limited" : "error" });
+      }
+      refreshUsage();
+    };
+    if (document.hidden) document.addEventListener("visibilitychange", authorize);
+    else void authorize();
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", authorize);
+    };
+  }, [db, user, candidate, deferred, viewKey, decision?.key, refreshUsage]);
+  const viewStatus = decision?.key === viewKey ? decision?.status : null;
+  const current = viewStatus === "allowed" ? candidate : null;
+  const remaining = usage && !usage.isPaid
+    ? Math.min(visibleDeck.length, Math.max(0, usage.interestLimit - usage.interestsUsed) + (current ? 1 : 0))
+    : visibleDeck.length;
   const next = visibleDeck[1] ?? null;
   const saved = useMemo(() => new Set(data?.savedIds ?? []), [data?.savedIds]);
   const likedIds = useMemo(() => new Set(data?.likedIds ?? []), [data?.likedIds]);
@@ -448,26 +485,8 @@ export default function Discover() {
     [user?.id],
   );
 
-  /** Opening a full profile counts as "showing interest" (20/day for free users). */
-  const openProfile = useCallback(
-    async (profile: UserProfile) => {
-      if (!user) return;
-      const me = user;
-      try {
-        await db.recordProfileInterest(me.id, profile.id);
-        void refreshUsage();
-        setViewing(profile);
-      } catch (e) {
-        if (e instanceof Error && e.message.includes("DAILY_INTEREST_LIMIT_REACHED")) {
-          setLimitKind("interests");
-          void refreshUsage();
-        } else {
-          toast(e instanceof Error ? e.message : "Couldn't open the profile.", "rose");
-        }
-      }
-    },
-    [db, user, refreshUsage, toast],
-  );
+  // Opening a card already on screen doesn't consume another daily view.
+  const openProfile = useCallback((profile: UserProfile) => setViewing(profile), []);
 
   const doPass = useCallback(
     async (id: string, name?: string) => {
@@ -796,7 +815,7 @@ export default function Discover() {
         )}
       </div>
 
-      {loading ? (
+      {loading || (!!candidate && !viewStatus && !error) ? (
         <div className="max-w-md w-full mx-auto flex-1 min-h-0 flex flex-col lg:block">
           <Skeleton className="w-full flex-1 min-h-[200px] sm:min-h-[280px] lg:h-[560px] rounded-[1.75rem] sm:rounded-[2rem]" />
         </div>
@@ -814,6 +833,20 @@ export default function Discover() {
                 Try again
               </button>
             }
+          />
+        </div>
+      ) : viewStatus === "error" ? (
+        <EmptyState
+          title="Couldn’t check your profile views"
+          body="Please try again to load this profile."
+          action={<button type="button" className="btn-gold rounded-full px-6 min-h-[44px] text-sm" onClick={() => setDecision(null)}>Try again</button>}
+        />
+      ) : viewStatus === "limited" || (!candidate && usage && !usage.isPaid && usage.interestsUsed >= usage.interestLimit) ? (
+        <div className="flex-1 min-h-0 flex items-center justify-center lg:block">
+          <EmptyState
+            title="You’ve reached today’s profile limit"
+            body="New profiles unlock at midnight IST."
+            action={<button type="button" className="btn-gold rounded-full px-6 min-h-[44px] text-sm" onClick={() => navigate("/membership")}>Go unlimited</button>}
           />
         </div>
       ) : visibleDeck.length === 0 ? (
@@ -929,7 +962,7 @@ export default function Discover() {
               </motion.button>
             </div>
             <p className="text-center text-[11px] sm:text-xs text-mist/70 mt-1.5 sm:mt-4 leading-tight">
-              {visibleDeck.length} {visibleDeck.length === 1 ? "profile" : "profiles"} remaining
+              {remaining} {remaining === 1 ? "profile" : "profiles"} remaining
             </p>
           </div>
         </div>
@@ -1365,6 +1398,7 @@ export default function Discover() {
           open={true}
           kind={limitKind}
           likeLimit={usage?.likeLimit}
+          interestLimit={usage?.interestLimit}
           isFirst24h={usage?.isFirst24h}
           resetsAt={usage?.likesResetsAt ?? usage?.resetsAt}
           onClose={() => setLimitKind(null)}
