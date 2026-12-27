@@ -59,11 +59,10 @@ function LikePreview({ userId }: { userId: string }) {
   return (
     <aside aria-label="Likes preview" className="mb-5 glass rounded-2xl border border-rosegold/25 flex items-start">
       <div className="flex-1 min-w-0 p-4 pr-0">
-        <p className="text-xs uppercase tracking-[0.13em] font-semibold text-champagne">Likes preview</p>
-        <p className="mt-1.5 text-ivory font-medium">Someone liked your profile*</p>
-        <p className="mt-1 text-sm text-ivory-dim">* Example only. You have no pending likes.</p>
+        <p className="text-xs uppercase tracking-[0.13em] font-semibold text-champagne">How a like will look</p>
+        <p className="mt-1.5 text-ivory font-medium">“Someone liked your profile*”</p>
         <Link to="/membership#plans" className="btn-gold mt-3 rounded-full px-5 min-h-[44px] text-sm font-semibold inline-flex items-center justify-center text-center">
-          Upgrade to see future likes
+          Upgrade to see
         </Link>
       </div>
       <button type="button" aria-label="Dismiss Likes preview" onClick={dismiss} className="grid place-items-center w-11 h-11 text-mist hover:text-ivory">
