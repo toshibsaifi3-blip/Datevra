@@ -37,6 +37,20 @@ function extractAcceptedDateInviteId(n: AppNotification): string | null {
   }
 }
 
+function TermsAsterisk() {
+  const { toast } = useToast();
+  return (
+    <button
+      type="button"
+      aria-label="Show terms and conditions"
+      className="relative inline-flex align-middle items-center justify-center w-6 h-6 rounded-full text-xl leading-none font-semibold text-champagne hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-champagne before:absolute before:-inset-2.5"
+      onClick={() => toast("Terms and conditions apply.")}
+    >
+      <span aria-hidden="true" className="translate-y-0.5">*</span>
+    </button>
+  );
+}
+
 // A walkthrough lives outside the notification feed and never affects unread counts.
 function LikePreview({ userId }: { userId: string }) {
   const storageKey = `datevra:like-preview-dismissed:${userId}`;
@@ -59,8 +73,8 @@ function LikePreview({ userId }: { userId: string }) {
   return (
     <aside aria-label="Likes preview" className="mb-5 glass rounded-2xl border border-rosegold/25 flex items-start">
       <div className="flex-1 min-w-0 p-4 pr-0">
-        <p className="text-xs uppercase tracking-[0.13em] font-semibold text-champagne">How a like will look</p>
-        <p className="mt-1.5 text-ivory font-medium">“Someone liked your profile*”</p>
+        <p className="text-xs uppercase tracking-[0.13em] font-semibold text-champagne">Preview</p>
+        <p className="mt-1.5 text-ivory font-medium">“Someone liked your profile”<TermsAsterisk /></p>
         <Link to="/membership#plans" className="btn-gold mt-3 rounded-full px-5 min-h-[44px] text-sm font-semibold inline-flex items-center justify-center text-center">
           Upgrade to see
         </Link>
@@ -193,14 +207,17 @@ export default function Notifications() {
               return (
                 <Reveal key={n.id}>
                   <article className="glass border border-rosegold/30 rounded-2xl p-4">
-                    <button type="button" onClick={() => open(n.id, "/likes")} className="w-full text-left">
-                      <span className="flex items-center gap-2 text-xs font-medium text-champagne">
-                        {reminder ? "Like reminder" : "Like"} · {timeAgo(n.createdAt)}
-                        {!n.read && <span className="h-2 w-2 rounded-full bg-rosegold" />}
-                      </span>
-                      <span className="block mt-1 text-ivory font-medium">{n.title}</span>
-                      <span className="block mt-1 text-sm text-ivory-dim">Upgrade to see who liked you.</span>
-                    </button>
+                    <div className="flex items-center gap-2 text-xs font-medium text-champagne">
+                      {reminder ? "Like reminder" : "Like"} · {timeAgo(n.createdAt)}
+                      {!n.read && <span className="h-2 w-2 rounded-full bg-rosegold" />}
+                    </div>
+                    <div className="mt-1 flex items-start gap-2">
+                      {reminder && <TermsAsterisk />}
+                      <button type="button" onClick={() => open(n.id, "/likes")} className="flex-1 text-left">
+                        <span className="block text-ivory font-medium">{reminder ? n.title.replace(/^\*\s*/, "") : n.title}</span>
+                        <span className="block mt-1 text-sm text-ivory-dim">Upgrade to see who liked you.</span>
+                      </button>
+                    </div>
                     <Link
                       to="/membership#plans"
                       className="btn-gold mt-3 inline-flex items-center justify-center rounded-full px-5 min-h-[44px] text-sm font-semibold"
