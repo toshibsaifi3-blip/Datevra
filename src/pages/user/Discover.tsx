@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { LockKeyhole } from "lucide-react";
 import {
   AnimatePresence,
   motion,
@@ -48,6 +49,38 @@ const REPORT_REASONS = [
   "Underage concern",
   "Other",
 ];
+
+/** No member data or image is mounted in the locked card. */
+function LockedDiscoveryCard() {
+  return (
+    <section
+      aria-label="Daily discovery limit"
+      className="relative isolate w-full max-w-md mx-auto flex-1 min-h-0 lg:h-[530px] max-h-[530px] rounded-[1.75rem] sm:rounded-[2rem] overflow-hidden border border-rosegold/30 bg-[#24132e] flex flex-col justify-center items-center text-center px-5 py-4"
+    >
+      <div aria-hidden="true" className="absolute inset-0 -z-20 overflow-hidden pointer-events-none blur-[16px] scale-110">
+        <div className="absolute inset-0 bg-gradient-to-tr from-[#472449] via-[#bd738a] to-[#795182]" />
+        <div className="absolute top-[17%] -left-[8%] w-2/5 aspect-square rounded-full bg-[#f7bf98]/75" />
+        <div className="absolute top-[30%] right-[3%] w-1/5 aspect-square rounded-full bg-[#ffe3be]/85" />
+        <div className="absolute top-[9%] left-1/2 -translate-x-1/2 w-[46%] h-[58%] rounded-[50%] bg-[#31192f]" />
+        <div className="absolute top-[17%] left-1/2 -translate-x-1/2 w-[32%] h-[34%] rounded-[50%] bg-[#efb698]" />
+        <div className="absolute top-[54%] left-1/2 -translate-x-1/2 w-[94%] h-[72%] rounded-[48%] bg-[#342043]" />
+      </div>
+      <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-b from-midnight/15 via-midnight/55 to-midnight/95" />
+      <div className="my-auto flex flex-col items-center gap-3 sm:gap-4">
+        <span className="grid place-items-center rounded-full border border-white/30 bg-white/10 backdrop-blur-md h-14 w-14 sm:h-16 sm:w-16">
+          <LockKeyhole aria-hidden="true" className="text-ivory" size={26} strokeWidth={1.6} />
+        </span>
+        <h2 className="font-display text-[1.65rem] sm:text-3xl leading-tight text-ivory">
+          You’ve reached today’s limit
+        </h2>
+        <p className="text-sm text-ivory/90">New profiles unlock at midnight IST.</p>
+        <Link to="/membership" className="btn-gold mt-1 rounded-full px-8 py-3 min-h-[46px] inline-flex items-center justify-center text-sm font-semibold">
+          Upgrade to unlock
+        </Link>
+      </div>
+    </section>
+  );
+}
 
 function CompatBar({ score, factors }: { score: number; factors: string[] }) {
   const reducedMotion = useReducedMotion();
@@ -842,13 +875,7 @@ export default function Discover() {
           action={<button type="button" className="btn-gold rounded-full px-6 min-h-[44px] text-sm" onClick={() => setDecision(null)}>Try again</button>}
         />
       ) : viewStatus === "limited" || (!candidate && usage && !usage.isPaid && usage.interestsUsed >= usage.interestLimit) ? (
-        <div className="flex-1 min-h-0 flex items-center justify-center lg:block">
-          <EmptyState
-            title="You’ve reached today’s profile limit"
-            body="New profiles unlock at midnight IST."
-            action={<button type="button" className="btn-gold rounded-full px-6 min-h-[44px] text-sm" onClick={() => navigate("/membership")}>Go unlimited</button>}
-          />
-        </div>
+        <LockedDiscoveryCard />
       ) : visibleDeck.length === 0 ? (
         <div className="flex-1 min-h-0 flex items-center justify-center lg:block">
           <EmptyState

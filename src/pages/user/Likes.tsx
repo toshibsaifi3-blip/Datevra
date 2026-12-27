@@ -333,14 +333,14 @@ export default function Likes() {
                     Someone liked your profile.
                   </h2>
                   <p className="text-sm text-mist max-w-xl leading-relaxed">
-                    Purchase a membership plan to see who liked you, view their full profiles, and match instantly.
+                    Purchase a membership plan to see who liked you and view their profiles.
                   </p>
                 </div>
                 <Link
                   to="/membership"
-                  className="btn-gold rounded-full px-6 py-3 min-h-[44px] text-sm font-medium inline-flex items-center justify-center shrink-0 whitespace-nowrap"
+                  className="btn-gold rounded-full px-6 py-3 min-h-[44px] text-sm font-medium inline-flex items-center justify-center shrink-0 text-center"
                 >
-                  View Membership Plans →
+                  Upgrade to see who liked you
                 </Link>
               </div>
 
