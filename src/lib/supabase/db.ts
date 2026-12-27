@@ -909,9 +909,31 @@ async function logActivity(actorId: string, action: string, detail: string): Pro
 
 /* ---------------- notifications ---------------- */
 
+const pendingLikeReminderLink = "/likes?reminder=pending";
+
+// Recheck at read time in case the like or membership changed since the hourly job.
+async function shouldShowLikeReminder(): Promise<boolean> {
+  try {
+    if (JSON.parse(localStorage.getItem("dv-notif-prefs") ?? "{}")?.inapp === false) return false;
+    const res = await sb().rpc("get_received_likes_summary");
+    if (res.error || !res.data) return false;
+    const summary = res.data as Record<string, unknown>;
+    return summary.is_paid === false && Number(summary.total_count) > 0 &&
+      Array.isArray(summary.redacted_slots) && summary.redacted_slots.some(
+        slot => Date.parse(String(slot?.created_at)) <= Date.now() - 96 * 60 * 60 * 1000,
+      );
+  } catch {
+    // Never interrupt the notification feed if eligibility cannot be confirmed.
+    return false;
+  }
+}
+
 async function notificationsFor(userId: string): Promise<AppNotification[]> {
   const res = await sb().from("notifications").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(100);
-  return throwIf(res, "Could not load notifications").map((r) => mapNotification(r as Record<string, unknown>));
+  const rows = throwIf(res, "Could not load notifications").map((r) => mapNotification(r as Record<string, unknown>));
+  const reminder = (n: AppNotification) => n.kind === "like" && n.link === pendingLikeReminderLink;
+  if (!rows.some(reminder) || await shouldShowLikeReminder()) return rows;
+  return rows.filter(n => !reminder(n));
 }
 
 async function getDailyUsage(): Promise<DailyUsage> {
@@ -958,9 +980,14 @@ async function recordProfileInterest(viewerIdOrTarget: string, targetUserId?: st
 }
 
 async function unreadCount(userId: string): Promise<number> {
-  const res = await sb().from("notifications").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("read", false);
+  // Both bell badges display "9+" beyond nine. Only one reminder can be present.
+  const res = await sb().from("notifications").select("kind,link", { count: "exact" })
+    .eq("user_id", userId).eq("read", false).limit(10);
   if (res.error) throw new Error(`Unread count failed: ${res.error.message}`);
-  return res.count ?? 0;
+  const count = res.count ?? 0;
+  if (count <= 10 && res.data?.some(n => n.kind === "like" && n.link === pendingLikeReminderLink)
+    && !(await shouldShowLikeReminder())) return Math.max(0, count - 1);
+  return count;
 }
 
 async function markNotificationRead(id: string): Promise<void> {

@@ -62,7 +62,7 @@ function LikePreview({ userId }: { userId: string }) {
       <aside aria-label="Likes preview" className="mb-5 glass rounded-2xl border border-rosegold/25 flex items-start">
         <button type="button" onClick={() => setOpen(true)} className="flex-1 min-w-0 flex items-start gap-3 p-4 pr-0 text-left">
           <span aria-hidden="true" className="grid place-items-center shrink-0 w-11 h-11 rounded-full border border-rosegold/30 bg-gradient-to-br from-burgundy to-burgundy-deep text-champagne text-lg">
-            {KIND_ICON.like}
+            *
           </span>
           <span>
             <span className="block text-xs uppercase tracking-[0.13em] font-semibold text-champagne">Likes preview</span>
@@ -96,7 +96,7 @@ export default function Notifications() {
   const { toast } = useToast();
   const navigate = useNavigate();
   const db = useBackend();
-  const tick = useDbRefresh("notifications");
+  const tick = useDbRefresh("notifications", "matches", "blocks", "likes", "subscriptions");
   const [openingChatNotifId, setOpeningChatNotifId] = useState<string | null>(null);
 
   const {
@@ -207,6 +207,29 @@ export default function Notifications() {
       ) : (
         <div className="space-y-3">
           {notifs.map((n) => {
+            if (n.kind === "like" && n.link === "/likes?reminder=pending") {
+              return (
+                <Reveal key={n.id}>
+                  <article className="glass border border-rosegold/30 rounded-2xl p-4">
+                    <button type="button" onClick={() => open(n.id, n.link)} className="w-full text-left">
+                      <span className="flex items-center gap-2 text-xs font-medium text-champagne">
+                        Like reminder · {timeAgo(n.createdAt)}
+                        {!n.read && <span className="h-2 w-2 rounded-full bg-rosegold" />}
+                      </span>
+                      <span className="block mt-1 text-ivory font-medium">{n.title}</span>
+                      <span className="block mt-1 text-sm text-ivory-dim">Upgrade to see who liked you.</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-gold mt-3 rounded-full px-5 min-h-[44px] text-sm font-semibold"
+                      onClick={() => open(n.id, "/membership")}
+                    >
+                      Upgrade to unlock
+                    </button>
+                  </article>
+                </Reveal>
+              );
+            }
             const acceptedInviteId = extractAcceptedDateInviteId(n);
             if (acceptedInviteId) {
               const isChatBusy = openingChatNotifId === n.id;
