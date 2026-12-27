@@ -163,7 +163,13 @@ test("3. VIEW DATE OFFER resolves to the exact real offer ID and Bookings page t
   assert.equal(target, "/bookings?offer=mdo-real-987&source=manual");
 
   const autoTarget = buildDateOfferTargetPath("ado-real-123", "automatic");
-  assert.equal(autoTarget, "/bookings?offer=ado-real-123&source=automatic");
+  assert.equal(autoTarget, "/bookings?offer=ado-real-123");
+  assert.equal(buildDateOfferTargetPath("a&b", "automatic"), "/bookings?offer=a%26b");
+  const view = fs.readFileSync("src/pages/user/Bookings.tsx", "utf8");
+  assert.doesNotMatch(view, /100[- ]match|milestone date|automatic curated offers|automatic date offer/i);
+  assert.match(view, /autoOffers.length > 0/);
+  assert.match(view, /respondAuto\(offer.id, true\)/);
+  assert.match(view, /respondAuto\(offer.id, false\)/);
 
   const bookingsSrc = fs.readFileSync(
     path.resolve(process.cwd(), "src/pages/user/Bookings.tsx"),

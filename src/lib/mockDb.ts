@@ -4629,7 +4629,7 @@ export function evaluateInitialAutoDateOffers(): Record<string, unknown> {
       suggestedTime: "19:30",
       venue,
       message:
-        "Congratulations on being selected in Datevra's milestone 100-match curated date celebration. Both partners must accept to confirm.",
+        "You and your match are invited. Both of you need to accept to confirm the date.",
       status: "pending",
       userAResponse: null,
       userBResponse: null,
@@ -4726,7 +4726,7 @@ export function respondToAutomaticDateOffer(
 ): AutomaticDateOffer {
   const db = load();
   const offer = db.automaticDateOffers.find((o) => o.id === offerId);
-  if (!offer) throw new Error("OFFER_NOT_FOUND: Automatic date offer not found.");
+  if (!offer) throw new Error("OFFER_NOT_FOUND: Date offer not found.");
   if (offer.userA !== userId && offer.userB !== userId) {
     throw new Error("PERMISSION_DENIED: Only participants may respond to this date offer.");
   }

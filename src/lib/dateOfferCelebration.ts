@@ -61,7 +61,8 @@ export function buildDateOfferTargetPath(
   offerId: string,
   source: DateOfferSource,
 ): string {
-  return `/bookings?offer=${encodeURIComponent(offerId)}&source=${encodeURIComponent(source)}`;
+  const target = `/bookings?offer=${encodeURIComponent(offerId)}`;
+  return source === "manual" ? target + "&source=manual" : target;
 }
 
 export function getRecipientCelebrationShownAt(

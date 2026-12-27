@@ -246,7 +246,7 @@ export default function Bookings() {
         autoOffers: autoList.map((offer, i) => ({
           offer,
           partner: autoPartners[i] ?? null,
-          expTitle: autoExps[i]?.title ?? "Milestone Curated Date",
+          expTitle: autoExps[i]?.title ?? "Curated date",
         })),
         manualOffers: manualList.map((offer, i) => ({
           offer,
@@ -290,7 +290,7 @@ export default function Bookings() {
     try {
       const updated = await db.respondToAutomaticDateOffer(offerId, user.id, accept);
       if (updated.status === "expired") {
-        toast("This automatic date offer has expired.", "rose");
+        toast("This date offer has expired.", "rose");
       } else if (updated.status === "cancelled") {
         toast("This date offer is no longer available and was cancelled.", "rose");
       } else if (updated.status === "accepted" && updated.bookingId) {
@@ -298,11 +298,11 @@ export default function Bookings() {
       } else if (accept) {
         toast("Accepted! Waiting for your match to confirm.", "gold");
       } else {
-        toast("Automatic date offer declined.", "rose");
+        toast("Date offer declined.", "rose");
       }
       refresh();
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Could not update offer", "rose");
+      toast(e instanceof Error && !/automatic|milestone/i.test(e.message) ? e.message : "Could not update this date offer. Please try again.", "rose");
     } finally {
       setBusyId(null);
     }
@@ -379,12 +379,12 @@ export default function Bookings() {
         <p className="text-sm text-rosegold">Couldn't load bookings: {error}</p>
       ) : (
         <>
-          {/* Automatic Date Offers (100-Match Milestone) */}
+          {/* Invitations for this member */}
           {autoOffers.length > 0 && (
             <section className="mb-10">
               <Reveal>
-                <p className="text-[0.68rem] uppercase tracking-[0.26em] text-champagne">Milestone Date Offers</p>
-                <h2 className="font-display text-xl text-ivory mt-1 mb-4">Automatic curated offers</h2>
+
+                <h2 className="font-display text-xl text-ivory mt-1 mb-4">Your date invitations</h2>
               </Reveal>
               <div className="space-y-4">
                 {autoOffers.map(({ offer, partner, expTitle }) => {
@@ -406,7 +406,7 @@ export default function Bookings() {
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <Badge tone="gold">✦ 100-Match Milestone Offer</Badge>
+
                               <Badge tone={OFFER_TONE[offer.status] ?? "muted"}>{offer.status}</Badge>
                             </div>
                             <p className="font-display text-xl text-ivory mt-2">
