@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { MessageCircle } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { LockKeyhole, MessageCircle, X } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useAsync, useBackend } from "../../lib/data";
-import { EmptyState, Reveal, Skeleton, useToast } from "../../components/ui";
+import { EmptyState, Modal, Reveal, Skeleton, useToast } from "../../components/ui";
 import { timeAgo, useDbRefresh } from "./shared";
 import type { AppNotification, NotificationKind } from "../../lib/types";
 
@@ -35,6 +35,60 @@ function extractAcceptedDateInviteId(n: AppNotification): string | null {
   } catch {
     return null;
   }
+}
+
+// A walkthrough lives outside the notification feed and never affects unread counts.
+function LikePreview({ userId }: { userId: string }) {
+  const storageKey = `datevra:like-preview-dismissed:${userId}`;
+  const [open, setOpen] = useState(false);
+  const [dismissed, setDismissed] = useState(() => {
+    try { return localStorage.getItem(storageKey) === "yes"; } catch { return false; }
+  });
+  const tick = useDbRefresh("likes", "subscriptions");
+  const { data: eligible, loading, error } = useAsync(async (backend) => {
+    if (dismissed) return false;
+    const summary = await backend.getReceivedLikesSummary(userId);
+    return !summary.isPaid && summary.totalCount === 0;
+  }, [userId, tick, dismissed], false);
+
+  if (dismissed || loading || error || !eligible) return null;
+  const dismiss = () => {
+    setDismissed(true);
+    try { localStorage.setItem(storageKey, "yes"); } catch { /* Dismiss for this visit. */ }
+  };
+
+  return (
+    <>
+      <aside aria-label="Likes preview" className="mb-5 glass rounded-2xl border border-rosegold/25 flex items-start">
+        <button type="button" onClick={() => setOpen(true)} className="flex-1 min-w-0 flex items-start gap-3 p-4 pr-0 text-left">
+          <span aria-hidden="true" className="grid place-items-center shrink-0 w-11 h-11 rounded-full border border-rosegold/30 bg-gradient-to-br from-burgundy to-burgundy-deep text-champagne text-lg">
+            {KIND_ICON.like}
+          </span>
+          <span>
+            <span className="block text-xs uppercase tracking-[0.13em] font-semibold text-champagne">Likes preview</span>
+            <span className="block mt-1.5 text-ivory font-medium">Someone liked your profile</span>
+            <span className="block mt-2 text-sm font-medium text-rosegold">Upgrade to see who likes you →</span>
+          </span>
+        </button>
+        <button type="button" aria-label="Dismiss Likes preview" onClick={dismiss} className="grid place-items-center w-11 h-11 text-mist hover:text-ivory">
+          <X size={16} aria-hidden="true" />
+        </button>
+      </aside>
+      <Modal open={open} onClose={() => setOpen(false)} title="Likes preview">
+        <div className="text-center space-y-5">
+          <div className="w-20 h-20 mx-auto rounded-full bg-gradient-to-br from-rosegold/40 to-burgundy border border-rosegold/30 grid place-items-center">
+            <LockKeyhole size={30} className="text-champagne" aria-hidden="true" />
+          </div>
+          <p className="text-ivory-dim leading-relaxed">
+            You have no pending likes right now. When someone likes your profile, a membership lets you see who it is.
+          </p>
+          <Link to="/membership" className="btn-gold rounded-full px-6 py-3 min-h-[46px] inline-flex items-center justify-center text-sm font-semibold">
+            Upgrade to see who likes you
+          </Link>
+        </div>
+      </Modal>
+    </>
+  );
 }
 
 export default function Notifications() {
@@ -130,6 +184,10 @@ export default function Notifications() {
           </button>
         )}
       </div>
+
+      {!loading && !error && !notifs.some(n => n.kind === "like" && !n.read) && (
+        <LikePreview key={user.id} userId={user.id} />
+      )}
 
       {loading ? (
         <div className="space-y-3">
