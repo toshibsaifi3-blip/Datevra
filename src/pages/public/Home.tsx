@@ -586,7 +586,8 @@ function SuggestedCard({ profile, nowMs }: { profile: UserProfile; nowMs: number
 
 export default function Home() {
   const db = useBackend();
-  const { user } = useAuth();
+  const { user, ready, pendingProfileId, profileUnavailable } = useAuth();
+  const showSignUp = ready && !user && !pendingProfileId && !profileUnavailable;
   const nowMs = usePresenceClock();
   const { data: profiles, loading, refresh } = useAsync(
     (b) => (user ? b.listProfiles() : Promise.resolve([] as UserProfile[])),
@@ -662,12 +663,14 @@ export default function Home() {
           </Reveal>
           <Reveal delay={0.32}>
             <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-4">
-              <Link
-                to="/register"
-                className="btn-gold rounded-full px-10 py-4 text-base font-semibold w-full sm:w-auto text-center"
-              >
-                Sign Up
-              </Link>
+              {showSignUp && (
+                <Link
+                  to="/register"
+                  className="btn-gold rounded-full px-10 py-4 text-base font-semibold w-full sm:w-auto text-center"
+                >
+                  Sign Up
+                </Link>
+              )}
               <Link
                 to="/discover"
                 className="rounded-full px-10 py-4 text-base font-medium w-full sm:w-auto text-center border border-rosegold/50 border-champagne/40 bg-white/[0.03] backdrop-blur-md text-ivory hover:border-rosegold transition-all hover:-translate-y-0.5"
@@ -750,23 +753,25 @@ export default function Home() {
       </section>
 
       {/* ================= CLOSING CTA ================= */}
-      <section className="px-4 sm:px-5 py-12 sm:py-16 max-w-6xl mx-auto text-center">
-        <Reveal>
-          <div className="relative glass-strong rounded-[2rem] px-5 sm:px-8 py-10 sm:py-14 overflow-hidden">
-            <DreamField count={16} seed={23} hearts sparkles={false} stars={false} className="opacity-60" />
-            <p className="text-[0.7rem] uppercase tracking-[0.42em] text-rosegold/90">✦ Begin ✦</p>
-            <h2 className="font-display text-3xl sm:text-4xl text-ivory mt-4">
-              Your story starts <span className="text-gradient-dream">tonight</span>
-            </h2>
-            <p className="mt-4 text-ivory-dim/80 max-w-xl mx-auto">
-              Join Datevra — verified profiles, thoughtful matching, and dates arranged like art.
-            </p>
-            <Link to="/register" className="btn-gold rounded-full px-8 sm:px-10 py-3.5 sm:py-4 min-h-[44px] w-full sm:w-auto text-base font-semibold inline-flex items-center justify-center mt-8">
-              Sign Up Free
-            </Link>
-          </div>
-        </Reveal>
-      </section>
+      {showSignUp && (
+        <section className="px-4 sm:px-5 py-12 sm:py-16 max-w-6xl mx-auto text-center">
+          <Reveal>
+            <div className="relative glass-strong rounded-[2rem] px-5 sm:px-8 py-10 sm:py-14 overflow-hidden">
+              <DreamField count={16} seed={23} hearts sparkles={false} stars={false} className="opacity-60" />
+              <p className="text-[0.7rem] uppercase tracking-[0.42em] text-rosegold/90">✦ Begin ✦</p>
+              <h2 className="font-display text-3xl sm:text-4xl text-ivory mt-4">
+                Your story starts <span className="text-gradient-dream">tonight</span>
+              </h2>
+              <p className="mt-4 text-ivory-dim/80 max-w-xl mx-auto">
+                Join Datevra — verified profiles, thoughtful matching, and dates arranged like art.
+              </p>
+              <Link to="/register" className="btn-gold rounded-full px-8 sm:px-10 py-3.5 sm:py-4 min-h-[44px] w-full sm:w-auto text-base font-semibold inline-flex items-center justify-center mt-8">
+                Sign Up Free
+              </Link>
+            </div>
+          </Reveal>
+        </section>
+      )}
     </div>
   );
 }
