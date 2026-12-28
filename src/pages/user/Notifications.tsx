@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { MessageCircle, X } from "lucide-react";
+import { MessageCircle } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useAsync, useBackend } from "../../lib/data";
 import { EmptyState, Reveal, Skeleton, useToast } from "../../components/ui";
@@ -37,52 +37,17 @@ function extractAcceptedDateInviteId(n: AppNotification): string | null {
   }
 }
 
-function TermsAsterisk({ preview = false }: { preview?: boolean }) {
+function TermsAsterisk() {
   const { toast } = useToast();
   return (
     <button
       type="button"
       aria-label="Show terms and conditions"
       className="relative inline-flex align-middle items-center justify-center w-6 h-6 rounded-full text-xl leading-none font-semibold text-champagne hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-champagne before:absolute before:-inset-2.5"
-      onClick={() => toast(preview ? "Terms and conditions apply. (Preview)" : "Terms and conditions apply.")}
+      onClick={() => toast("Terms and conditions apply.")}
     >
       <span aria-hidden="true" className="translate-y-0.5">*</span>
     </button>
-  );
-}
-
-// A walkthrough lives outside the notification feed and never affects unread counts.
-function LikePreview({ userId }: { userId: string }) {
-  const storageKey = `datevra:like-preview-dismissed:${userId}`;
-  const [dismissed, setDismissed] = useState(() => {
-    try { return localStorage.getItem(storageKey) === "yes"; } catch { return false; }
-  });
-  const tick = useDbRefresh("likes", "subscriptions");
-  const { data: eligible, loading, error } = useAsync(async (backend) => {
-    if (dismissed) return false;
-    const summary = await backend.getReceivedLikesSummary(userId);
-    return !summary.isPaid && summary.totalCount === 0;
-  }, [userId, tick, dismissed], false);
-
-  if (dismissed || loading || error || !eligible) return null;
-  const dismiss = () => {
-    setDismissed(true);
-    try { localStorage.setItem(storageKey, "yes"); } catch { /* Dismiss for this visit. */ }
-  };
-
-  return (
-    <aside aria-label="Likes preview" className="mb-5 glass rounded-2xl border border-rosegold/25 flex items-start">
-      <div className="flex-1 min-w-0 p-4 pr-0">
-        <p className="text-xs uppercase tracking-[0.13em] font-semibold text-champagne">Preview</p>
-        <p className="mt-1.5 text-ivory font-medium">“Someone liked your profile”<TermsAsterisk preview /></p>
-        <Link to="/membership#plans" className="btn-gold mt-3 rounded-full px-5 min-h-[44px] text-sm font-semibold inline-flex items-center justify-center text-center">
-          Upgrade to see
-        </Link>
-      </div>
-      <button type="button" aria-label="Dismiss Likes preview" onClick={dismiss} className="grid place-items-center w-11 h-11 text-mist hover:text-ivory">
-        <X size={16} aria-hidden="true" />
-      </button>
-    </aside>
   );
 }
 
@@ -179,10 +144,6 @@ export default function Notifications() {
           </button>
         )}
       </div>
-
-      {!loading && !error && !notifs.some(n => n.kind === "like" && !n.read) && (
-        <LikePreview key={user.id} userId={user.id} />
-      )}
 
       {loading ? (
         <div className="space-y-3">
