@@ -30,14 +30,14 @@ const read = (rel: string) => fs.readFileSync(path.join(process.cwd(), rel), "ut
 
 test("buildDirectUpiFallbackIntentUri builds RFC %20 URI with authorized VPA and rejects invalid amounts", () => {
   const uri = buildDirectUpiFallbackIntentUri({
-    amountPaise: 49900,
+    amountPaise: 59900,
     orderRef: "DVR_MEM_TEST_01",
     note: "Datevra Select",
   });
   assert.ok(uri, "Expected fallback URI for valid amount");
   assert.ok(uri.startsWith(`upi://pay?pa=${DATEVRA_UPI_ID}&`));
   assert.ok(uri.includes(`pn=${encodeURIComponent(DATEVRA_UPI_PAYEE_NAME)}`));
-  assert.ok(uri.includes("am=499.00"));
+  assert.ok(uri.includes("am=599.00"));
   assert.ok(uri.includes("cu=INR"));
   assert.ok(uri.includes("tr=DVRMEMTEST01"));
   assert.ok(!uri.includes("+"), "URI must use %20 encoding, not +");
@@ -51,13 +51,13 @@ test("buildDirectUpiFallbackIntentUri builds RFC %20 URI with authorized VPA and
 test("resolveDirectUpiIntentUri rejects foreign VPA and falls back to authoritative Datevra order details", () => {
   const resolved = resolveDirectUpiIntentUri({
     intentUri: "upi://pay?pa=attacker@upi&am=1.00&cu=INR&tn=Fake",
-    amountPaise: 79900,
+    amountPaise: 99900,
     orderRef: "DVR_MEM_SAFE_02",
     note: "Datevra Signature",
   });
   assert.ok(resolved);
   assert.ok(resolved.includes(`pa=${DATEVRA_UPI_ID}`));
-  assert.ok(resolved.includes("am=799.00"));
+  assert.ok(resolved.includes("am=999.00"));
   assert.ok(!resolved.includes("attacker@upi"));
   assert.ok(!resolved.includes("am=1.00"));
 });
@@ -67,8 +67,8 @@ test("UpiAppLaunchers renders all 8 buttons visibly across valid, missing URI, f
     {
       name: "valid server URI",
       props: {
-        intentUri: `upi://pay?pa=${DATEVRA_UPI_ID}&pn=NEW%20RUBBER%20TYRES&am=499.00&cu=INR&tr=DVR_MEM_1`,
-        amountPaise: 49900,
+        intentUri: `upi://pay?pa=${DATEVRA_UPI_ID}&pn=NEW%20RUBBER%20TYRES&am=599.00&cu=INR&tr=DVR_MEM_1`,
+        amountPaise: 59900,
         orderRef: "DVR_MEM_1",
       },
     },
@@ -85,7 +85,7 @@ test("UpiAppLaunchers renders all 8 buttons visibly across valid, missing URI, f
       name: "loading state without URI",
       props: {
         intentUri: null,
-        amountPaise: 49900,
+        amountPaise: 59900,
         isLoading: true,
       },
     },
@@ -93,7 +93,7 @@ test("UpiAppLaunchers renders all 8 buttons visibly across valid, missing URI, f
       name: "corrupt/foreign URI with authoritative fallback",
       props: {
         intentUri: "https://evil.example/pay",
-        amountPaise: 119900,
+        amountPaise: 149900,
         orderRef: "DVR_MEM_PRIVE",
       },
     },

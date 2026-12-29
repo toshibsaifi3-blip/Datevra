@@ -70,7 +70,7 @@ async function runTests() {
 
   // Test 2: Create and verify payment with subscription linkage
   console.log("\nTest 2: Payment verification and subscription entitlement provisioning");
-  const purchasePayment = mockDb.purchaseMembership(testUser, "plus", 799);
+  const purchasePayment = mockDb.purchaseMembership(testUser, "plus", 999);
   assert(purchasePayment.status === "pending", "New payment starts in pending status");
 
   const verifiedPayment = mockDb.verifyPayment(purchasePayment.id, adminActor);
@@ -90,7 +90,7 @@ async function runTests() {
   // Test 3: Refund eligibility and duplicate refund prevention
   console.log("\nTest 3: Refund eligibility and duplicate refund prevention");
   // Pending payment cannot be refunded
-  const pendingPay = mockDb.purchaseMembership(testUser, "connect", 499);
+  const pendingPay = mockDb.purchaseMembership(testUser, "connect", 599);
   try {
     mockDb.refundPayment(pendingPay.id, adminActor);
     assert(false, "Should reject refunding a pending payment");
@@ -129,7 +129,7 @@ async function runTests() {
   // Test 5: Protection against revoking newer verified subscription
   console.log("\nTest 5: Protection against revoking a newer verified subscription");
   // 1. Purchase and verify first subscription
-  const firstPay = mockDb.purchaseMembership(testUser, "connect", 499);
+  const firstPay = mockDb.purchaseMembership(testUser, "connect", 599);
   mockDb.verifyPayment(firstPay.id, adminActor);
   assert(mockDb.getUser(testUser)?.plan === "connect", "First subscription active (connect)");
 

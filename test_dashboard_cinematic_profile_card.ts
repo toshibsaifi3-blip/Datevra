@@ -99,7 +99,7 @@ describe("Dashboard & Profile shared membership cinematic profile card", () => {
     assert.doesNotMatch(heroCard, /\.phone\b|phoneDigits|Phone number/i);
   });
 
-  it("3. Resolves all 4 membership tiers accurately (Free, Select ₹499, Signature ₹799, Privé ₹1,199)", () => {
+  it("3. Resolves all 4 membership tiers accurately (Free, Select ₹599, Signature ₹999, Privé ₹1,499)", () => {
     const freeTier = resolveMembershipTier(makeProfile({ plan: null }), { subscription: undefined });
     assert.equal(freeTier.key, "free");
     assert.equal(freeTier.label, "FREE");
@@ -131,9 +131,9 @@ describe("Dashboard & Profile shared membership cinematic profile card", () => {
 
     // Membership prices and plan IDs remain untouched
     const byId = Object.fromEntries(PLANS.map((p) => [p.id, p]));
-    assert.equal(byId.connect?.price, 499);
-    assert.equal(byId.plus?.price, 799);
-    assert.equal(byId.elite?.price, 1199);
+    assert.equal(byId.connect?.price, 599);
+    assert.equal(byId.plus?.price, 999);
+    assert.equal(byId.elite?.price, 1499);
   });
 
   it("4. Expired, cancelled, pending, or inactive memberships NEVER receive paid-tier card styling", () => {

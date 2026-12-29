@@ -36,21 +36,21 @@ export const PLAN_UPI_NOTES: Record<DirectUpiPlanId, string> = {
 };
 
 export const PLAN_BASE_PRICES_INR: Record<DirectUpiPlanId, number> = {
-  connect: 499,
-  plus: 799,
-  elite: 1199,
+  connect: 599,
+  plus: 999,
+  elite: 1499,
 };
 
 export const REFERENCE_FULL_PRICE_PAISE: Record<DirectUpiPlanId, number> = {
-  connect: 49900,
-  plus: 79900,
-  elite: 119900,
+  connect: 59900,
+  plus: 99900,
+  elite: 149900,
 };
 
 export const REFERENCE_FULL_PRICE_UPI_LINKS: Record<DirectUpiPlanId, string> = {
-  connect: "upi://pay?pa=9971480701-1@nyes&pn=NEW%20RUBBER%20TYRES&am=499.00&cu=INR&tn=Datevra%20Select",
-  plus: "upi://pay?pa=9971480701-1@nyes&pn=NEW%20RUBBER%20TYRES&am=799.00&cu=INR&tn=Datevra%20Signature",
-  elite: "upi://pay?pa=9971480701-1@nyes&pn=NEW%20RUBBER%20TYRES&am=1199.00&cu=INR&tn=Datevra%20Prive",
+  connect: "upi://pay?pa=9971480701-1@nyes&pn=NEW%20RUBBER%20TYRES&am=599.00&cu=INR&tn=Datevra%20Select",
+  plus: "upi://pay?pa=9971480701-1@nyes&pn=NEW%20RUBBER%20TYRES&am=999.00&cu=INR&tn=Datevra%20Signature",
+  elite: "upi://pay?pa=9971480701-1@nyes&pn=NEW%20RUBBER%20TYRES&am=1499.00&cu=INR&tn=Datevra%20Prive",
 };
 
 export interface BuildUpiIntentInput {

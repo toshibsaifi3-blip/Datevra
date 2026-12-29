@@ -18,7 +18,7 @@ export const PLANS: MembershipPlan[] = [
   {
     id: "connect",
     name: "Select",
-    price: 499,
+    price: 599,
     tagline: "Begin with intention.",
     description: "For people who want a better dating experience.",
     priority: 1,
@@ -39,7 +39,7 @@ export const PLANS: MembershipPlan[] = [
   {
     id: "plus",
     name: "Signature",
-    price: 799,
+    price: 999,
     tagline: "Be discovered, beautifully.",
     description: "For people who want to make meaningful connections.",
     priority: 2,
@@ -62,7 +62,7 @@ export const PLANS: MembershipPlan[] = [
   {
     id: "elite",
     name: "Privé",
-    price: 1199,
+    price: 1499,
     tagline: "The Datevra signature.",
     description: "For those who appreciate something beyond ordinary dating.",
     priority: 3,
@@ -407,7 +407,7 @@ export const FAQS: { q: string; a: string; group: string }[] = [
   {
     group: "Membership",
     q: "What membership plans does Datevra offer?",
-    a: "Three plans: Select (₹499/month), Signature (₹799/month), and Privé (₹1,199/month). Higher tiers add matchmaking priority, visibility, discovery privileges, and eligibility for selected exclusive Datevra experiences.",
+    a: "Three plans: Select (₹599/month), Signature (₹999/month), and Privé (₹1,499/month). Higher tiers add matchmaking priority, visibility, discovery privileges, and eligibility for selected exclusive Datevra experiences.",
   },
   {
     group: "Membership",

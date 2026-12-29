@@ -81,7 +81,7 @@ export const PLAN_ENTITLEMENTS: Readonly<Record<PlanId | "free", PlanEntitlement
   connect: {
     planId: "connect",
     displayName: "Select",
-    monthlyPriceInr: 499,
+    monthlyPriceInr: 599,
     dailySuperLikes: 5,
     monthlyProfileBoosts: 3,
     advancedFilters: true,
@@ -99,7 +99,7 @@ export const PLAN_ENTITLEMENTS: Readonly<Record<PlanId | "free", PlanEntitlement
   plus: {
     planId: "plus",
     displayName: "Signature",
-    monthlyPriceInr: 799,
+    monthlyPriceInr: 999,
     dailySuperLikes: 10,
     monthlyProfileBoosts: 6,
     advancedFilters: true,
@@ -117,7 +117,7 @@ export const PLAN_ENTITLEMENTS: Readonly<Record<PlanId | "free", PlanEntitlement
   elite: {
     planId: "elite",
     displayName: "Privé",
-    monthlyPriceInr: 1199,
+    monthlyPriceInr: 1499,
     dailySuperLikes: 15,
     monthlyProfileBoosts: 12,
     advancedFilters: true,

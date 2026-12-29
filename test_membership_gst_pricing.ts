@@ -18,14 +18,14 @@ test("membership plans display only the exact payable prices", () => {
     ),
   );
 
-  for (const amount of [49900, 79900, 119900]) {
+  for (const amount of [59900, 99900, 149900]) {
     assert.ok(html.includes(formatInrPaise(amount)));
   }
   assert.doesNotMatch(html, /\bGST\b|588\.82|942\.82|1,?414\.82/i);
 
-  assert.deepEqual(getMembershipPriceBreakdown(499), {
-    basePaise: 49900,
+  assert.deepEqual(getMembershipPriceBreakdown(599), {
+    basePaise: 59900,
     gstPaise: 0,
-    totalPaise: 49900,
+    totalPaise: 59900,
   });
 });

@@ -58,15 +58,15 @@ function futureDateIso(daysAhead = 5): string {
 // PART 1 — COMPLETE SUBSCRIPTION PLANS & COMPARISON TABLE
 // ---------------------------------------------------------------------------
 
-test("Part 1.1: Exact subscription tiers, prices (₹499/₹799/₹1,199), taglines, descriptions, and features", () => {
+test("Part 1.1: Exact subscription tiers, prices (₹599/₹999/₹1,499), taglines, descriptions, and features", () => {
   assert.equal(PLANS.length, 3);
 
   const [select, signature, prive] = PLANS;
 
-  // Select — ₹499/month
+  // Select — ₹599/month
   assert.equal(select.id, "connect");
   assert.equal(select.name, "Select");
-  assert.equal(select.price, 499);
+  assert.equal(select.price, 599);
   assert.equal(select.tagline, "Begin with intention.");
   assert.equal(select.description, "For people who want a better dating experience.");
   assert.deepEqual(select.features, [
@@ -82,10 +82,10 @@ test("Part 1.1: Exact subscription tiers, prices (₹499/₹799/₹1,199), tagli
     "Premium profile themes",
   ]);
 
-  // Signature — ₹799/month
+  // Signature — ₹999/month
   assert.equal(signature.id, "plus");
   assert.equal(signature.name, "Signature");
-  assert.equal(signature.price, 799);
+  assert.equal(signature.price, 999);
   assert.equal(signature.tagline, "Be discovered, beautifully.");
   assert.equal(signature.description, "For people who want to make meaningful connections.");
   assert.deepEqual(signature.features, [
@@ -103,10 +103,10 @@ test("Part 1.1: Exact subscription tiers, prices (₹499/₹799/₹1,199), tagli
     "Priority customer support",
   ]);
 
-  // Privé — ₹1,199/month (NEVER ₹1,499)
+  // Privé — ₹1,499/month
   assert.equal(prive.id, "elite");
   assert.equal(prive.name, "Privé");
-  assert.equal(prive.price, 1199);
+  assert.equal(prive.price, 1499);
   assert.equal(prive.tagline, "The Datevra signature.");
   assert.equal(prive.description, "For those who appreciate something beyond ordinary dating.");
   assert.deepEqual(prive.features, [
@@ -132,9 +132,9 @@ test("Part 1.1: Exact subscription tiers, prices (₹499/₹799/₹1,199), tagli
   assert.equal(PLAN_ENTITLEMENTS.plus.dateInvitationsPerPeriod, 50);
   assert.equal(PLAN_ENTITLEMENTS.elite.dateInvitationsPerPeriod, null);
 
-  // Legacy DB row enrichment via mapPlan never surfaces outdated ₹1,499
-  const enrichedPrive = mapPlan({ id: "elite", name: "Privé", price: 1499, tagline: "old", features: [] });
-  assert.equal(enrichedPrive.price, 1199);
+  // Legacy DB row enrichment via mapPlan never surfaces outdated ₹1,199
+  const enrichedPrive = mapPlan({ id: "elite", name: "Privé", price: 1199, tagline: "old", features: [] });
+  assert.equal(enrichedPrive.price, 1499);
   assert.equal(enrichedPrive.tagline, "The Datevra signature.");
   assert.equal(enrichedPrive.description, "For those who appreciate something beyond ordinary dating.");
   assert.equal(enrichedPrive.features.length, 14);
@@ -145,13 +145,13 @@ test("Part 1.2: SubscriptionComparisonTable renders final pricing and all plan b
 
   const html = renderToStaticMarkup(React.createElement(SubscriptionComparisonTable));
   assert.doesNotMatch(html, /\bGST\b/i);
-  assert.match(html, /₹499/);
-  assert.match(html, /₹799/);
-  assert.match(html, /₹1,199/);
+  assert.match(html, /₹599/);
+  assert.match(html, /₹999/);
+  assert.match(html, /₹1,499/);
   assert.doesNotMatch(html, /₹588\.82/);
   assert.doesNotMatch(html, /₹942\.82/);
   assert.doesNotMatch(html, /₹1,414\.82/);
-  assert.doesNotMatch(html, /1,499|1499/);
+  assert.doesNotMatch(html, /1,199|1199/);
   assert.match(html, /Premium Badge/);
   assert.match(html, /Exclusive/);
   assert.match(html, /Daily Super Likes/);
