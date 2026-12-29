@@ -5,7 +5,7 @@
  * and Node test suites using pure WebCrypto and standard ES/TS.
  *
  * Security invariants:
- *  - Server always computes base price, 18% GST, upgrade difference, and total payable.
+ *  - Server always computes the final plan price or upgrade difference.
  *  - UPI intent links always lock `pa`, `pn`, `cu=INR`, and exact 2-decimal `am`.
  *  - Customer-submitted UTRs and screenshots are NEVER proof of payment.
  *  - Membership activation happens strictly after trusted bank reconciliation.
@@ -17,7 +17,7 @@ export const DATEVRA_UPI_ID = "9971480701-1@nyes";
 export const DATEVRA_UPI_PAYEE_NAME = "NEW RUBBER TYRES";
 export const DATEVRA_UPI_BANK = "Indian Overseas Bank";
 export const DATEVRA_UPI_CURRENCY = "INR";
-export const DATEVRA_GST_RATE_BPS = 1800;
+export const DATEVRA_GST_RATE_BPS = 0;
 
 export const ALLOWED_SCREENSHOT_MIME_TYPES = [
   "image/png",
@@ -42,15 +42,15 @@ export const PLAN_BASE_PRICES_INR: Record<DirectUpiPlanId, number> = {
 };
 
 export const REFERENCE_FULL_PRICE_PAISE: Record<DirectUpiPlanId, number> = {
-  connect: 58882,
-  plus: 94282,
-  elite: 141482,
+  connect: 49900,
+  plus: 79900,
+  elite: 119900,
 };
 
 export const REFERENCE_FULL_PRICE_UPI_LINKS: Record<DirectUpiPlanId, string> = {
-  connect: "upi://pay?pa=9971480701-1@nyes&pn=NEW%20RUBBER%20TYRES&am=588.82&cu=INR&tn=Datevra%20Select",
-  plus: "upi://pay?pa=9971480701-1@nyes&pn=NEW%20RUBBER%20TYRES&am=942.82&cu=INR&tn=Datevra%20Signature",
-  elite: "upi://pay?pa=9971480701-1@nyes&pn=NEW%20RUBBER%20TYRES&am=1414.82&cu=INR&tn=Datevra%20Prive",
+  connect: "upi://pay?pa=9971480701-1@nyes&pn=NEW%20RUBBER%20TYRES&am=499.00&cu=INR&tn=Datevra%20Select",
+  plus: "upi://pay?pa=9971480701-1@nyes&pn=NEW%20RUBBER%20TYRES&am=799.00&cu=INR&tn=Datevra%20Signature",
+  elite: "upi://pay?pa=9971480701-1@nyes&pn=NEW%20RUBBER%20TYRES&am=1199.00&cu=INR&tn=Datevra%20Prive",
 };
 
 export interface BuildUpiIntentInput {

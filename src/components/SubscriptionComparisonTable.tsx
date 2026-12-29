@@ -39,33 +39,7 @@ function renderCellValue(value: string, isPrive: boolean) {
  * champagne / rose-gold glass surface aesthetic.
  */
 export function SubscriptionComparisonTable() {
-  const selectPrice = getMembershipPriceBreakdown(PLANS.find((p) => p.id === "connect")!.price);
-  const signaturePrice = getMembershipPriceBreakdown(PLANS.find((p) => p.id === "plus")!.price);
-  const privePrice = getMembershipPriceBreakdown(PLANS.find((p) => p.id === "elite")!.price);
-  const rows = [
-    {
-      id: "plan-price",
-      feature: "Plan price (excl. GST)",
-      select: formatInrPaise(selectPrice.basePaise),
-      signature: formatInrPaise(signaturePrice.basePaise),
-      prive: formatInrPaise(privePrice.basePaise),
-    },
-    {
-      id: "gst",
-      feature: "GST (18%)",
-      select: formatInrPaise(selectPrice.gstPaise),
-      signature: formatInrPaise(signaturePrice.gstPaise),
-      prive: formatInrPaise(privePrice.gstPaise),
-    },
-    {
-      id: "total-payable",
-      feature: "Total payable (incl. GST)",
-      select: formatInrPaise(selectPrice.totalPaise),
-      signature: formatInrPaise(signaturePrice.totalPaise),
-      prive: formatInrPaise(privePrice.totalPaise),
-    },
-    ...SUBSCRIPTION_COMPARISON_ROWS,
-  ];
+  const rows = SUBSCRIPTION_COMPARISON_ROWS;
   return (
     <div className="space-y-4">
       <div className="glass-strong glow-border rounded-[2rem] overflow-hidden">
@@ -97,7 +71,7 @@ export function SubscriptionComparisonTable() {
                         {p.name}
                       </span>
                       <span className="block text-[0.72rem] text-mist font-normal mt-0.5">
-                        {formatInrPaise(getMembershipPriceBreakdown(p.price).basePaise)}/mo excl. GST
+                        {formatInrPaise(getMembershipPriceBreakdown(p.price).totalPaise)}/mo
                       </span>
                     </th>
                   );

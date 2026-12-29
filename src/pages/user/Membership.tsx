@@ -594,7 +594,7 @@ export default function Membership() {
       gatewayStatus: pending.gatewayStatus ?? "CREATED",
       reconciliationStatus: pending.reconciliationStatus,
       baseAmountPaise: inferredBreakdown.basePaise,
-      gstRateBps: pending.gstRateBps ?? 1800,
+      gstRateBps: pending.gstRateBps ?? 0,
       gstAmountPaise: inferredBreakdown.gstPaise,
       amount: pending.amount,
       amountPaise: pending.amountPaise ?? inferredBreakdown.totalPaise,
@@ -781,16 +781,10 @@ export default function Membership() {
   const safeUpiUri = sanitizeUpiIntentUri(
     activeOrder?.upiIntentUri ?? trackedStatus?.upiIntentUri,
   );
-  const activeOrderBreakdown = activeOrder
-    ? {
-        basePaise: activeOrder.baseAmountPaise ?? checkoutPrice.basePaise,
-        gstPaise: activeOrder.gstAmountPaise ?? checkoutPrice.gstPaise,
-        totalPaise: activeOrder.amountPaise,
-      }
-    : checkoutPrice;
+  const totalPaise = activeOrder?.amountPaise ?? checkoutPrice.totalPaise;
   const effectiveUpiUri = resolveDirectUpiIntentUri({
     intentUri: activeOrder?.upiIntentUri ?? trackedStatus?.upiIntentUri,
-    amountPaise: activeOrder?.amountPaise ?? activeOrderBreakdown.totalPaise,
+    amountPaise: totalPaise,
     orderRef: activeOrder?.datevraOrderId ?? trackedStatus?.datevraOrderId,
     note: checkoutPlan ? `Datevra ${checkoutPlan.name}` : "Datevra Membership",
   });
@@ -1202,26 +1196,12 @@ export default function Membership() {
                 <span className="text-mist">Membership Tier</span>
                 <span className="font-display text-lg text-gradient-gold">{checkoutPlan.name}</span>
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-mist">
-                  {data?.sub && checkoutPlan.priority > activeRank
-                    ? "Upgrade difference (excl. GST)"
-                    : "Membership price (excl. GST)"}
-                </span>
-                <span className="text-ivory font-semibold">
-                  {formatInrPaise(activeOrderBreakdown.basePaise)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-mist">GST (18%)</span>
-                <span className="text-ivory-dim">
-                  {formatInrPaise(activeOrderBreakdown.gstPaise)}
-                </span>
-              </div>
               <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-2">
-                <span className="text-mist font-medium">Final payable amount</span>
+                <span className="text-mist font-medium">
+                  {data?.sub && checkoutPlan.priority > activeRank ? "Upgrade difference" : "Final payable amount"}
+                </span>
                 <span className="text-champagne font-semibold text-base">
-                  {formatInrPaise(activeOrderBreakdown.totalPaise)}
+                  {formatInrPaise(totalPaise)}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2 text-xs">
@@ -1283,6 +1263,7 @@ export default function Membership() {
                   <div className="flex flex-col items-center justify-center p-4 rounded-2xl bg-black/35 border border-white/10">
                     {displayUpiUri ? (
                       <UpiQrCode
+                        key={displayUpiUri}
                         intentUri={displayUpiUri}
                         downloadFileName={`datevra-${checkoutPlan.id}-${activeOrder.datevraOrderId}.png`}
                         size={260}
@@ -1377,7 +1358,7 @@ export default function Membership() {
                     </div>
 
                     <UpiAppLaunchers
-                      intentUri={activeOrder.upiIntentUri}
+                      intentUri={displayUpiUri}
                       amountPaise={activeOrder.amountPaise}
                       orderRef={activeOrder.datevraOrderId}
                       note={`Datevra ${checkoutPlan.name}`}

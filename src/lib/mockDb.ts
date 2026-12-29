@@ -3739,7 +3739,7 @@ export function createDirectUpiMembershipOrder(
     deliveryId: null,
     actorType: "member",
     actorId: userId,
-    note: `Created Datevra UPI order for ${plan.name}; total payable ₹${(price.totalPaise / 100).toFixed(2)} including GST.`,
+    note: `Created Datevra UPI order for ${plan.name}; total payable ₹${(price.totalPaise / 100).toFixed(2)}.`,
     createdAt: nowIso,
   });
   save(db);

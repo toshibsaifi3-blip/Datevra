@@ -1,4 +1,4 @@
-export const MEMBERSHIP_GST_RATE_BPS = 1_800;
+export const MEMBERSHIP_GST_RATE_BPS = 0;
 
 export interface MembershipPriceBreakdown {
   basePaise: number;
@@ -6,11 +6,10 @@ export interface MembershipPriceBreakdown {
   totalPaise: number;
 }
 
-/** Prices passed here are the membership plan amount before GST, in INR. */
+/** The displayed price or upgrade difference is the complete amount due in INR. */
 export function getMembershipPriceBreakdown(baseAmountInr: number): MembershipPriceBreakdown {
   const basePaise = Math.round(baseAmountInr * 100);
-  const gstPaise = Math.round((basePaise * MEMBERSHIP_GST_RATE_BPS) / 10_000);
-  return { basePaise, gstPaise, totalPaise: basePaise + gstPaise };
+  return { basePaise, gstPaise: 0, totalPaise: basePaise };
 }
 
 export function formatInrPaise(amountPaise: number): string {

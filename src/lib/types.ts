@@ -418,7 +418,7 @@ export interface CreateDirectUpiOrderResult {
   baseAmountPaise?: number;
   gstRateBps?: number;
   gstAmountPaise?: number;
-  /** Complete member payable amount in INR, including GST. */
+  /** Complete member payable amount in INR. */
   amount: number;
   amountPaise: number;
   currency: string;
@@ -436,7 +436,7 @@ export interface DirectUpiPaymentStatusResult {
   baseAmountPaise?: number;
   gstRateBps?: number;
   gstAmountPaise?: number;
-  /** Complete member payable amount in INR, including GST for new orders. */
+  /** Complete member payable amount in INR. */
   amount: number;
   amountPaise: number | null;
   currency: string;
@@ -549,7 +549,7 @@ export interface Payment {
   id: string;
   userId: string;
   kind: PaymentKind;
-  /** Ledger amount in INR; new Datevra direct UPI membership rows keep the pre-GST amount here. */
+  /** Ledger amount in INR. Use amountPaise for the exact historical charge. */
   amount: number;
   planId: PlanId | null;
   experienceId?: string | null;
@@ -569,7 +569,7 @@ export interface Payment {
   gateway?: GatewayKind | string;
   datevraOrderId?: string | null;
   gatewayPaymentId?: string | null;
-  /** Exact charged total in paise for Datevra direct UPI orders, including GST. */
+  /** Exact charged total in paise for Datevra direct UPI orders. */
   amountPaise?: number | null;
   currency?: string;
   gatewayStatus?: string | null;

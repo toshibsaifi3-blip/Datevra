@@ -936,7 +936,7 @@ export default function Payments() {
                         {/* Amount */}
                         <td className={`${tdCls} text-champagne font-medium whitespace-nowrap text-base`}>
                           <span>{paymentAmountLabel(p)}</span>
-                          {p.gateway === "direct_upi" && p.amountPaise != null && (
+                          {p.gateway === "direct_upi" && p.amountPaise != null && p.amountPaise > Math.round(p.amount * 100) && (
                             <span className="block text-[0.65rem] text-mist font-normal">
                               Base {formatInrPaise(getMembershipPriceBreakdown(p.amount).basePaise)} + GST{" "}
                               {formatInrPaise(Math.max(0, p.amountPaise - getMembershipPriceBreakdown(p.amount).basePaise))}
@@ -1499,24 +1499,28 @@ export default function Payments() {
                     )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div className="p-2.5 rounded-xl bg-black/40 border border-white/5">
-                        <span className="text-mist block">Base Price (excl. GST)</span>
-                        <span className="text-ivory font-medium">
-                          {formatInrPaise(getMembershipPriceBreakdown(inspectPayment.amount).basePaise)}
-                        </span>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-black/40 border border-white/5">
-                        <span className="text-mist block">GST (18%)</span>
-                        <span className="text-ivory font-medium">
-                          {formatInrPaise(
-                            Math.max(
-                              0,
-                              (inspectPayment.amountPaise ?? Math.round(inspectPayment.amount * 100)) -
-                                getMembershipPriceBreakdown(inspectPayment.amount).basePaise,
-                            ),
-                          )}
-                        </span>
-                      </div>
+                      {(inspectPayment.amountPaise ?? 0) > Math.round(inspectPayment.amount * 100) && (
+                        <>
+                          <div className="p-2.5 rounded-xl bg-black/40 border border-white/5">
+                            <span className="text-mist block">Base price</span>
+                            <span className="text-ivory font-medium">
+                              {formatInrPaise(getMembershipPriceBreakdown(inspectPayment.amount).basePaise)}
+                            </span>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-black/40 border border-white/5">
+                            <span className="text-mist block">GST (18%)</span>
+                            <span className="text-ivory font-medium">
+                              {formatInrPaise(
+                                Math.max(
+                                  0,
+                                  (inspectPayment.amountPaise ?? Math.round(inspectPayment.amount * 100)) -
+                                    getMembershipPriceBreakdown(inspectPayment.amount).basePaise,
+                                ),
+                              )}
+                            </span>
+                          </div>
+                        </>
+                      )}
                       <div className="p-2.5 rounded-xl bg-black/40 border border-white/5">
                         <span className="text-mist block">Datevra Order ID</span>
                         <span className="font-mono text-ivory break-all">{inspectPayment.datevraOrderId ?? "—"}</span>

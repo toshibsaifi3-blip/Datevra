@@ -490,7 +490,7 @@ export default function Dashboard() {
                         to="/membership"
                         className="btn-ghost rounded-full px-4 py-2 min-h-[40px] inline-flex items-center"
                       >
-                        {p.name} · {formatInrPaise(getMembershipPriceBreakdown(p.price).totalPaise)} incl. GST
+                        {p.name} · {formatInrPaise(getMembershipPriceBreakdown(p.price).totalPaise)}
                       </Link>
                     ))}
                   </div>

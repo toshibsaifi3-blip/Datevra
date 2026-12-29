@@ -65,9 +65,7 @@ export default function MembershipCheckout() {
   if (!user) return null;
   if (!plan) return <div className="max-w-3xl mx-auto p-6 text-ivory">Choose a membership plan first. <button className="underline" onClick={() => navigate("/membership")}>Back to membership</button></div>;
 
-  const basePaise = order?.baseAmountPaise ?? getMembershipPriceBreakdown(plan.price).basePaise;
-  const gstPaise = order?.gstAmountPaise ?? getMembershipPriceBreakdown(plan.price).gstPaise;
-  const totalPaise = order?.amountPaise ?? basePaise + gstPaise;
+  const totalPaise = order?.amountPaise ?? getMembershipPriceBreakdown(plan.price).totalPaise;
   const upiUri = resolveDirectUpiIntentUri({
     intentUri: order?.upiIntentUri,
     amountPaise: totalPaise,
@@ -97,8 +95,6 @@ export default function MembershipCheckout() {
     <button onClick={() => navigate("/membership")} className="inline-flex items-center gap-2 text-sm text-mist hover:text-champagne"><ArrowLeft size={16}/>Back to membership</button>
     <header><p className="text-xs uppercase tracking-[.25em] text-rosegold">Secure UPI checkout</p><h1 className="font-display text-3xl sm:text-4xl text-gradient-dream mt-2">Complete your {plan.name} membership</h1><p className="text-sm text-mist mt-2">Review your bill before paying.</p></header>
     <section className="glass-strong rounded-3xl p-5 sm:p-7 space-y-3">
-      <div className="flex justify-between gap-3 text-sm"><span className="text-mist">{plan.name} · monthly plan</span><span className="text-ivory">{formatInrPaise(basePaise)}</span></div>
-      <div className="flex justify-between gap-3 text-sm"><span className="text-mist">GST (18%)</span><span className="text-ivory">{formatInrPaise(gstPaise)}</span></div>
       <div className="border-t border-white/10 pt-4 flex justify-between items-center gap-3"><span className="text-ivory font-semibold">Total payable</span><span className="font-display text-3xl text-gradient-gold">{formatInrPaise(totalPaise)}</span></div>
     </section>
     {loading && !order && (
@@ -110,9 +106,9 @@ export default function MembershipCheckout() {
     {error && <p role="alert" className="text-sm text-rose-300 flex gap-2"><AlertCircle size={17}/>{error}</p>}
     {order && <section className="grid md:grid-cols-2 gap-5">
       <div className="glass rounded-3xl p-5 flex flex-col items-center gap-3 min-w-0">
-        {upiUri ? <UpiQrCode intentUri={upiUri} downloadFileName={`datevra-${plan.id}-${order.datevraOrderId}.png`} size={250}/> : <p className="text-sm text-mist">UPI QR is unavailable for this order. Use the payment apps below.</p>}
+        {upiUri ? <UpiQrCode key={upiUri} intentUri={upiUri} downloadFileName={`datevra-${plan.id}-${order.datevraOrderId}.png`} size={250}/> : <p className="text-sm text-mist">UPI QR is unavailable for this order. Use the payment apps below.</p>}
         <p className="text-xs text-mist text-center">Scan using any supported UPI app. Confirm the amount before paying.</p>
-        <UpiAppLaunchers intentUri={order.upiIntentUri} amountPaise={totalPaise} orderRef={order.datevraOrderId} note={`Datevra ${plan.name}`}/>
+        <UpiAppLaunchers intentUri={upiUri} amountPaise={totalPaise} orderRef={order.datevraOrderId} note={`Datevra ${plan.name}`}/>
         <div className="w-full text-xs space-y-2 border-t border-white/10 pt-3"><p className="flex justify-between gap-2"><span className="text-mist">Payee</span><b className="text-ivory">{order.payeeName ?? DATEVRA_UPI_PAYEE_NAME}</b></p><p className="flex justify-between gap-2"><span className="text-mist">Bank</span><b className="text-ivory">{order.bankName ?? DATEVRA_UPI_BANK}</b></p><p className="flex justify-between gap-2"><span className="text-mist">Order reference</span><b className="text-ivory font-mono break-all">{order.datevraOrderId}</b></p></div>
       </div>
       <form onSubmit={submitProof} className="glass rounded-3xl p-5 space-y-4">
