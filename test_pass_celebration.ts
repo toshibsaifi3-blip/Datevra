@@ -82,7 +82,7 @@ function makePayment(overrides: Partial<Payment> = {}): Payment {
     userId: "user-a",
     kind: "membership",
     planId: "plus",
-    amount: 799,
+    amount: 999,
     status: "verified",
     razorpayOrderId: "order_live_12345",
     razorpayPaymentId: "pay_live_67890",
@@ -124,7 +124,7 @@ test("1. Successful purchase displays the approved couple-walking video with exa
     .find((u) => !u.isAdmin && !mockDb.activeSubscription(u.id));
   assert.ok(freeMember, "Expected a free member in seed database");
 
-  const pendingOrder = mockDb.purchaseMembership(freeMember.id, "plus", 799);
+  const pendingOrder = mockDb.purchaseMembership(freeMember.id, "plus", 999);
   const verified = mockDb.verifyPayment(pendingOrder.id, "admin-1");
   assert.ok(verified);
   assert.equal(isVerifiedPassPurchasePayment(verified), true);
@@ -187,7 +187,7 @@ test("3. Pending payment does not display the video", async () => {
   assert.ok(freeMember);
 
   // Create pending order without verifying it
-  const pendingOrder = mockDb.purchaseMembership(freeMember.id, "connect", 499);
+  const pendingOrder = mockDb.purchaseMembership(freeMember.id, "connect", 599);
   assert.equal(pendingOrder.status, "pending");
   assert.equal(isVerifiedPassPurchasePayment(pendingOrder), false);
 
@@ -363,7 +363,7 @@ test("7. Purchase celebration does not repeat across re-renders, direct+effect c
     .find((u) => !u.isAdmin && !mockDb.activeSubscription(u.id));
   assert.ok(freeMember);
 
-  const pending = mockDb.purchaseMembership(freeMember.id, "plus", 799);
+  const pending = mockDb.purchaseMembership(freeMember.id, "plus", 999);
   const verified = mockDb.verifyPayment(pending.id, "admin-1")!;
   const sub = mockDb.activeSubscription(freeMember.id)!;
 

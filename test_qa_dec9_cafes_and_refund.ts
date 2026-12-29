@@ -13,7 +13,7 @@ import { isDemoCafe, isEligibleCafeRow, sanitizeCafeList } from "./src/lib/cafeF
 import { mapCafe } from "./src/lib/supabase/mappers";
 import type { Cafe } from "./src/lib/types";
 
-test("BUG 2: /refund renders Select (₹499), Signature (₹799), and Privé (₹1,199) with zero outdated tier names and intact policy terms", () => {
+test("BUG 2: /refund renders Select (₹599), Signature (₹999), and Privé (₹1,499) with zero outdated tier names and intact policy terms", () => {
   const html = renderToStaticMarkup(
     React.createElement(
       MemoryRouter,
@@ -23,9 +23,9 @@ test("BUG 2: /refund renders Select (₹499), Signature (₹799), and Privé (�
   );
 
   assert.ok(html.includes("Refund Policy"));
-  assert.ok(html.includes("Select ₹499"), "Refund policy must mention Select ₹499");
-  assert.ok(html.includes("Signature ₹799"), "Refund policy must mention Signature ₹799");
-  assert.ok(html.includes("Privé ₹1,199"), "Refund policy must mention Privé ₹1,199");
+  assert.ok(html.includes("Select ₹599"), "Refund policy must mention Select ₹599");
+  assert.ok(html.includes("Signature ₹999"), "Refund policy must mention Signature ₹999");
+  assert.ok(html.includes("Privé ₹1,499"), "Refund policy must mention Privé ₹1,499");
   assert.equal(/\bConnect\b/.test(html), false, "Outdated tier name 'Connect' must not appear on /refund");
   assert.equal(/\bPlus\b/.test(html), false, "Outdated tier name 'Plus' must not appear on /refund");
   assert.equal(/\bElite\b/.test(html), false, "Outdated tier name 'Elite' must not appear on /refund");

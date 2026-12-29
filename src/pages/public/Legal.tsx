@@ -35,7 +35,7 @@ const CONTENT: Record<
       {
         h: "3. Membership & payments",
         body: [
-          "Datevra offers paid monthly memberships — Select (₹499), Signature (₹799) and Privé (₹1,199) — which enhance profile visibility, matchmaking priority and access to selected experiences. Online payment checkout is temporarily paused while Datevra transitions to a new payment provider.",
+          "Datevra offers paid monthly memberships — Select (₹599), Signature (₹999) and Privé (₹1,499) — which enhance profile visibility, matchmaking priority and access to selected experiences. Online payment checkout is temporarily paused while Datevra transitions to a new payment provider.",
           "Before every purchase you will see a clear confirmation explaining what membership does and does not include. Membership never guarantees a match, a relationship, commitment, a date, curated-date selection, or any particular romantic outcome. Fees are non-transferable.",
         ],
       },
@@ -130,7 +130,7 @@ const CONTENT: Record<
       {
         h: "1. Membership refunds",
         body: [
-          "If you purchase a membership (Select ₹499, Signature ₹799, Privé ₹1,199) and have not used any paid benefits, you may request a full refund of the amount paid within 7 days of purchase. 'Unused' means no priority matching boosts applied, no exclusive experience applications submitted under the plan, and no premium support tickets raised.",
+          "If you purchase a membership (Select ₹599, Signature ₹999, Privé ₹1,499) and have not used any paid benefits, you may request a full refund of the amount paid within 7 days of purchase. 'Unused' means no priority matching boosts applied, no exclusive experience applications submitted under the plan, and no premium support tickets raised.",
           "After 7 days, or once paid benefits have been used, membership fees are non-refundable. Cancelling stops future billing; your membership remains active until the end of the paid period.",
         ],
       },

@@ -9,9 +9,9 @@ import {
 } from "../_shared/upiDirect.ts";
 
 const PLANS: Record<string, { name: string; amountInr: number }> = {
-  connect: { name: "Select", amountInr: 499 },
-  plus: { name: "Signature", amountInr: 799 },
-  elite: { name: "Privé", amountInr: 1199 },
+  connect: { name: "Select", amountInr: 599 },
+  plus: { name: "Signature", amountInr: 999 },
+  elite: { name: "Privé", amountInr: 1499 },
 };
 
 function buildOrderId(): string {

@@ -84,10 +84,10 @@ test("1. Free member renders NO visual FREE badge while resolving cleanly as fre
   assert.equal(barHtml, "", "Free tier renders no extra top shimmer bar");
 });
 
-test("2. Active Connect member (₹499) displays SELECT badge and subtle Select accent", () => {
+test("2. Active Connect member (₹599) displays SELECT badge and subtle Select accent", () => {
   const connectPlan = PLANS.find((p) => p.id === "connect");
   assert.equal(connectPlan?.name, "Select");
-  assert.equal(connectPlan?.price, 499);
+  assert.equal(connectPlan?.price, 599);
 
   const future = new Date(Date.now() + 15 * 86400_000).toISOString();
   const selectUser = makeProfile({ plan: "connect", planExpiresAt: future });
@@ -106,10 +106,10 @@ test("2. Active Connect member (₹499) displays SELECT badge and subtle Select 
   assert.match(html, />SELECT</);
 });
 
-test("3. Active Plus member (₹799) displays SIGNATURE badge and elevated Signature accent", () => {
+test("3. Active Plus member (₹999) displays SIGNATURE badge and elevated Signature accent", () => {
   const plusPlan = PLANS.find((p) => p.id === "plus");
   assert.equal(plusPlan?.name, "Signature");
-  assert.equal(plusPlan?.price, 799);
+  assert.equal(plusPlan?.price, 999);
 
   const future = new Date(Date.now() + 20 * 86400_000).toISOString();
   const sigUser = makeProfile({ plan: "plus", planExpiresAt: future });
@@ -126,10 +126,10 @@ test("3. Active Plus member (₹799) displays SIGNATURE badge and elevated Signa
   assert.match(html, />SIGNATURE</);
 });
 
-test("4. Active Elite member (₹1,199) displays PRIVÉ badge and exclusive Privé visual treatment", () => {
+test("4. Active Elite member (₹1,499) displays PRIVÉ badge and exclusive Privé visual treatment", () => {
   const elitePlan = PLANS.find((p) => p.id === "elite");
   assert.equal(elitePlan?.name, "Privé");
-  assert.equal(elitePlan?.price, 1199);
+  assert.equal(elitePlan?.price, 1499);
 
   const future = new Date(Date.now() + 30 * 86400_000).toISOString();
   const priveUser = makeProfile({ plan: "elite", planExpiresAt: future });
@@ -298,7 +298,7 @@ test("7. Discover ProfileCard omits FREE badge for free members and renders exac
     }
 
     // Verify no private billing/expiry/price data leaks onto profile cards
-    assert.doesNotMatch(html, /₹499|₹799|₹1,199|planExpiresAt|sub-/);
+    assert.doesNotMatch(html, /₹599|₹999|₹1,499|planExpiresAt|sub-/);
   }
 });
 

@@ -5,9 +5,9 @@ import type { PlanId, Subscription, UserProfile } from "./types";
  *
  * Exact Datevra tier mapping (do not alter plan IDs or names):
  *   1. free      → FREE      (no active paid membership)
- *   2. select    → SELECT    (connect, ₹499)
- *   3. signature → SIGNATURE (plus, ₹799)
- *   4. prive     → PRIVÉ     (elite, ₹1,199)
+ *   2. select    → SELECT    (connect, ₹599)
+ *   3. signature → SIGNATURE (plus, ₹999)
+ *   4. prive     → PRIVÉ     (elite, ₹1,499)
  */
 export type MembershipTierKey = "free" | "select" | "signature" | "prive";
 

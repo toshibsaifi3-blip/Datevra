@@ -156,7 +156,7 @@ function runTests() {
   const users = mockDb.allUsers();
   const testUser = users[0];
   // Create a verified payment and subscription for testUser
-  const testPayment = mockDb.purchaseMembership(testUser.id, "plus", 799);
+  const testPayment = mockDb.purchaseMembership(testUser.id, "plus", 999);
   const verifiedPayment = mockDb.verifyPayment(testPayment.id, "admin-system");
   assert(verifiedPayment?.status === "verified", "Payment verified for test");
 

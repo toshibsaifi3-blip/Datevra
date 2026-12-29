@@ -318,11 +318,11 @@ export default function Memberships() {
   return (
     <div className="px-0 sm:px-5 pb-16 sm:pb-24 pt-4 sm:pt-10 md:pt-14">
       <div className="max-w-6xl mx-auto space-y-8">
-        {/* Section Header with AUTHORITATIVE PRICING COPY (Privé ₹1,199) */}
+        {/* Section Header with AUTHORITATIVE PRICING COPY (Privé ₹1,499) */}
         <SectionHead
           kicker="Plans & subscriptions"
           title="Memberships"
-          sub="Select ₹499 · Signature ₹799 · Privé ₹1,199 per month. Membership never guarantees a match, date or romantic outcome."
+          sub="Select ₹599 · Signature ₹999 · Privé ₹1,499 per month. Membership never guarantees a match, date or romantic outcome."
           align="left"
         />
 
@@ -529,9 +529,9 @@ export default function Memberships() {
               className="w-full sm:w-auto min-h-[40px] bg-space-dark/80 text-xs text-ivory rounded-xl border hairline px-3 py-2 outline-none focus:border-champagne/40"
             >
               <option value="all">All Tiers</option>
-              <option value="connect">Select (₹499)</option>
-              <option value="plus">Signature (₹799)</option>
-              <option value="elite">Privé (₹1,199)</option>
+              <option value="connect">Select (₹599)</option>
+              <option value="plus">Signature (₹999)</option>
+              <option value="elite">Privé (₹1,499)</option>
             </select>
 
             {/* Sort Toggle Controls */}
