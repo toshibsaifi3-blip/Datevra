@@ -9,7 +9,7 @@ import { MemoryRouter } from "react-router-dom";
 import MembershipPublic from "./src/pages/public/MembershipPublic";
 import { formatInrPaise, getMembershipPriceBreakdown } from "./src/lib/membershipPricing";
 
-test("membership plans display the 18% GST breakdown and exact total payable", () => {
+test("membership plans display only the exact payable prices", () => {
   const html = renderToStaticMarkup(
     React.createElement(
       MemoryRouter,
@@ -18,16 +18,14 @@ test("membership plans display the 18% GST breakdown and exact total payable", (
     ),
   );
 
-  for (const amount of [58882, 94282, 141482]) {
+  for (const amount of [49900, 79900, 119900]) {
     assert.ok(html.includes(formatInrPaise(amount)));
   }
-  assert.ok(html.includes("Plan price (excl. GST)"));
-  assert.ok(html.includes("GST (18%)"));
-  assert.ok(html.includes("Total payable"));
+  assert.doesNotMatch(html, /\bGST\b|588\.82|942\.82|1,?414\.82/i);
 
   assert.deepEqual(getMembershipPriceBreakdown(499), {
     basePaise: 49900,
-    gstPaise: 8982,
-    totalPaise: 58882,
+    gstPaise: 0,
+    totalPaise: 49900,
   });
 });

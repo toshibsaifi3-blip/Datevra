@@ -71,7 +71,8 @@ serve(async (req) => {
   // Normalize legacy SQL-generated tr values to NPCI alphanumeric format
   // before exposing the intent URI to the browser or QR generator.
   const upiIntentUri = sanitizeUpiIntentUri(rawUpiIntentUri);
-  if (!upiIntentUri) {
+  const amounts = upiIntentUri ? new URL(upiIntentUri).searchParams.getAll("am") : [];
+  if (!upiIntentUri || amounts.length !== 1 || Math.round(Number(amounts[0]) * 100) !== amountPaise) {
     return json({ error: "UPI_INTENT_MISSING", message: "Could not create the secure UPI payment QR." }, 500, req);
   }
 
@@ -89,7 +90,7 @@ serve(async (req) => {
     gatewayStatus: "ACTIVE",
     reconciliationStatus: "unreconciled",
     baseAmountPaise,
-    gstRateBps: 1800,
+    gstRateBps: Number(metadata.gst_rate_bps ?? 0),
     gstAmountPaise: Math.max(0, amountPaise - baseAmountPaise),
     amount: amountPaise / 100,
     amountPaise,

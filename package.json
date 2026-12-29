@@ -7,7 +7,8 @@
     "dev": "vite --host 0.0.0.0 --port 3000",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test:repairs": "npx tsx test_master_repairs_verification.ts && npx tsx test_ultimate_master_repairs.ts && npx tsx test_table_reservation_only.ts && npx tsx test_cafe_upi_production_contract.ts",
+    "test:repairs": "npx tsx test_master_repairs_verification.ts && npx tsx test_ultimate_master_repairs.ts && npx tsx test_table_reservation_only.ts && npx tsx test_cafe_upi_production_contract.ts && npm run test:membership-pricing",
+    "test:membership-pricing": "npx tsx --test test_membership_gst_pricing.ts test_subscriptions_and_date_invitations.ts test_complete_upi_integration.ts test_upi_app_launchers_visibility.ts",
     "preview": "vite preview --host 0.0.0.0 --port 3000"
   },
   "dependencies": {

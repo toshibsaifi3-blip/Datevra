@@ -41,7 +41,7 @@ export const SUBSCRIPTION_COMPARISON_ROWS: readonly SubscriptionComparisonRow[] 
 export interface PlanEntitlementSpec {
   planId: PlanId | "free";
   displayName: string;
-  /** Monthly plan amount before GST, in INR. */
+  /** Monthly plan price, in INR. */
   monthlyPriceInr: number;
   dailySuperLikes: number;
   monthlyProfileBoosts: number;

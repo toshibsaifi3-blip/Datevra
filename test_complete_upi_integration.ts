@@ -81,33 +81,33 @@ test("exact three full-price reference UPI intent URIs match byte-for-byte", () 
 
   assert.equal(
     REFERENCE_FULL_PRICE_UPI_LINKS.connect,
-    "upi://pay?pa=9971480701-1@nyes&pn=NEW%20RUBBER%20TYRES&am=588.82&cu=INR&tn=Datevra%20Select",
+    "upi://pay?pa=9971480701-1@nyes&pn=NEW%20RUBBER%20TYRES&am=499.00&cu=INR&tn=Datevra%20Select",
   );
   assert.equal(
     REFERENCE_FULL_PRICE_UPI_LINKS.plus,
-    "upi://pay?pa=9971480701-1@nyes&pn=NEW%20RUBBER%20TYRES&am=942.82&cu=INR&tn=Datevra%20Signature",
+    "upi://pay?pa=9971480701-1@nyes&pn=NEW%20RUBBER%20TYRES&am=799.00&cu=INR&tn=Datevra%20Signature",
   );
   assert.equal(
     REFERENCE_FULL_PRICE_UPI_LINKS.elite,
-    "upi://pay?pa=9971480701-1@nyes&pn=NEW%20RUBBER%20TYRES&am=1414.82&cu=INR&tn=Datevra%20Prive",
+    "upi://pay?pa=9971480701-1@nyes&pn=NEW%20RUBBER%20TYRES&am=1199.00&cu=INR&tn=Datevra%20Prive",
   );
 
-  // Confirm GST math produces identical paise without double-taxing
+  // Confirm the displayed prices and payable amounts agree
   assert.equal(getMembershipPriceBreakdown(499).totalPaise, REFERENCE_FULL_PRICE_PAISE.connect);
   assert.equal(getMembershipPriceBreakdown(799).totalPaise, REFERENCE_FULL_PRICE_PAISE.plus);
   assert.equal(getMembershipPriceBreakdown(1199).totalPaise, REFERENCE_FULL_PRICE_PAISE.elite);
 
   // Confirm builder generates the exact reference links when no orderRef is appended
   assert.equal(
-    buildUpiIntentUri({ planId: "connect", amountPaise: 58882 }),
+    buildUpiIntentUri({ planId: "connect", amountPaise: 49900 }),
     REFERENCE_FULL_PRICE_UPI_LINKS.connect,
   );
   assert.equal(
-    buildUpiIntentUri({ planId: "plus", amountPaise: 94282 }),
+    buildUpiIntentUri({ planId: "plus", amountPaise: 79900 }),
     REFERENCE_FULL_PRICE_UPI_LINKS.plus,
   );
   assert.equal(
-    buildUpiIntentUri({ planId: "elite", amountPaise: 141482 }),
+    buildUpiIntentUri({ planId: "elite", amountPaise: 119900 }),
     REFERENCE_FULL_PRICE_UPI_LINKS.elite,
   );
 });
@@ -117,11 +117,11 @@ test("sanitizeUpiIntentUri rejects javascript:, data:, wrong VPA, and wrong curr
   assert.equal(sanitizeUpiIntentUri("javascript:alert(1)"), null);
   assert.equal(sanitizeUpiIntentUri("data:text/html,<script>alert(1)</script>"), null);
   assert.equal(
-    sanitizeUpiIntentUri("upi://pay?pa=evil@ybl&pn=Scammer&am=588.82&cu=INR&tn=Fake"),
+    sanitizeUpiIntentUri("upi://pay?pa=evil@ybl&pn=Scammer&am=499.00&cu=INR&tn=Fake"),
     null,
   );
   assert.equal(
-    sanitizeUpiIntentUri("upi://pay?pa=9971480701-1@nyes&pn=NEW%20RUBBER%20TYRES&am=588.82&cu=USD&tn=Datevra"),
+    sanitizeUpiIntentUri("upi://pay?pa=9971480701-1@nyes&pn=NEW%20RUBBER%20TYRES&am=499.00&cu=USD&tn=Datevra"),
     null,
   );
   assert.equal(
@@ -218,17 +218,17 @@ test("screenshot and UTR validation reject malicious or invalid inputs", () => {
 test("bank CSV parser extracts valid credits and ignores headers/blank/zero rows", () => {
   const csv = [
     "UTR,Amount,Date,Narration,OrderRef",
-    "412345678901,588.82,2026-12-19,UPI/NEW RUBBER TYRES,DTV-ORD-001",
+    "412345678901,499.00,2026-12-19,UPI/NEW RUBBER TYRES,DTV-ORD-001",
     "412345678902,0,2026-12-19,Zero ignored,",
-    "412345678903,942.82,2026-12-19,\"UPI, Ref Quote\",DTV-ORD-002",
+    "412345678903,799.00,2026-12-19,\"UPI, Ref Quote\",DTV-ORD-002",
   ].join("\n");
   const { rows } = parseBankStatementCsv(csv);
   assert.equal(rows.length, 2);
   assert.equal(rows[0].utr, "412345678901");
-  assert.equal(rows[0].amountPaise, 58882);
+  assert.equal(rows[0].amountPaise, 49900);
   assert.equal(rows[0].orderRef, "DTV-ORD-001");
   assert.equal(rows[1].utr, "412345678903");
-  assert.equal(rows[1].amountPaise, 94282);
+  assert.equal(rows[1].amountPaise, 79900);
   assert.equal(rows[1].orderRef, "DTV-ORD-002");
 });
 
@@ -250,11 +250,11 @@ test("unverified proof NEVER activates membership; duplicate UTR rejected; dupli
 
   // Member A creates Select order
   const orderA = mockDb.createDirectUpiMembershipOrder(memberA.id, "connect");
-  assert.equal(orderA.amountPaise, 58882);
+  assert.equal(orderA.amountPaise, 49900);
   assert.ok(orderA.upiIntentUri);
   const parsedA = extractUpiIntentParams(orderA.upiIntentUri!);
   assert.equal(parsedA?.pa, DATEVRA_UPI_ID);
-  assert.equal(parsedA?.am, "588.82");
+  assert.equal(parsedA?.am, "499.00");
   assert.ok(parsedA?.tn.includes(orderA.datevraOrderId));
 
   // Member A submits valid UTR + PNG screenshot
@@ -320,7 +320,7 @@ test("bank reconciliation enforces exact amount, activates atomically, is idempo
       mockDb.adminReconcileBankTransaction(
         {
           utr: "777700001111",
-          amountPaise: 58882,
+          amountPaise: 49900,
           orderRef: order.datevraOrderId,
         },
         otherMember.id,
@@ -347,7 +347,7 @@ test("bank reconciliation enforces exact amount, activates atomically, is idempo
   const rec1 = mockDb.adminReconcileBankTransaction(
     {
       utr: "777700001113",
-      amountPaise: 58882,
+      amountPaise: 49900,
       orderRef: order.datevraOrderId,
     },
     "admin-1",
@@ -363,7 +363,7 @@ test("bank reconciliation enforces exact amount, activates atomically, is idempo
   const recDup = mockDb.adminReconcileBankTransaction(
     {
       utr: "777700001113",
-      amountPaise: 58882,
+      amountPaise: 49900,
       orderRef: order.datevraOrderId,
     },
     "admin-1",
@@ -371,19 +371,19 @@ test("bank reconciliation enforces exact amount, activates atomically, is idempo
   assert.equal(recDup.alreadyReconciled, true);
   assert.equal(recDup.paymentId, order.paymentId);
 
-  // Upgrade from Select -> Signature charges difference (₹300 base + 18% GST = ₹354.00) & preserves expiry
+  // Upgrade from Select -> Signature charges difference (₹300.00) & preserves expiry
   const upgradeOrder = mockDb.createDirectUpiMembershipOrder(member.id, "plus");
-  assert.equal(upgradeOrder.amountPaise, 35400);
+  assert.equal(upgradeOrder.amountPaise, 30000);
   assert.equal(upgradeOrder.baseAmountPaise, 30000);
-  assert.equal(upgradeOrder.gstAmountPaise, 5400);
+  assert.equal(upgradeOrder.gstAmountPaise, 0);
   assert.notEqual(upgradeOrder.upiIntentUri, REFERENCE_FULL_PRICE_UPI_LINKS.plus);
   const upgradeUriParams = extractUpiIntentParams(upgradeOrder.upiIntentUri!);
-  assert.equal(upgradeUriParams?.am, "354.00");
+  assert.equal(upgradeUriParams?.am, "300.00");
 
   mockDb.adminReconcileBankTransaction(
     {
       utr: "777700001114",
-      amountPaise: 35400,
+      amountPaise: 30000,
       orderRef: upgradeOrder.datevraOrderId,
     },
     "admin-1",
@@ -395,11 +395,11 @@ test("bank reconciliation enforces exact amount, activates atomically, is idempo
 
   // Same-tier renewal extends expiry by 30 days
   const renewOrder = mockDb.createDirectUpiMembershipOrder(member.id, "plus");
-  assert.equal(renewOrder.amountPaise, 94282);
+  assert.equal(renewOrder.amountPaise, 79900);
   mockDb.adminReconcileBankTransaction(
     {
       utr: "777700001115",
-      amountPaise: 94282,
+      amountPaise: 79900,
       orderRef: renewOrder.datevraOrderId,
     },
     "admin-1",
@@ -438,8 +438,27 @@ test("static security checks on migration 060, edge functions, and UI copy", () 
   assert.ok(memberPublic.includes("pay using UPI"));
 
   const memberPage = readRepoFile("src/pages/user/Membership.tsx");
-  assert.ok(memberPage.includes("excl. GST"));
+  assert.doesNotMatch(memberPage, /\bGST\b/);
   assert.ok(memberPage.includes("UpiQrCode"));
   assert.ok(memberPage.includes("submitUpiPaymentProof"));
   assert.ok(memberPage.includes("confirm payment"));
+});
+
+test("every plan and upgrade QR carries exactly the quoted INR amount", async () => {
+  for (const [planId, price, credit, expected] of [
+    ["connect", 499, 0, "499.00"], ["plus", 799, 0, "799.00"], ["elite", 1199, 0, "1199.00"],
+    ["plus", 799, 499, "300.00"], ["elite", 1199, 799, "400.00"], ["elite", 1199, 499, "700.00"],
+  ] as const) {
+    const { totalPaise } = getMembershipPriceBreakdown(price - credit);
+    const uri = sanitizeUpiIntentUri(buildUpiIntentUri({
+      planId, amountPaise: totalPaise, isUpgrade: credit > 0, datevraOrderId: "DVR_MEM_QR_TEST",
+    }));
+    assert.ok(uri);
+    const query = new URL(uri).searchParams;
+    assert.deepEqual(query.getAll("am"), [expected]);
+    assert.equal(query.get("cu"), "INR");
+    assert.equal(query.get("tr"), "DVRMEMQRTEST");
+    const image = await QRCode.toDataURL(uri, { errorCorrectionLevel: "H", margin: 2, width: 260 });
+    assert.ok(image.startsWith("data:image/png;base64,"));
+  }
 });
