@@ -166,15 +166,15 @@ export async function sendReservationConfirmationEmail(
     });
 
     if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      console.error("[email] Resend API error:", res.status, errText);
+      await res.body?.cancel().catch(() => {});
+      console.error("[email] Resend API error:", res.status);
       return { sent: false, reason: `RESEND_HTTP_${res.status}` };
     }
 
     const payload = (await res.json().catch(() => ({}))) as { id?: string };
     return { sent: true, providerId: payload.id };
-  } catch (err) {
-    console.error("[email] Failed to dispatch reservation email:", err);
+  } catch {
+    console.error("[email] Failed to dispatch reservation email");
     return { sent: false, reason: "EMAIL_DISPATCH_ERROR" };
   }
 }
@@ -314,15 +314,15 @@ export async function sendDateOfferConfirmationEmail(
     });
 
     if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      console.error("[email] Resend API error (date confirmation):", res.status, errText);
+      await res.body?.cancel().catch(() => {});
+      console.error("[email] Resend API error (date confirmation):", res.status);
       return { sent: false, reason: `RESEND_HTTP_${res.status}` };
     }
 
     const payload = (await res.json().catch(() => ({}))) as { id?: string };
     return { sent: true, providerId: payload.id };
-  } catch (err) {
-    console.error("[email] Failed to dispatch date confirmation email:", err);
+  } catch {
+    console.error("[email] Failed to dispatch date confirmation email");
     return { sent: false, reason: "EMAIL_DISPATCH_ERROR" };
   }
 }

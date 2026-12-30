@@ -105,13 +105,20 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - name: Install dependencies
-        run: npm install
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5.0"
+
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
       - name: Production build
         run: npm run build
       - name: Lint
@@ -119,16 +126,16 @@ jobs:
       - name: Repair regression tests
         run: npm run test:repairs
       - name: Master requirement tests
-        run: npx tsx test_master_requirements.ts
+        run: node --import tsx test_master_requirements.ts
       - name: Direct UPI payment flow tests
-        run: npx tsx --test test_direct_upi_payment_flow.ts
+        run: node --import tsx --test test_direct_upi_payment_flow.ts
       - name: Compatibility and Discover preference tests
-        run: npx tsx --test test_compatibility_threshold.ts
+        run: node --import tsx --test test_compatibility_threshold.ts
       - name: Membership pass input tests
-        run: npx tsx --test test_membership_pass_input.ts
+        run: node --import tsx --test test_membership_pass_input.ts
       - name: Pass celebration tests
-        run: npx tsx --test test_pass_celebration.ts
+        run: node --import tsx --test test_pass_celebration.ts
       - name: Membership celebration tests
-        run: npx tsx --test test_membership_celebration.ts
+        run: node --import tsx --test test_membership_celebration.ts
       - name: Booking security workflow tests
-        run: npx tsx --test test_booking_security_workflows.ts
+        run: node --import tsx --test test_booking_security_workflows.ts
