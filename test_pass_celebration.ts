@@ -48,6 +48,7 @@ import {
   findEligibleCelebrationPayment,
 } from "./src/lib/membershipCelebration";
 import {
+  getPassCelebrationSubtext,
   PASS_CELEBRATION_COPY,
   PASS_CELEBRATION_VIDEO_SRC,
   createPassEventDedupeGuard,
@@ -618,4 +619,17 @@ test("P11: Purchase celebration has a hard autoplay/stalled-media timeout and no
   assert.match(overlay, /\{!isPurchase && \([\s\S]*?Skip celebration/);
   assert.match(overlay, /Replay control ONLY for redemption[\s\S]*?\{!isPurchase/);
   assert.match(overlay, /Bottom celebration copy & action bar \(purchase auto-dismisses[\s\S]*?\{!isPurchase/);
+});
+
+test("Server celebration copy is restricted to the matching redemption", () => {
+  const event = {
+    eventId: "confirmed",
+    destinationPath: "/membership",
+    eventType: "redemption",
+    celebrationMessage: "A special benefit was applied.",
+  } as const;
+  assert.equal(getPassCelebrationSubtext(event), event.celebrationMessage);
+  assert.equal(getPassCelebrationSubtext({ ...event, eventType: "purchase" }), PASS_CELEBRATION_COPY.purchase.subtext);
+  assert.equal(getPassCelebrationSubtext({ ...event, celebrationMessage: " " }), PASS_CELEBRATION_COPY.redemption.subtext);
+  assert.equal(getPassCelebrationSubtext({ ...event, celebrationMessage: undefined }), PASS_CELEBRATION_COPY.redemption.subtext);
 });

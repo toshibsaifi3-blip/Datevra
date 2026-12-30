@@ -73,12 +73,19 @@ export interface PassCelebrationPayload {
   eventType: PassCelebrationEventType;
   /** Backend transaction / payment / pass reference ID for strict idempotency */
   eventId: string;
+  /** Server-confirmed copy shown only after a successful redemption. */
+  celebrationMessage?: string;
   /** Optional plan or venue name displayed as subtle supporting context */
   detailLabel?: string;
   /** Optional subtitle/tagline */
   detailSubtext?: string;
   /** Existing Datevra route destination after Continue or Skip */
   destinationPath: "/membership" | "/passes";
+}
+
+export function getPassCelebrationSubtext(payload: PassCelebrationPayload): string {
+  const message = payload.eventType === "redemption" ? payload.celebrationMessage?.trim() : "";
+  return message || PASS_CELEBRATION_COPY[payload.eventType].subtext;
 }
 
 /**

@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  getPassCelebrationSubtext,
   PASS_CELEBRATION_COPY,
   PASS_CELEBRATION_POSTER_SRC,
   PASS_CELEBRATION_VIDEO_SRC,
@@ -517,7 +518,7 @@ export default function PassCelebrationOverlay({
                 id="pass-celebration-desc"
                 className="text-sm text-ivory-dim mt-2 leading-relaxed"
               >
-                {copy.subtext}
+                {getPassCelebrationSubtext(celebration)}
               </p>
 
               {celebration.detailSubtext && (

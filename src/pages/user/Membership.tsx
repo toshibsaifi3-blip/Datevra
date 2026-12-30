@@ -345,6 +345,10 @@ export default function Membership() {
                 payload: {
                   eventType: "redemption",
                   eventId: unshownRedemption.id,
+                  celebrationMessage:
+                    typeof unshownRedemption.metadata?.celebration_message === "string"
+                      ? unshownRedemption.metadata.celebration_message
+                      : undefined,
                   detailLabel: matchedPlan?.name ?? "Datevra Pass",
                   detailSubtext: matchedPlan?.tagline,
                   destinationPath: "/membership",
@@ -497,6 +501,7 @@ export default function Membership() {
                 payload: {
                   eventType: "redemption",
                   eventId: res.paymentId,
+                  celebrationMessage: res.celebrationMessage,
                   detailLabel: planName,
                   detailSubtext: planObj?.tagline,
                   destinationPath: "/membership",

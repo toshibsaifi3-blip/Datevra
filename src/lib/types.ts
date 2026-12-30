@@ -731,6 +731,7 @@ export type MembershipPassErrorCode =
   | "UNSUPPORTED_BACKEND";
 
 export interface RedeemMembershipPassSuccess {
+  celebrationMessage?: string;
   success: true;
   code: string;
   planId: PlanId;
