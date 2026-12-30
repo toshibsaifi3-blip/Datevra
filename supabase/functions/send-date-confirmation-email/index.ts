@@ -59,7 +59,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 Deno.serve(async (req) => {
   const cors = corsFor(req);
   const json = (body: unknown, status = 200) =>
-    new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+    new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } });
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
 
@@ -101,7 +101,7 @@ Deno.serve(async (req) => {
     .eq("id", bookingId)
     .maybeSingle();
   if (bookingError) {
-    console.error("[date-email] Booking lookup failed:", bookingError.message);
+    console.error("[date-email] Booking lookup failed");
     return json({ ok: false, error: "Could not verify booking" }, 500);
   }
   if (!booking || (booking.user_id !== callerId && booking.partner_id !== callerId)) {
@@ -113,7 +113,7 @@ Deno.serve(async (req) => {
     p_booking_id: bookingId,
   });
   if (claimError) {
-    console.error("[date-email] Claim RPC failed:", claimError.message);
+    console.error("[date-email] Claim RPC failed");
     return json({ ok: false, error: "Could not claim confirmation email state" }, 500);
   }
   if (!claim?.eligible) return json({ ok: true, dispatched: false, reason: claim?.reason ?? "NOT_ELIGIBLE" });
@@ -167,8 +167,8 @@ Deno.serve(async (req) => {
         body: JSON.stringify({ from, to: [email], subject: "Your Datevra Date Is Confirmed!", html, text: textBody }),
       });
       if (!response.ok) {
-        const detail = await response.text().catch(() => "");
-        console.error("[date-email] Resend failed:", response.status, detail.slice(0, 500));
+        await response.body?.cancel().catch(() => {});
+        console.error("[date-email] Resend failed:", response.status);
         failures.push(`${recipient.role}:RESEND_HTTP_${response.status}`);
         continue;
       }
@@ -176,13 +176,13 @@ Deno.serve(async (req) => {
         p_booking_id: bookingId, p_role: recipient.role,
       });
       if (stampError) {
-        console.error("[date-email] Sent email but could not stamp recipient:", stampError.message);
+        console.error("[date-email] Sent email but could not stamp recipient");
         failures.push(`${recipient.role}:STAMP_FAILED_AFTER_SEND`);
       } else {
         sentCount += 1;
       }
-    } catch (error) {
-      console.error("[date-email] Dispatch exception:", error);
+    } catch {
+      console.error("[date-email] Dispatch exception");
       failures.push(`${recipient.role}:DISPATCH_ERROR`);
     }
   }

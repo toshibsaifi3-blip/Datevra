@@ -199,7 +199,7 @@ export async function markBookingEmailSent(
     p_booking_id: bookingId,
   });
   if (error) {
-    console.warn("[email] Could not stamp booking confirmation_email_sent_at:", error.message);
+    console.warn("[email] Could not stamp booking confirmation_email_sent_at");
   }
 }
 
@@ -211,7 +211,7 @@ export async function markInvitationReservationEmailSent(
     p_reservation_id: reservationId,
   });
   if (error) {
-    console.warn("[email] Could not stamp invitation reservation confirmation_email_sent_at:", error.message);
+    console.warn("[email] Could not stamp invitation reservation confirmation_email_sent_at");
   }
 }
 
@@ -259,7 +259,7 @@ export async function markDateConfirmationRecipientSent(
     p_role: role,
   });
   if (error) {
-    console.warn(`[email] Could not mark ${role} confirmation sent:`, error.message);
+    console.warn(`[email] Could not mark ${role} confirmation sent`);
     return {};
   }
   return (data ?? {}) as { updated?: boolean; all_sent?: boolean; confirmation_email_sent_at?: string | null };
@@ -277,7 +277,7 @@ export async function recordReservationEmailError(
     p_error: reason,
   });
   if (error) {
-    console.warn("[email] Could not record reservation email error:", error.message);
+    console.warn("[email] Could not record reservation email error");
   }
 }
 
@@ -291,7 +291,7 @@ export async function markReservationPaymentFailed(
     p_reason: reason,
   });
   if (error) {
-    console.warn("[payment] Fallback marking failed payment directly:", error.message);
+    console.warn("[payment] Fallback marking failed payment directly");
     await db
       .from("payments")
       .update({ status: "failed" })
@@ -427,6 +427,6 @@ export function corsPreflight(req?: Request): Response {
 export function json(body: unknown, status = 200, req?: Request): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json", ...corsHeadersFor(req) },
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...corsHeadersFor(req) },
   });
 }

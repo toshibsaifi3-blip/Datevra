@@ -68,6 +68,7 @@ export function rateLimitExceededResponse(req: Request, retryAfterSeconds: numbe
       status: 429,
       headers: {
         "Content-Type": "application/json",
+        "Cache-Control": "no-store",
         "Retry-After": String(retry),
         ...corsHeadersFor(req),
       },
