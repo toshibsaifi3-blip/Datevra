@@ -2044,6 +2044,7 @@ async function redeemMembershipPass(code: string): Promise<RedeemMembershipPassR
     expires_at?: string;
     payment_id?: string;
     subscription_id?: string;
+    celebration_message?: string;
     queued?: boolean;
     starts_at?: string;
     active_plan_id?: string | null;
@@ -2120,6 +2121,7 @@ async function redeemMembershipPass(code: string): Promise<RedeemMembershipPassR
     expiresAt,
     paymentId,
     subscriptionId,
+    celebrationMessage: typeof data.celebration_message === "string" ? data.celebration_message : undefined,
     queued: Boolean(data.queued),
     startsAt: typeof data.starts_at === "string" ? data.starts_at : undefined,
     activePlanId: activePlanId ?? undefined,
