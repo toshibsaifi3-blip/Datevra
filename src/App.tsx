@@ -36,7 +36,6 @@ const ExperiencesPage = lazy(() => import("./pages/ExperiencesPage"));
 const CafesPage = lazy(() => import("./pages/CafesPage"));
 
 const Dashboard = lazy(() => import("./pages/user/Dashboard"));
-const FreeMovieTicket = lazy(() => import("./pages/user/FreeMovieTicket"));
 const MembershipCheckout = lazy(() => import("./pages/user/MembershipCheckout"));
 const CafeReservationCheckout = lazy(() => import("./pages/user/CafeReservationCheckout"));
 const Onboarding = lazy(() => import("./pages/user/Onboarding"));
@@ -62,7 +61,6 @@ const AdminAnalytics = lazy(() => import("./pages/admin/Analytics"));
 const AdminInvestors = lazy(() => import("./pages/admin/Investors"));
 const AdminCommissions = lazy(() => import("./pages/admin/Commissions"));
 const AdminApplications = lazy(() => import("./pages/admin/Applications"));
-const AdminMovieTicketRequests = lazy(() => import("./pages/admin/MovieTicketRequests"));
 const AdminBookings = lazy(() => import("./pages/admin/Bookings"));
 const AdminDateOffers = lazy(() => import("./pages/admin/DateOffers"));
 const AdminInvitations = lazy(() => import("./pages/admin/Invitations"));
@@ -176,7 +174,7 @@ export default function App() {
                 <Route path="onboarding" element={<Onboarding />} />
                 <Route element={<UserShell />}>
                   <Route path="app" element={<Dashboard />} />
-                  <Route path="free-movie-ticket" element={<FreeMovieTicket />} />
+                  <Route path="free-movie-ticket" element={<Navigate to="/app" replace />} />
                   <Route path="membership/checkout" element={<MembershipCheckout />} />
                   <Route path="cafe-reservation" element={<CafeReservationCheckout />} />
                   <Route path="likes" element={<Likes />} />
@@ -210,7 +208,7 @@ export default function App() {
                   <Route path="admin/investors" element={<AdminInvestors />} />
                   <Route path="admin/commissions" element={<AdminCommissions />} />
                   <Route path="admin/applications" element={<AdminApplications />} />
-                  <Route path="admin/movie-tickets" element={<AdminMovieTicketRequests />} />
+                  <Route path="admin/movie-tickets" element={<Navigate to="/admin" replace />} />
                   <Route path="admin/bookings" element={<AdminBookings />} />
                   <Route path="admin/date-offers" element={<AdminDateOffers />} />
                   <Route path="admin/invitations" element={<AdminInvitations />} />

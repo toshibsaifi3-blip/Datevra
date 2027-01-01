@@ -8,7 +8,6 @@ Disallow: /cafe-reservation
 Disallow: /chat
 Disallow: /discover
 Disallow: /forgot
-Disallow: /free-movie-ticket
 Disallow: /likes
 Disallow: /login
 Disallow: /matches
