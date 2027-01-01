@@ -1318,19 +1318,18 @@ export async function sendLike(fromUserId: string, toUserId: string): Promise<Se
     }
     db.likes.push({ id: uid("lk"), fromUserId, toUserId, createdAt: new Date().toISOString() });
 
-    // notify the liked user (hide liker identity if recipient lacks active membership)
+    // Use the recipient’s active plan and keep the sender out of the notification.
     const recipientIsPaid = isPaidMember(toUserId);
-    const from = db.users.find((u) => u.id === fromUserId);
     db.notifications.push({
       id: uid("n"),
       userId: toUserId,
       kind: "like",
       title: recipientIsPaid
-        ? `${from?.firstName ?? "Someone"} liked your profile`
+        ? "Someone is waiting for you"
         : "Someone liked your profile",
       body: recipientIsPaid
-        ? "Take a look — maybe it's mutual."
-        : "Someone liked your profile. Purchase a membership plan to see who liked you.",
+        ? "View your likes."
+        : "Upgrade to see who liked you.",
       link: "/likes",
       read: false,
       createdAt: new Date().toISOString(),
